@@ -1,6 +1,6 @@
 # P21 Issue Explorer 第一版需求
 
-状态：第一版需求与用户决策已确认；P0–P5 已实现，P6 打包实现已完成、Windows 实机验收待完成；Domain 匹配记录 Excel 导出已实现
+状态：第一版需求与用户决策已确认；P0–P5 已实现，P6 打包实现已完成、Windows 实机验收待完成；Domain 匹配记录 Excel 导出及双页检查界面已实现
 
 更新日期：2026-11-07
 
@@ -73,12 +73,14 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 2. 用户导入最新 P21 report。
 3. 用户选择 domain/dataset。
 4. 用户选择 `Rule ID`。
-5. 界面显示该 domain 和 Rule ID 的汇总数量及 issue 明细。
-6. 用户可以点击单条 issue 查看候选 records。
-7. 用户可以点击 `Filter All Matched Records` 查看当前 Rule ID 的全部候选 records。
+5. 用户在页面顶部的 `Issue Check` 和 `Rule ID Check` 两个 tab 之间切换；report、domain、Rule ID、重新匹配和导出控件由两个 tab 共用。
+6. `Issue Check` 显示当前 Rule ID 的 issue 列表；用户点击单条 issue 查看候选 records、匹配差异和 SAS-style WHERE。
+7. `Rule ID Check` 显示汇总数量及该 Rule ID 的 issue 概览；用户可以点击 `Open All Matched Records in SAS Viewer` 查看当前 Rule ID 的全部候选 records。
 8. 用户可以导出当前 domain 下所有 Rule ID 实际匹配到的 records。
 
 如果 P21 report 中存在某个 domain，但当前 SAS Viewer 工作区没有对应数据集，界面显示当前数据不可用，不把它解释为 issue 已解决。
+
+两个 tab 只分离检查方式，不改变匹配、计数和不去重规则。从 `Rule ID Check` 点击某条 issue 时切回 `Issue Check` 并显示该 issue 的详情；只有用户明确打开单条或整组结果时才更新 SAS Viewer 的 `P21 Result View`。
 
 ## 6. Rule ID 汇总
 
@@ -179,7 +181,7 @@ Where 搜索框中的条件必须可见、可编辑。用户可以修改并重�
 - Strict exact records 使用淡绿色提示；partial 或 lenient review records 使用淡黄色提示。
 - Not Found 只在 issue 列表显示淡红色，因为结果视图中没有对应 record。
 
-## 11. Filter All Matched Records
+## 11. Open All Matched Records in SAS Viewer
 
 该操作范围为当前选择的：
 

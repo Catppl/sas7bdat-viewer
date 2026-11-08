@@ -6,12 +6,14 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QRunnable, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
-    QFormLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
     QSplitter,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..diagnostics import log_rule_match
@@ -270,25 +272,25 @@ class ExplorerPage(ImportPage):
         self.domain_combo.currentTextChanged.connect(self._domain_changed)
 
     def _build_explorer_ui(self) -> None:
-        selection_form = QFormLayout()
-        rule_row = QHBoxLayout()
+        shared_controls = QHBoxLayout()
+        shared_controls.setSpacing(8)
+        shared_controls.addWidget(QLabel("Rule ID"))
         self.rule_combo = QComboBox()
         self.rule_combo.setObjectName("ruleIdCombo")
         self.rule_combo.setEnabled(False)
         self.rule_combo.currentIndexChanged.connect(self._rule_changed)
-        rule_row.addWidget(self.rule_combo, 1)
-        self.run_match_button = QPushButton("Run Match")
+        shared_controls.addWidget(self.rule_combo, 1)
+        self.run_match_button = QPushButton("Refresh Match")
         self.run_match_button.setObjectName("runMatchButton")
         self.run_match_button.setEnabled(False)
         self.run_match_button.clicked.connect(self._start_selected_rule)
-        rule_row.addWidget(self.run_match_button)
-        selection_form.addRow("Rule ID", rule_row)
-        self.export_domain_button = QPushButton("Export Domain Matched Records…")
+        shared_controls.addWidget(self.run_match_button)
+        self.export_domain_button = QPushButton("Export Domain Excel…")
         self.export_domain_button.setObjectName("exportDomainMatchedRecordsButton")
         self.export_domain_button.setEnabled(False)
         self.export_domain_button.clicked.connect(self._start_domain_export)
-        selection_form.addRow("Excel", self.export_domain_button)
-        self.main_layout.addLayout(selection_form)
+        shared_controls.addWidget(self.export_domain_button)
+        self.main_layout.addLayout(shared_controls)
 
         progress_row = QHBoxLayout()
         self.match_status = QLabel("Import a report to begin.")
@@ -303,24 +305,84 @@ class ExplorerPage(ImportPage):
         self.cancel_match_button = QPushButton("Cancel")
         self.cancel_match_button.setObjectName("cancelMatchButton")
         self.cancel_match_button.setEnabled(False)
+        self.cancel_match_button.hide()
         self.cancel_match_button.clicked.connect(self.cancel_matching)
         progress_row.addWidget(self.cancel_match_button)
         self.main_layout.addLayout(progress_row)
 
-        self.rule_summary = RuleSummaryWidget()
-        self.rule_summary.filter_all_requested.connect(self._emit_filter_all_request)
-        self.main_layout.addWidget(self.rule_summary)
+        self.mode_tabs = QTabWidget()
+        self.mode_tabs.setObjectName("checkModeTabs")
+        self.mode_tabs.setDocumentMode(True)
+
+        self.issue_check_tab = QWidget()
+        self.issue_check_tab.setObjectName("issueCheckTab")
+        issue_layout = QVBoxLayout(self.issue_check_tab)
+        issue_layout.setContentsMargins(0, 6, 0, 0)
+        issue_layout.setSpacing(6)
+        issue_legend = QLabel(
+            "Select an issue to inspect candidates and WHERE conditions. "
+            "Green = Exact, yellow = Review, red = Not Found, gray = Cannot Evaluate."
+        )
+        issue_legend.setObjectName("issueCheckLegend")
+        issue_legend.setWordWrap(True)
+        issue_layout.addWidget(issue_legend)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.setObjectName("explorerSplitter")
         self.issue_table = IssueTableView()
+        self._configure_issue_overview_table(self.issue_table)
         self.issue_table.result_activated.connect(self._issue_activated)
         splitter.addWidget(self.issue_table)
         self.issue_detail = IssueDetailWidget()
         self.issue_detail.open_issue_requested.connect(self.open_issue_requested)
         splitter.addWidget(self.issue_detail)
-        splitter.setSizes((310, 390))
-        self.main_layout.addWidget(splitter, 1)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 4)
+        splitter.setSizes((300, 400))
+        issue_layout.addWidget(splitter, 1)
+        self.mode_tabs.addTab(self.issue_check_tab, "Issue Check")
+
+        self.rule_check_tab = QWidget()
+        self.rule_check_tab.setObjectName("ruleCheckTab")
+        rule_layout = QVBoxLayout(self.rule_check_tab)
+        rule_layout.setContentsMargins(0, 6, 0, 0)
+        rule_layout.setSpacing(6)
+        self.rule_summary = RuleSummaryWidget()
+        self.rule_summary.filter_all_requested.connect(self._emit_filter_all_request)
+        rule_layout.addWidget(self.rule_summary)
+        rule_help = QLabel(
+            "Review all P21 issues for the selected Rule ID. Candidate rows preserve "
+            "repeated matches and use the same counting scope as Excel export."
+        )
+        rule_help.setObjectName("ruleCheckHelp")
+        rule_help.setWordWrap(True)
+        rule_layout.addWidget(rule_help)
+        self.rule_issue_table = IssueTableView()
+        self.rule_issue_table.setObjectName("ruleIssueTable")
+        self._configure_issue_overview_table(self.rule_issue_table)
+        self.rule_issue_table.result_activated.connect(self._rule_issue_activated)
+        rule_layout.addWidget(self.rule_issue_table, 1)
+        self.mode_tabs.addTab(self.rule_check_tab, "Rule ID Check")
+
+        self.main_layout.addWidget(self.mode_tabs, 1)
+
+    @staticmethod
+    def _configure_issue_overview_table(table: IssueTableView) -> None:
+        # Rule ID is already selected globally. Variables, Values, and Type remain
+        # available in Selected Issue, leaving the overview focused on status,
+        # message, and match counts without a wide horizontal scroll.
+        for column in (1, 3, 4, 7):
+            table.setColumnHidden(column, True)
+        for column, width in {
+            0: 210,
+            2: 80,
+            5: 380,
+            6: 90,
+            8: 150,
+            9: 210,
+            10: 160,
+        }.items():
+            table.setColumnWidth(column, width)
 
     @Slot(object)
     def _reset_for_import(self, _path: object) -> None:
@@ -521,9 +583,9 @@ class ExplorerPage(ImportPage):
             return
         self._apply_results(payload.results, payload.summary)
         status = (
-            f"Matched {payload.summary.p21_issue_count} issue(s); "
-            f"found {payload.summary.current_candidate_record_count} current "
-            "candidate row(s), preserving repeated matches."
+            f"{payload.summary.p21_issue_count} issue(s) · "
+            f"{payload.summary.current_candidate_record_count} candidate row(s) · "
+            "repeated matches preserved."
         )
         if payload.cache_hit:
             status += " Cached result reused."
@@ -592,8 +654,11 @@ class ExplorerPage(ImportPage):
         self.current_results = results
         self.current_summary = summary
         self.issue_table.set_results(results)
+        self.rule_issue_table.set_results(results)
         self.rule_summary.set_summary(summary)
         if results:
+            self.issue_table.select_first()
+            self.rule_issue_table.select_first()
             self.issue_detail.set_result(results[0])
 
     def _match_finished(self, generation: int, task: _RuleMatchTask) -> None:
@@ -615,6 +680,7 @@ class ExplorerPage(ImportPage):
         self.match_progress.setRange(0, max(total, 1))
         self.match_progress.setValue(0)
         self.cancel_match_button.setEnabled(busy)
+        self.cancel_match_button.setVisible(busy)
         self.domain_combo.setEnabled(self.domain_combo.count() > 0)
         self.rule_combo.setEnabled(self.rule_combo.count() > 0)
         self.run_match_button.setEnabled(not busy and self.rule_combo.count() > 0)
@@ -630,6 +696,8 @@ class ExplorerPage(ImportPage):
         self.current_summary = None
         if hasattr(self, "issue_table"):
             self.issue_table.set_results(())
+        if hasattr(self, "rule_issue_table"):
+            self.rule_issue_table.set_results(())
         if hasattr(self, "rule_summary"):
             self.rule_summary.clear()
         if hasattr(self, "issue_detail"):
@@ -640,6 +708,14 @@ class ExplorerPage(ImportPage):
         request = IssueOpenRequest.from_result(result)
         if request.where_text or request.source_rows:
             self.open_issue_requested.emit(request)
+
+    def _rule_issue_activated(self, result: IssueMatchResult) -> None:
+        self.mode_tabs.setCurrentWidget(self.issue_check_tab)
+        self.issue_detail.set_result(result)
+        for row, item in enumerate(self.issue_table.issue_model.results):
+            if item.issue.issue_id == result.issue.issue_id:
+                self.issue_table.selectRow(row)
+                break
 
     def _emit_filter_all_request(self) -> None:
         if self.current_summary is None:

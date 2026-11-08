@@ -1,6 +1,6 @@
 # P21 Issue Explorer 架构设计
 
-状态：第一版设计基线已确认；P0–P5 已实现，P6 双版本打包代码已实现、Windows 实机验收待完成；Domain Excel 导出 adapter 已实现
+状态：第一版设计基线已确认；P0–P5 已实现，P6 双版本打包代码已实现、Windows 实机验收待完成；Domain Excel 导出 adapter 和双页检查界面已实现
 
 更新日期：2026-11-07
 
@@ -229,9 +229,18 @@ side-car 不应直接读取 Viewer 当前内部缓存数据库。内部数据库
 - Viewer 退出或 side-car 异常退出时清理本会话快照。
 - 启动时可清理超过安全时限的遗留快照。
 
-## 7. P21 Result View
+## 7. Explorer 页面结构
 
-### 7.1 单条 issue
+Explorer 顶部保留一组共享上下文控件：导入/更换 report、domain、Rule ID、重新匹配和 Domain Excel 导出。共享控件下方使用两个 tab 分离不同检查任务：
+
+- `Issue Check`：issue 列表与单条 issue 详情上下排列；详情包含候选比较、Expected/Applied WHERE 和打开单条结果操作。
+- `Rule ID Check`：紧凑汇总卡、打开该 Rule 全部匹配记录操作和该 Rule 的 issue 概览列表。
+
+两个 tab 复用同一份 match result model，不重复匹配，也不改变 issue/candidate 对应关系。Rule 概览中的 issue 激活后切换到 `Issue Check` 并定位同一 issue。UI 只发出已有的单条或 Rule 结果请求，Viewer adapter 和 IPC 合同不因页面分组而改变。
+
+## 8. P21 Result View
+
+### 8.1 单条 issue
 
 点击 issue 时，Viewer 新开或复用一个 `P21 Result View`：
 
@@ -242,13 +251,13 @@ side-car 不应直接读取 Viewer 当前内部缓存数据库。内部数据库
 - partial 或 lenient review candidate 使用淡黄色，并展示所有未匹配或宽松匹配变量。
 - 无候选时仍可打开空结果视图，保留 Expected WHERE 供排查。
 
-### 7.2 Rule ID 汇总结果
+### 8.2 Rule ID 汇总结果
 
-`Filter All Matched Records` 使用按 issue/candidate 顺序排列的 `_source_row` 列表生成结果，不在显示前去重。不要把所有 issue WHERE 拼成超长 OR 语句。同一 `_source_row` 因模糊匹配碰撞重复出现时，结果视图保留每次出现并分别应用 Exact/Review 颜色。
+`Open All Matched Records in SAS Viewer` 使用按 issue/candidate 顺序排列的 `_source_row` 列表生成结果，不在显示前去重。不要把所有 issue WHERE 拼成超长 OR 语句。同一 `_source_row` 因模糊匹配碰撞重复出现时，结果视图保留每次出现并分别应用 Exact/Review 颜色。
 
 汇总结果仍显示来源 domain、Rule ID、P21 issue 数和 strict exact/review candidate 数。Where 区域显示这是 materialized candidate selection；具体可执行 WHERE 仍在单条 issue 视图中检查。
 
-### 7.3 最小 Viewer 改动
+### 8.3 最小 Viewer 改动
 
 现有“新建筛选结果 tab”的通用能力应复用。需要补充的 host adapter 只负责：
 
@@ -259,7 +268,7 @@ side-car 不应直接读取 Viewer 当前内部缓存数据库。内部数据库
 
 `MainWindow` 只注册菜单 action 和调用 adapter，不包含 P21 规则。
 
-## 8. 后台任务、取消和缓存
+## 9. 后台任务、取消和缓存
 
 以下操作必须在后台执行，避免阻塞 UI：
 
@@ -279,7 +288,7 @@ report fingerprint + domain + rule id + snapshot source fingerprint + matcher ve
 
 P5 实现采用两个独立的有界 LRU：Viewer 管理可复用的只读 snapshot，side-car 管理 Rule 匹配结果。二者都以 source fingerprint 隔离源数据版本；report 重导入会清空 side-car 匹配缓存。候选软阈值只触发提示，不截断或静默丢弃记录。
 
-## 9. 错误隔离
+## 10. 错误隔离
 
 - side-car 启动失败：Viewer 显示可操作错误，核心 Viewer 继续可用。
 - IPC 中断：结果视图保留，Explorer 显示连接已断开。
@@ -287,7 +296,7 @@ P5 实现采用两个独立的有界 LRU：Viewer 管理可复用的只读 snaps
 - snapshot 生成失败：不把结果解释为 `Not Found`，应显示 `Cannot Evaluate`。
 - side-car 崩溃：Viewer 回收快照和本地 server，可允许用户重新打开。
 
-## 10. 打包设计
+## 11. 打包设计
 
 同一 Git 仓库生成两个制品：
 
@@ -305,7 +314,7 @@ SASDataViewer-P21-Windows-x64.zip
 
 side-car 使用独立 `pyproject.toml` 和 PyInstaller spec。第一版允许 Viewer 与 side-car 各自携带 Qt runtime，以优先保证隔离和可重复打包；后续再评估减小体积。
 
-## 11. 数据安全
+## 12. 数据安全
 
 - 不上传 P21 report、SAS 数据或候选值。
 - 临时快照只在本机会话目录中存在。
@@ -313,7 +322,7 @@ side-car 使用独立 `pyproject.toml` 和 PyInstaller spec。第一版允许 Vi
 - 日志默认记录计数、状态、变量名和技术错误，不记录完整患者值。
 - 崩溃报告如未来启用，必须先脱敏。
 
-## 12. Domain Excel 导出边界
+## 13. Domain Excel 导出边界
 
 - side-car 拥有 P21 业务语义：确定当前 domain 的 eligible issues、执行或复用匹配、保留每个 issue/candidate 对应关系，并按 Rule ID 形成分块的 `begin_domain_export` / `append_domain_export_rows` / `finish_domain_export` 请求。
 - 分块请求避免整个 domain 的匹配清单超过单帧 16 MB IPC 上限；所有分块共用一个 request ID，Viewer 仅在收到 finish 后开始保存和写入。

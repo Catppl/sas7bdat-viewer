@@ -86,6 +86,36 @@ class ExplorerUiTests(unittest.TestCase):
         finally:
             page.close()
 
+    def test_issue_and_rule_checks_use_separate_top_tabs(self) -> None:
+        page = ExplorerPage(snapshot_provider=self.provider)
+        try:
+            self.assertEqual(page.mode_tabs.count(), 2)
+            self.assertEqual(page.mode_tabs.tabText(0), "Issue Check")
+            self.assertEqual(page.mode_tabs.tabText(1), "Rule ID Check")
+            self.assertEqual(page.run_match_button.text(), "Refresh Match")
+            self.assertEqual(page.export_domain_button.text(), "Export Domain Excel…")
+
+            page.apply_report(self.report)
+            self._select_rule(page, "SYNTH-MULTIPLE")
+            self.assertEqual(page.issue_table.issue_model.rowCount(), 1)
+            self.assertEqual(page.rule_issue_table.issue_model.rowCount(), 1)
+            for column in (1, 3, 4, 7):
+                self.assertTrue(page.issue_table.isColumnHidden(column))
+                self.assertTrue(page.rule_issue_table.isColumnHidden(column))
+
+            page.mode_tabs.setCurrentWidget(page.rule_check_tab)
+            index = page.rule_issue_table.issue_model.index(0, 0)
+            page.rule_issue_table.clicked.emit(index)
+            self.application.processEvents()
+            self.assertIs(page.mode_tabs.currentWidget(), page.issue_check_tab)
+            self.assertEqual(
+                page.issue_detail.result.issue.issue_id,
+                page.current_results[0].issue.issue_id,
+            )
+            self.assertTrue(page.cancel_match_button.isHidden())
+        finally:
+            page.close()
+
     def test_each_status_and_count_is_traceable_from_frozen_fixture(self) -> None:
         cases = (
             ("SYNTH-LENIENT", IssueStatus.REVIEW, 0, 1),

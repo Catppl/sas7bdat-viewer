@@ -1,8 +1,8 @@
 # P21 Issue Explorer 具体施工计划
 
-状态：P0–P5 已完成；P6 打包实现已完成，等待干净 Windows 验收；P7 Domain Excel 导出已实现并通过本机回归
+状态：P0–P5 已完成；P6 打包实现已完成，等待干净 Windows 验收；P7 Domain Excel 导出和 P8 双页检查界面已实现并通过本机回归
 
-更新日期：2026-11-07
+更新日期：2026-11-08
 
 ## 1. 施工目标
 
@@ -233,7 +233,7 @@ side-car 第一版计划使用 `PySide6` 构建 UI 和本地 socket，使用 `op
 
 ### 实施结果（2026-11-05）
 
-- 已实现 domain 与 Rule ID 选择、手动重新运行匹配、Rule ID 八项汇总数字和 `Filter All Matched Records` 操作。
+- 已实现 domain 与 Rule ID 选择、手动重新运行匹配、Rule ID 八项汇总数字和整组打开匹配记录操作；P8 将按钮文案明确为 `Open All Matched Records in SAS Viewer`。
 - issue table 使用独立 `QAbstractTableModel`，支持排序、完整 tooltip、Exact/Review/Not Found/Cannot Evaluate 四种背景色及三类 candidate 数量。
 - selected issue detail 展示 P21 原始信息、所有 candidate/mapping/variable 的 expected、actual、comparison result、reason，以及 Expected/Applied WHERE。
 - 已定义可序列化语义明确的 `IssueOpenRequest` 和 materialized `RuleOpenRequest`，P3 只发出请求，不引用 Viewer UI 或内部数据库。
@@ -417,6 +417,25 @@ Export Info
 
 本机验证结果：side-car 63/63 通过；Viewer 全套 476 项通过，其中 2 项受当前沙箱本地 socket 限制按既有条件跳过；Ruff、format check、compileall 和 `git diff --check` 通过。
 
+## 11.2 阶段 8：Issue Check / Rule ID Check 双页界面
+
+状态：已实现（2026-11-08）
+
+### 已确认合同
+
+- report、domain、Rule ID、重新匹配和 Domain Excel 导出位于页面顶部，由两种检查方式共享。
+- `Issue Check` 专注单条 issue：展示 issue 列表、候选差异、SAS-style WHERE 和打开单条结果操作。
+- `Rule ID Check` 专注整组核查：展示八项 Rule 汇总、该 Rule 的 issue 概览和 `Open All Matched Records in SAS Viewer` 操作。
+- 从 Rule 概览激活 issue 时切换到 `Issue Check` 并定位详情，不自动打开 Viewer 结果。
+- 两页复用同一份 match results；匹配算法、计数口径、重复 candidate 保留规则、IPC 和 Viewer adapter 均不改变。
+
+### 实施结果
+
+- `ExplorerPage` 增加顶部 `QTabWidget`，既有 issue table/detail 移入单条页，既有 Rule summary 移入整组页。
+- Rule 页增加只读 issue 概览表；隐藏已由共享上下文或汇总表达的冗余列，保留状态、历史 Record、Message、Impact 和候选计数。
+- 空闲时隐藏 `Cancel`，匹配执行期间显示；`Run Match` 文案调整为 `Refresh Match`，Domain 导出文案明确为 `Export Domain Excel…`。
+- UI 自动测试覆盖 tab、共享控件、两张列表同步、列可见性、跨 tab 定位和空闲取消状态。
+
 ## 12. 用户确认结果
 
 以下选择均已由用户确认。施工时以已勾选项为准；未勾选项仅保留决策背景。
@@ -449,7 +468,7 @@ Export Info
 - [ ] B：只把 exact 算入 Current Match Count，partial 另列。
 - [ ] C：其他口径：__________。
 
-### Q5. Filter All Matched Records 是否包含 partial
+### Q5. Rule ID 整组结果是否包含 partial
 
 - [x] A（2026-11-07 更新）：包含 strict exact 和 review candidates，不去重展示；review 行保持黄色。
 - [ ] B：只包含 exact；partial 只能逐条 issue 查看。
