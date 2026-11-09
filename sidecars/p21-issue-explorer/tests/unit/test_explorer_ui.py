@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from p21_issue_explorer.models import (
     DomainExportRequest,
     IssueOpenRequest,
     IssueStatus,
+    MatchMode,
     RuleOpenRequest,
 )
 from p21_issue_explorer.report import P21ReportReader
@@ -96,6 +98,8 @@ class ExplorerUiTests(unittest.TestCase):
             self.assertIs(page.mode_tabs.currentWidget(), page.rule_check_tab)
             self.assertEqual(page.run_match_button.text(), "Refresh Match")
             self.assertEqual(page.export_domain_button.text(), "Export Domain Excel…")
+            self.assertEqual(page.match_mode_combo.currentData(), MatchMode.VALUE)
+            self.assertTrue(page.record_match_warning.isHidden())
 
             page.apply_report(self.report)
             self._select_rule(page, "SYNTH-MULTIPLE")
@@ -114,6 +118,61 @@ class ExplorerUiTests(unittest.TestCase):
                 page.current_results[0].issue.issue_id,
             )
             self.assertTrue(page.cancel_match_button.isHidden())
+        finally:
+            page.close()
+
+    def test_record_match_mode_uses_record_and_keeps_where_as_reference(self) -> None:
+        source_issue = next(
+            issue for issue in self.report.issues if issue.dataset == "AE"
+        )
+        issue = replace(
+            source_issue,
+            issue_id="record-mode-issue",
+            record="1.0",
+            rule_id="RECORD-MODE",
+        )
+        report = replace(self.report, issues=(issue,), domains=("AE",))
+        page = ExplorerPage(snapshot_provider=self.provider)
+        requests: list[IssueOpenRequest] = []
+        export_requests: list[DomainExportRequest] = []
+        page.open_issue_requested.connect(requests.append)
+        page.export_domain_requested.connect(export_requests.append)
+        try:
+            page.apply_report(report)
+            record_index = page.match_mode_combo.findData(MatchMode.RECORD)
+            page.match_mode_combo.setCurrentIndex(record_index)
+            self._wait_until(
+                lambda: (
+                    bool(page.current_results)
+                    and page.current_results[0].match_mode is MatchMode.RECORD
+                )
+            )
+
+            result = page.current_results[0]
+            self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
+            self.assertEqual(result.candidates[0].source_row, 1)
+            self.assertEqual(result.review_count, 0)
+            self.assertFalse(page.record_match_warning.isHidden())
+            self.assertEqual(
+                page.issue_detail.expected_where_label.text(),
+                "Reference WHERE (not used)",
+            )
+            self.assertIn(
+                "Current Source Row 1", page.issue_detail.applied_where.text()
+            )
+            self.assertIn("not used", page.issue_detail.where_diff_hint.text())
+
+            index = page.issue_table.issue_model.index(0, 0)
+            page.issue_table.clicked.emit(index)
+            self.application.processEvents()
+            self.assertEqual(requests[-1].source_rows, (1,))
+            self.assertIs(requests[-1].match_mode, MatchMode.RECORD)
+            self.assertTrue(requests[-1].where_text)
+
+            page.export_domain_button.click()
+            self._wait_until(lambda: bool(export_requests))
+            self.assertIs(export_requests[0].match_mode, MatchMode.RECORD)
+            self.assertEqual(export_requests[0].rules[0].rows[0].source_row, 1)
         finally:
             page.close()
 

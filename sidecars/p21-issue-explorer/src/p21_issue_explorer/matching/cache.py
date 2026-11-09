@@ -4,9 +4,9 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 
-from ..models import IssueMatchResult, RuleMatchSummary
+from ..models import IssueMatchResult, MatchMode, RuleMatchSummary
 
-MATCHER_VERSION = "1"
+MATCHER_VERSION = "2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +15,7 @@ class MatchCacheKey:
     domain: str
     rule_id: str
     source_fingerprint: str
+    match_mode: MatchMode = MatchMode.VALUE
     matcher_version: str = MATCHER_VERSION
 
 

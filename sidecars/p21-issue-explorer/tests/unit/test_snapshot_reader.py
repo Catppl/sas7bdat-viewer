@@ -25,6 +25,8 @@ class SnapshotReaderTests(unittest.TestCase):
                     list(snapshot.records()),
                     [{"_source_row": 1, "USUBJID": "S1", "AESEQ": 1.0}],
                 )
+                self.assertTrue(snapshot.has_source_row(1))
+                self.assertFalse(snapshot.has_source_row(2))
                 with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
                     snapshot._connection.execute(
                         "INSERT INTO records VALUES (2, 'S2', 2)"

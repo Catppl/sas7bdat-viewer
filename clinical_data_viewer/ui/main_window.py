@@ -680,6 +680,9 @@ class MainWindow(QMainWindow):
         where_text = str(payload.get("where_text", ""))
         expected_where = str(payload.get("expected_where", ""))
         issue_id = str(payload.get("issue_id", ""))
+        match_mode = str(payload.get("match_mode", "Value Match"))
+        if match_mode not in {"Value Match", "Record Match"}:
+            raise ValueError(f"Unsupported P21 match mode: {match_mode}")
         description = str(
             payload.get("selection_description", "Materialized P21 candidate selection")
         )
@@ -817,6 +820,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         tab = self._replace_p21_result_tab(handle)
         tab.set_source_row_highlights(colors)
+        match_mode = str(payload.get("match_mode", "Value Match"))
         if is_rule_summary:
             issue_count = int(payload.get("p21_issue_count", 0))
             exact_count = int(payload.get("exact_record_count", 0))
@@ -825,7 +829,7 @@ class MainWindow(QMainWindow):
                 f"Domain: {spec.domain} | Rule ID: {spec.rule_id} | P21 issues: "
                 f"{issue_count} | Exact candidate rows: {exact_count} | "
                 f"Review candidate rows: {review_count} | Candidate rows: "
-                f"{len(spec.source_rows)}"
+                f"{len(spec.source_rows)} | Match Mode: {match_mode}"
             )
             tab.set_materialized_where_description(spec.materialized_description)
         else:
@@ -833,10 +837,17 @@ class MainWindow(QMainWindow):
             tab.set_context_notice(
                 f"Domain: {spec.domain} | Rule ID: {spec.rule_id} | "
                 f"Issue: {spec.issue_id} | Status: {status} | "
-                f"Candidates: {len(spec.source_rows)}"
+                f"Match Mode: {match_mode} | Candidates: {len(spec.source_rows)}"
+                + (
+                    " | Reference WHERE shown but not applied"
+                    if match_mode == "Record Match"
+                    else ""
+                )
             )
-            tab.where_editor.setPlainText(spec.where_text or spec.expected_where)
-            self._apply_filter(tab, spec.where_text or spec.expected_where)
+            reference_where = spec.where_text or spec.expected_where
+            tab.where_editor.setPlainText(reference_where)
+            if match_mode != "Record Match":
+                self._apply_filter(tab, reference_where)
 
     def _replace_p21_result_tab(self, handle: DatasetHandle) -> DatasetTab:
         insert_at = self.tabs.count()

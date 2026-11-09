@@ -22,6 +22,7 @@ from ..matching import (
     CachedRuleMatch,
     IssueMatcher,
     MatchCacheKey,
+    RecordMatcher,
     RuleMatchCache,
 )
 from ..models import (
@@ -29,6 +30,7 @@ from ..models import (
     IssueMatchResult,
     IssueOpenRequest,
     IssueStatus,
+    MatchMode,
     P21Issue,
     P21Report,
     RuleMatchSummary,
@@ -47,6 +49,7 @@ class _MatchPayload:
     rule_id: str
     results: tuple[IssueMatchResult, ...]
     summary: RuleMatchSummary
+    match_mode: MatchMode
     cache_hit: bool = False
 
 
@@ -69,6 +72,7 @@ class _RuleMatchTask(QRunnable):
         issues: tuple[P21Issue, ...],
         report_fingerprint: str,
         cache: RuleMatchCache,
+        match_mode: MatchMode,
     ) -> None:
         super().__init__()
         self.provider = provider
@@ -77,6 +81,7 @@ class _RuleMatchTask(QRunnable):
         self.issues = issues
         self.report_fingerprint = report_fingerprint
         self.cache = cache
+        self.match_mode = match_mode
         self.signals = _MatchSignals()
         self._cancelled = threading.Event()
 
@@ -96,6 +101,7 @@ class _RuleMatchTask(QRunnable):
                     self.domain.upper(),
                     self.rule_id,
                     snapshot.manifest.source_fingerprint,
+                    match_mode=self.match_mode,
                 )
                 cached = self.cache.get(cache_key)
                 if cached is not None:
@@ -106,6 +112,7 @@ class _RuleMatchTask(QRunnable):
                             self.rule_id,
                             cached.results,
                             cached.summary,
+                            self.match_mode,
                             True,
                         )
                     )
@@ -114,8 +121,13 @@ class _RuleMatchTask(QRunnable):
                 for index, issue in enumerate(self.issues, start=1):
                     if self._cancelled.is_set():
                         return
+                    matcher = (
+                        RecordMatcher()
+                        if self.match_mode is MatchMode.RECORD
+                        else IssueMatcher()
+                    )
                     results.append(
-                        IssueMatcher().match(
+                        matcher.match(
                             issue,
                             snapshot,
                             cancelled=self._cancelled.is_set,
@@ -128,7 +140,13 @@ class _RuleMatchTask(QRunnable):
             summary = summarize_rule(frozen_results)
             self.cache.put(cache_key, CachedRuleMatch(frozen_results, summary))
             self.signals.succeeded.emit(
-                _MatchPayload(self.domain, self.rule_id, frozen_results, summary)
+                _MatchPayload(
+                    self.domain,
+                    self.rule_id,
+                    frozen_results,
+                    summary,
+                    self.match_mode,
+                )
             )
         # The background boundary converts snapshot and matcher failures into a
         # visible Cannot Evaluate state instead of terminating the GUI thread.
@@ -148,6 +166,7 @@ class _DomainExportTask(QRunnable):
         report_fingerprint: str,
         report_name: str,
         cache: RuleMatchCache,
+        match_mode: MatchMode,
     ) -> None:
         super().__init__()
         self.provider = provider
@@ -156,6 +175,7 @@ class _DomainExportTask(QRunnable):
         self.report_fingerprint = report_fingerprint
         self.report_name = report_name
         self.cache = cache
+        self.match_mode = match_mode
         self.signals = _MatchSignals()
         self._cancelled = threading.Event()
 
@@ -183,6 +203,7 @@ class _DomainExportTask(QRunnable):
                         self.domain.upper(),
                         rule_id,
                         snapshot.manifest.source_fingerprint,
+                        match_mode=self.match_mode,
                     )
                     cached = self.cache.get(key)
                     if cached is not None:
@@ -194,8 +215,13 @@ class _DomainExportTask(QRunnable):
                         for issue in rule_issues:
                             if self._cancelled.is_set():
                                 return
+                            matcher = (
+                                RecordMatcher()
+                                if self.match_mode is MatchMode.RECORD
+                                else IssueMatcher()
+                            )
                             matched.append(
-                                IssueMatcher().match(
+                                matcher.match(
                                     issue,
                                     snapshot,
                                     cancelled=self._cancelled.is_set,
@@ -216,6 +242,7 @@ class _DomainExportTask(QRunnable):
                         self.report_name,
                         snapshot.manifest.source_fingerprint,
                         tuple(grouped_results),
+                        self.match_mode,
                     )
                 )
         except Exception as exc:  # noqa: BLE001 - worker boundary reports failures
@@ -274,6 +301,13 @@ class ExplorerPage(ImportPage):
     def _build_explorer_ui(self) -> None:
         shared_controls = QHBoxLayout()
         shared_controls.setSpacing(8)
+        shared_controls.addWidget(QLabel("Match Mode"))
+        self.match_mode_combo = QComboBox()
+        self.match_mode_combo.setObjectName("matchModeCombo")
+        self.match_mode_combo.addItem(MatchMode.VALUE.value, MatchMode.VALUE)
+        self.match_mode_combo.addItem(MatchMode.RECORD.value, MatchMode.RECORD)
+        self.match_mode_combo.currentIndexChanged.connect(self._match_mode_changed)
+        shared_controls.addWidget(self.match_mode_combo)
         shared_controls.addWidget(QLabel("Rule ID"))
         self.rule_combo = QComboBox()
         self.rule_combo.setObjectName("ruleIdCombo")
@@ -291,6 +325,20 @@ class ExplorerPage(ImportPage):
         self.export_domain_button.clicked.connect(self._start_domain_export)
         shared_controls.addWidget(self.export_domain_button)
         self.main_layout.addLayout(shared_controls)
+
+        self.record_match_warning = QLabel(
+            "Record Match assumes this P21 report and the current SDTM are the "
+            "same version and row order. P21 Record is matched directly to the "
+            "current source row."
+        )
+        self.record_match_warning.setObjectName("recordMatchWarning")
+        self.record_match_warning.setWordWrap(True)
+        self.record_match_warning.setStyleSheet(
+            "background: #fff2b2; color: #5f4700; border: 1px solid #d6b84b; "
+            "border-radius: 3px; padding: 5px 8px;"
+        )
+        self.record_match_warning.hide()
+        self.main_layout.addWidget(self.record_match_warning)
 
         progress_row = QHBoxLayout()
         self.match_status = QLabel("Import a report to begin.")
@@ -438,6 +486,22 @@ class ExplorerPage(ImportPage):
         if self.rule_combo.isEnabled():
             self._start_selected_rule()
 
+    @Slot(int)
+    def _match_mode_changed(self, _index: int) -> None:
+        mode = self._current_match_mode()
+        self.record_match_warning.setVisible(mode is MatchMode.RECORD)
+        if self.report is not None and self.rule_combo.isEnabled():
+            self._start_selected_rule()
+
+    def _current_match_mode(self) -> MatchMode:
+        value = self.match_mode_combo.currentData()
+        if isinstance(value, MatchMode):
+            return value
+        try:
+            return MatchMode(str(value))
+        except ValueError:
+            return MatchMode.VALUE
+
     def _start_selected_rule(self) -> None:
         domain = self.domain_combo.currentText()
         rule_id = self.rule_combo.currentData()
@@ -449,11 +513,13 @@ class ExplorerPage(ImportPage):
             if issue.dataset.casefold() == domain.casefold()
             and issue.rule_id == rule_id
         )
+        match_mode = self._current_match_mode()
         generation = self._invalidate_matching()
         self._clear_results()
         self._set_matching_busy(True, len(issues))
         self.match_status.setText(
-            f"Matching {len(issues)} P21 issue(s) for {domain} / {rule_id}…"
+            f"{match_mode.value}: matching {len(issues)} P21 issue(s) for "
+            f"{domain} / {rule_id}…"
         )
         if self.snapshot_provider is None:
             self._apply_unavailable(
@@ -462,6 +528,7 @@ class ExplorerPage(ImportPage):
                 rule_id,
                 issues,
                 f"Current data snapshot is unavailable for domain {domain}.",
+                match_mode,
             )
             return
         task = _RuleMatchTask(
@@ -471,6 +538,7 @@ class ExplorerPage(ImportPage):
             issues,
             self.report.fingerprint,
             self.match_cache,
+            match_mode,
         )
         self._current_task = task
         self._active_match_tasks.add(task)
@@ -480,18 +548,19 @@ class ExplorerPage(ImportPage):
             )
         )
         task.signals.succeeded.connect(
-            lambda payload, current_generation=generation: self._match_succeeded(
-                current_generation, payload
+            lambda payload, current_generation=generation, current_mode=match_mode: (
+                self._match_succeeded(current_generation, current_mode, payload)
             )
         )
         task.signals.failed.connect(
-            lambda message, current_generation=generation, current_domain=domain, current_rule=rule_id, current_issues=issues: (
+            lambda message, current_generation=generation, current_domain=domain, current_rule=rule_id, current_issues=issues, current_mode=match_mode: (
                 self._apply_unavailable(
                     current_generation,
                     current_domain,
                     current_rule,
                     current_issues,
                     message,
+                    current_mode,
                 )
             )
         )
@@ -519,10 +588,12 @@ class ExplorerPage(ImportPage):
         if not issues:
             self.match_status.setText(f"No eligible issues are available for {domain}.")
             return
+        match_mode = self._current_match_mode()
         generation = self._invalidate_matching()
         self._set_matching_busy(True, len(issues))
         self.match_status.setText(
-            f"Preparing Excel export for {len(issues)} P21 issue(s) in {domain}…"
+            f"{match_mode.value}: preparing Excel export for {len(issues)} "
+            f"P21 issue(s) in {domain}…"
         )
         task = _DomainExportTask(
             self.snapshot_provider,
@@ -531,6 +602,7 @@ class ExplorerPage(ImportPage):
             self.report.fingerprint,
             self.report.source_path.name,
             self.match_cache,
+            match_mode,
         )
         self._current_export_task = task
         self._active_export_tasks.add(task)
@@ -540,8 +612,8 @@ class ExplorerPage(ImportPage):
             )
         )
         task.signals.succeeded.connect(
-            lambda request, current_generation=generation: self._export_succeeded(
-                current_generation, request
+            lambda request, current_generation=generation, current_mode=match_mode: (
+                self._export_succeeded(current_generation, current_mode, request)
             )
         )
         task.signals.failed.connect(
@@ -579,12 +651,18 @@ class ExplorerPage(ImportPage):
             self.match_progress.setRange(0, max(total, 1))
             self.match_progress.setValue(current)
 
-    def _match_succeeded(self, generation: int, payload: _MatchPayload) -> None:
-        if generation != self._match_generation:
+    def _match_succeeded(
+        self, generation: int, match_mode: MatchMode, payload: _MatchPayload
+    ) -> None:
+        if (
+            generation != self._match_generation
+            or match_mode is not self._current_match_mode()
+            or payload.match_mode is not match_mode
+        ):
             return
         self._apply_results(payload.results, payload.summary)
         status = (
-            f"{payload.summary.p21_issue_count} issue(s) · "
+            f"{match_mode.value} · {payload.summary.p21_issue_count} issue(s) · "
             f"{payload.summary.current_candidate_record_count} candidate row(s) · "
             "repeated matches preserved."
         )
@@ -604,8 +682,17 @@ class ExplorerPage(ImportPage):
             cache_hit=payload.cache_hit,
         )
 
-    def _export_succeeded(self, generation: int, request: DomainExportRequest) -> None:
-        if generation != self._match_generation:
+    def _export_succeeded(
+        self,
+        generation: int,
+        match_mode: MatchMode,
+        request: DomainExportRequest,
+    ) -> None:
+        if (
+            generation != self._match_generation
+            or match_mode is not self._current_match_mode()
+            or request.match_mode is not match_mode
+        ):
             return
         row_count = sum(len(rule.rows) for rule in request.rules)
         matched_rules = sum(bool(rule.rows) for rule in request.rules)
@@ -631,6 +718,7 @@ class ExplorerPage(ImportPage):
         rule_id: str,
         issues: tuple[P21Issue, ...],
         message: str,
+        match_mode: MatchMode,
     ) -> None:
         if generation != self._match_generation:
             return
@@ -639,6 +727,7 @@ class ExplorerPage(ImportPage):
                 issue=issue,
                 status=IssueStatus.CANNOT_EVALUATE,
                 diagnostics=(f"Current data unavailable: {message}",),
+                match_mode=match_mode,
             )
             for issue in issues
         )
@@ -707,7 +796,9 @@ class ExplorerPage(ImportPage):
     def _issue_activated(self, result: IssueMatchResult) -> None:
         self.issue_detail.set_result(result)
         request = IssueOpenRequest.from_result(result)
-        if request.where_text or request.source_rows:
+        if request.source_rows or (
+            result.match_mode is MatchMode.VALUE and request.where_text
+        ):
             self.open_issue_requested.emit(request)
 
     def _rule_issue_activated(self, result: IssueMatchResult) -> None:

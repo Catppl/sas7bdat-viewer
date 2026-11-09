@@ -127,6 +127,7 @@ class P21IpcClient(QObject):
                 "domain": request.domain,
                 "report_name": request.report_name,
                 "source_fingerprint": request.source_fingerprint,
+                "match_mode": request.match_mode.value,
                 "rules": [
                     {
                         "rule_id": rule.rule_id,

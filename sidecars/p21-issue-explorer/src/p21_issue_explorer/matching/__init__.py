@@ -5,6 +5,7 @@ from .cache import (
     RuleMatchCache,
 )
 from .matcher import IssueMatcher, MatchCancelled
+from .record_matcher import RecordMatcher
 from .value_alignment import (
     AlignmentError,
     ValueMapping,
@@ -21,6 +22,7 @@ __all__ = [
     "IssueMatcher",
     "MatchCacheKey",
     "MatchCancelled",
+    "RecordMatcher",
     "RuleMatchCache",
     "ValueMapping",
     "VariableKind",

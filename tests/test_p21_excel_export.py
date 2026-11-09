@@ -48,6 +48,7 @@ class P21ExcelExportTests(unittest.TestCase):
                     "domain": "AE",
                     "report_name": "p21-report.xlsx",
                     "source_fingerprint": "source-fingerprint",
+                    "match_mode": "Record Match",
                     "rules": [
                         {
                             "rule_id": "CT2002",
@@ -102,8 +103,10 @@ class P21ExcelExportTests(unittest.TestCase):
                 self.assertIn("FFDFF3E5", styles)
                 self.assertIn("FFFFF2B2", styles)
                 export_info = _sheet(book, 2)
-                self.assertEqual(_value(export_info, "A7"), "Duplicate Policy")
-                self.assertIn("Preserved", _value(export_info, "B7"))
+                self.assertEqual(_value(export_info, "A7"), "Match Mode")
+                self.assertEqual(_value(export_info, "B7"), "Record Match")
+                self.assertEqual(_value(export_info, "A8"), "Duplicate Policy")
+                self.assertIn("Preserved", _value(export_info, "B8"))
 
     def test_sheet_names_are_sanitized_and_collision_safe(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

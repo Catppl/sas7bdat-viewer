@@ -70,6 +70,15 @@ class DatasetSnapshot:
         )
         return tuple(row[0] for row in rows)
 
+    def has_source_row(self, source_row: int) -> bool:
+        table = _quote_identifier(self.manifest.table_name)
+        column = _quote_identifier(self.manifest.source_row_field)
+        row = self._connection.execute(
+            f"SELECT 1 FROM {table} WHERE {column} = ? LIMIT 1",
+            (int(source_row),),
+        ).fetchone()
+        return row is not None
+
     def _resolve_variables(
         self, variable_names: Sequence[str] | None
     ) -> tuple[SnapshotVariable, ...]:

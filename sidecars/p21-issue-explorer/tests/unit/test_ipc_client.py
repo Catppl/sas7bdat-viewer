@@ -12,6 +12,7 @@ from p21_issue_explorer.models import (
     ExportCandidateRow,
     ExportRuleGroup,
     IssueStatus,
+    MatchMode,
 )
 from PySide6.QtWidgets import QApplication
 
@@ -35,6 +36,7 @@ class IpcClientTests(unittest.TestCase):
                 ),
                 ExportRuleGroup("CT2003", 1, ()),
             ),
+            MatchMode.RECORD,
         )
         client = P21IpcClient("test-server", "test-token")
         calls: list[tuple[str, dict, str | None]] = []
@@ -59,6 +61,7 @@ class IpcClientTests(unittest.TestCase):
         self.assertEqual(len(request_ids), 1)
         self.assertIsNotNone(next(iter(request_ids)))
         begin_rules = calls[0][1]["rules"]
+        self.assertEqual(calls[0][1]["match_mode"], "Record Match")
         self.assertEqual(
             begin_rules,
             [

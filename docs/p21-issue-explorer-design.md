@@ -1,8 +1,8 @@
 # P21 Issue Explorer 架构设计
 
-状态：第一版设计基线已确认；P0–P5 已实现，P6 双版本打包代码已实现、Windows 实机验收待完成；Domain Excel 导出 adapter 和双页检查界面已实现
+状态：第一版设计基线已确认；Value Match 合同冻结；Record Match Mode 已实现并通过本机回归
 
-更新日期：2026-11-07
+更新日期：2026-11-09
 
 ## 1. 文档目的
 
@@ -39,7 +39,9 @@ SAS Viewer 主进程
           ▼
 P21 Issue Explorer side-car 进程
 ├── P21 Excel Reader
-├── Matching Engine
+├── Match Mode Dispatcher
+│   ├── Value Matcher（冻结的既有算法）
+│   └── Record Matcher（独立定点查询）
 ├── SAS WHERE Builder
 ├── Issue Explorer UI
 ├── Snapshot Reader
@@ -231,12 +233,14 @@ side-car 不应直接读取 Viewer 当前内部缓存数据库。内部数据库
 
 ## 7. Explorer 页面结构
 
-Explorer 顶部保留一组共享上下文控件：导入/更换 report、domain、Rule ID、重新匹配和 Domain Excel 导出。共享控件下方使用两个 tab 分离不同检查任务；`Rule ID Check` 排在第一位并作为默认页：
+Explorer 顶部保留一组共享上下文控件：导入/更换 report、domain、Match Mode、Rule ID、重新匹配和 Domain Excel 导出。Match Mode 默认 `Value Match`；选择 `Record Match` 时持续显示同版本、同行顺序警告。共享控件下方使用两个 tab 分离不同检查任务；`Rule ID Check` 排在第一位并作为默认页：
 
 - `Rule ID Check`：紧凑汇总卡、打开该 Rule 全部匹配记录操作和该 Rule 的 issue 概览列表。
 - `Issue Check`：issue 列表与单条 issue 详情上下排列；详情使用紧凑摘要，候选差异表只显示 mismatch 或 lenient 变量，不重复显示 strict 相同值。Expected/Applied WHERE 使用独立单行只读框，与差异表保持固定间距，避免小窗口下重叠；两条 WHERE 通过 token 级差异范围只高亮不同部分，Expected 使用浅橙色、Applied 使用浅绿色，相同文本保持白色。
 
 两个 tab 复用同一份 match result model，不重复匹配，也不改变 issue/candidate 对应关系。Rule 概览中的 issue 激活后切换到 `Issue Check` 并定位同一 issue。UI 只发出已有的单条或 Rule 结果请求，Viewer adapter 和 IPC 合同不因页面分组而改变。
+
+Match Mode dispatcher 只选择 matcher，不改变 Value Matcher。Record Matcher 直接定点查询 snapshot `_source_row`，并复用相同的 result/summary/view/export models。模式属于当前 Explorer 会话共享状态，必须进入后台任务、cache key、结果请求和 Domain export 请求。
 
 side-car 保留独立主题文件，不运行时导入 Viewer package；主题色值与 SAS Viewer 的蓝白界面保持一致，包括 Tab、表头、输入框、按钮、进度条和选择色。状态色也与 Viewer 的 P21 Result View 使用同一合同：Exact `#dff3e5`、Review `#fff2b2`、Not Found `#ffd9d9`、Cannot Evaluate `#edf5fc`。
 
@@ -252,6 +256,8 @@ side-car 保留独立主题文件，不运行时导入 Viewer package；主题�
 - strict exact candidate 使用淡绿色；找到后不再搜索 review candidates。
 - partial 或 lenient review candidate 使用淡黄色，并展示所有未匹配或宽松匹配变量。
 - 无候选时仍可打开空结果视图，保留 Expected WHERE 供排查。
+
+以上自动执行 WHERE 的行为只适用于 Value Match。Record Match 使用 materialized `_source_row` 打开 Record 命中的当前行；Variables/Values 生成的 Reference WHERE 仍写入 Where 输入框，但默认不应用，并在 context notice 中明确标注。Reference WHERE 失败不影响 Record 结果。
 
 ### 8.2 Rule ID 汇总结果
 
@@ -285,10 +291,10 @@ side-car 保留独立主题文件，不运行时导入 Viewer package；主题�
 匹配缓存至少由以下键决定：
 
 ```text
-report fingerprint + domain + rule id + snapshot source fingerprint + matcher version
+report fingerprint + domain + rule id + snapshot source fingerprint + match mode + matcher version
 ```
 
-P5 实现采用两个独立的有界 LRU：Viewer 管理可复用的只读 snapshot，side-car 管理 Rule 匹配结果。二者都以 source fingerprint 隔离源数据版本；report 重导入会清空 side-car 匹配缓存。候选软阈值只触发提示，不截断或静默丢弃记录。
+P5 实现采用两个独立的有界 LRU：Viewer 管理可复用的只读 snapshot，side-car 管理 Rule 匹配结果。二者都以 source fingerprint 隔离源数据版本；report 重导入会清空 side-car 匹配缓存。Record Match 增加 mode 隔离，切换 mode 时 generation guard 丢弃迟到结果。候选软阈值只触发提示，不截断或静默丢弃记录。
 
 ## 10. 错误隔离
 
@@ -332,5 +338,6 @@ side-car 使用独立 `pyproject.toml` 和 PyInstaller spec。第一版允许 Vi
 - 请求携带匹配 snapshot 的 source fingerprint；Viewer 在打开保存对话框前重新计算当前 source fingerprint，不一致时拒绝导出。
 - 导出请求和 Rule ID 结果视图都明确保留重复 `_source_row`，页面记录数与 Excel 导出行数采用相同口径。
 - Viewer 的 `integrations/p21/excel_export.py` 是独立 adapter，不把 workbook 逻辑写入现有通用 Viewer 导出 UI。
+- export 请求携带 Match Mode，`Export Info` 写入该值；页面匹配、结果视图与导出不能使用不同 mode。
 - workbook 写入使用临时文件并在成功后原子替换，后台任务支持取消；数据变化导致任何请求行无法回读时整次失败，不静默少导。
 - worksheet 以 Rule ID 与实际行数命名，处理 Excel 非法字符、31 字符限制、重名和单页行数上限。

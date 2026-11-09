@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .match import IssueMatchResult, IssueStatus, RuleMatchSummary
+from .match import IssueMatchResult, IssueStatus, MatchMode, RuleMatchSummary
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +22,7 @@ class IssueOpenRequest:
     expected_where: str
     applied_where: str
     where_text: str
+    match_mode: MatchMode = MatchMode.VALUE
 
     @classmethod
     def from_result(cls, result: IssueMatchResult) -> IssueOpenRequest:
@@ -39,6 +40,7 @@ class IssueOpenRequest:
             expected_where=result.expected_where,
             applied_where=result.applied_where,
             where_text=result.applied_where or result.expected_where,
+            match_mode=result.match_mode,
         )
 
 
@@ -52,6 +54,7 @@ class RuleOpenRequest:
     exact_record_count: int = 0
     review_record_count: int = 0
     selection_description: str = "Materialized P21 candidate selection"
+    match_mode: MatchMode = MatchMode.VALUE
 
     @classmethod
     def from_results(
@@ -78,6 +81,12 @@ class RuleOpenRequest:
             p21_issue_count=summary.p21_issue_count,
             exact_record_count=summary.current_exact_record_count,
             review_record_count=summary.current_review_record_count,
+            selection_description=(
+                "Materialized P21 Record selection; reference WHERE is not applied"
+                if results and results[0].match_mode is MatchMode.RECORD
+                else "Materialized P21 candidate selection"
+            ),
+            match_mode=(results[0].match_mode if results else MatchMode.VALUE),
         )
 
 
@@ -102,6 +111,7 @@ class DomainExportRequest:
     report_name: str
     source_fingerprint: str
     rules: tuple[ExportRuleGroup, ...]
+    match_mode: MatchMode = MatchMode.VALUE
 
     @classmethod
     def from_results(
@@ -110,6 +120,7 @@ class DomainExportRequest:
         report_name: str,
         source_fingerprint: str,
         grouped_results: tuple[tuple[str, tuple[IssueMatchResult, ...]], ...],
+        match_mode: MatchMode = MatchMode.VALUE,
     ) -> DomainExportRequest:
         rules = []
         for rule_id, results in grouped_results:
@@ -124,4 +135,4 @@ class DomainExportRequest:
                 for candidate in result.candidates
             )
             rules.append(ExportRuleGroup(rule_id, len(results), rows))
-        return cls(domain, report_name, source_fingerprint, tuple(rules))
+        return cls(domain, report_name, source_fingerprint, tuple(rules), match_mode)

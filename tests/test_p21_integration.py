@@ -524,6 +524,7 @@ class P21ProtocolTests(unittest.TestCase):
                         "domain": "AE",
                         "report_name": "report.xlsx",
                         "source_fingerprint": "source-fingerprint",
+                        "match_mode": "Record Match",
                         "rules": [{"rule_id": "CT2002", "p21_issue_count": 1}],
                     },
                 )
@@ -560,6 +561,7 @@ class P21ProtocolTests(unittest.TestCase):
                         "domain": "AE",
                         "report_name": "report.xlsx",
                         "source_fingerprint": "source-fingerprint",
+                        "match_mode": "Record Match",
                         "rules": [
                             {
                                 "rule_id": "CT2002",
@@ -914,6 +916,29 @@ class P21ResultViewTests(unittest.TestCase):
             self.assertEqual(
                 result_tab.model.source_row_highlights[1].name(), "#dff3e5"
             )
+
+            record = {
+                **exact,
+                "issue_id": "record-issue",
+                "match_mode": "Record Match",
+                "where_text": 'USUBJID = "DOES-NOT-MATCH"',
+                "expected_where": 'USUBJID = "DOES-NOT-MATCH"',
+            }
+            window._handle_p21_result_request("open_result_view", record)
+            spin_until(
+                lambda: (
+                    window._p21_result_tab is not None
+                    and window._p21_result_tab is not result_tab
+                )
+            )
+            result_tab = window._p21_result_tab
+            assert result_tab is not None
+            self.assertEqual(
+                result_tab.where_editor.toPlainText(), 'USUBJID = "DOES-NOT-MATCH"'
+            )
+            self.assertEqual(result_tab.applied_where, "")
+            self.assertEqual(result_tab.model.filtered_count, 1)
+            self.assertIn("not applied", result_tab.context_notice.text())
 
             summary = {
                 "domain": "AE",

@@ -1,8 +1,8 @@
 # P21 Issue Explorer 第一版需求
 
-状态：第一版需求与用户决策已确认；P0–P5 已实现，P6 打包实现已完成、Windows 实机验收待完成；Domain 匹配记录 Excel 导出及双页检查界面已实现
+状态：第一版需求与用户决策已确认；Value Match 合同冻结；Record Match Mode 已实现并通过本机回归
 
-更新日期：2026-11-07
+更新日期：2026-11-09
 
 ## 1. 文档目的
 
@@ -72,15 +72,25 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 1. 用户通过 SAS Viewer 打开 P21 Issue Explorer。
 2. 用户导入最新 P21 report。
 3. 用户选择 domain/dataset。
-4. 用户选择 `Rule ID`。
-5. 用户在页面顶部的 `Issue Check` 和 `Rule ID Check` 两个 tab 之间切换；report、domain、Rule ID、重新匹配和导出控件由两个 tab 共用。
-6. `Issue Check` 显示当前 Rule ID 的 issue 列表；用户点击单条 issue 查看候选 records、匹配差异和 SAS-style WHERE。
-7. `Rule ID Check` 显示汇总数量及该 Rule ID 的 issue 概览；用户可以点击 `Open All Matched Records in SAS Viewer` 查看当前 Rule ID 的全部候选 records。
-8. 用户可以导出当前 domain 下所有 Rule ID 实际匹配到的 records。
+4. 用户选择 `Value Match`（默认）或 `Record Match`；该模式同时作用于两个 tab、结果视图和 Domain Excel 导出。
+5. 用户选择 `Rule ID`。
+6. 用户在页面顶部的 `Issue Check` 和 `Rule ID Check` 两个 tab 之间切换；report、domain、Rule ID、重新匹配和导出控件由两个 tab 共用。
+7. `Issue Check` 显示当前 Rule ID 的 issue 列表；用户点击单条 issue 查看候选 records、匹配差异和 SAS-style WHERE。
+8. `Rule ID Check` 显示汇总数量及该 Rule ID 的 issue 概览；用户可以点击 `Open All Matched Records in SAS Viewer` 查看当前 Rule ID 的全部候选 records。
+9. 用户可以导出当前 domain 下所有 Rule ID 实际匹配到的 records。
 
 如果 P21 report 中存在某个 domain，但当前 SAS Viewer 工作区没有对应数据集，界面显示当前数据不可用，不把它解释为 issue 已解决。
 
 两个 tab 只分离检查方式，不改变匹配、计数和不去重规则。从 `Rule ID Check` 点击某条 issue 时切回 `Issue Check` 并显示该 issue 的详情；只有用户明确打开单条或整组结果时才更新 SAS Viewer 的 `P21 Result View`。
+
+### 5.1 Match Mode
+
+- `Value Match` 是默认模式，继续使用既有 `Dataset + Variables + Values` exact/review 算法。其 80% 阈值、宽松字符比较、SEQ 排除、WHERE、状态、计数和不去重合同不得因 Record Match 施工而改变。
+- `Record Match` 仅用于 P21 report 与当前 SDTM 是同一版本、同一行顺序的场景；程序按 `Dataset + Record` 将 P21 Record 直接映射到当前 1-based `_source_row`。
+- Record Match 只产生 Exact、Not Found 或 Cannot Evaluate，不执行 partial/lenient 搜索，也不使用 Variables/Values 二次否决 Record 命中。
+- Record Match 接受正整数及整数等价值（例如 `104`、Excel numeric 104、`104.0`）；非整数、0、负数或非数字为 Cannot Evaluate；合法但超出当前数据范围为 Not Found。
+- 选择 Record Match 时持续显示“P21 与当前 SDTM 必须同版本、同行顺序”的警告。
+- 模式切换必须取消或隔离旧后台任务和缓存结果，不能把另一模式的结果写回页面或导出。
 
 ## 6. Rule ID 汇总
 
@@ -105,7 +115,7 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 
 - 当前显示状态
 - `Rule ID`
-- `Record`，仅作为 P21 历史参考
+- `Record`；Value Match 中仅作为 P21 历史参考，Record Match 中作为直接定位条件
 - `Variables`
 - `Values`
 - `Message`
@@ -144,7 +154,7 @@ Issue 行状态按以下优先级确定：
 
 ## 8. 类型和特殊值
 
-- `Record` 不作为当前数据主键，也不假设当前行号与 P21 一致。
+- Value Match 不把 `Record` 当作当前数据主键，也不假设当前行号与 P21 一致；只有用户明确选择 Record Match 时才采用 `Record = _source_row`。
 - `--SEQ` 完全不参与第一版匹配，不进入匹配条件、80% 分母或 WHERE；解析 Values 时仍须消费其对应值，避免后续值错位。
 - `USUBJID` 或其他稳定信息用于缩小候选范围。
 - `DATASET:VARIABLE` 跨数据集字段第一版忽略，不写入匹配条件。
@@ -159,7 +169,7 @@ Issue 行状态按以下优先级确定：
 
 ## 9. 点击单条 issue
 
-点击 issue 后：
+Value Match 下点击 issue 后：
 
 1. P21 Issue Explorer 生成 Expected WHERE 和 Applied WHERE。
 2. SAS Viewer 基于对应 domain 新开或复用 `P21 Result View`。
@@ -170,6 +180,13 @@ Issue 行状态按以下优先级确定：
 Expected WHERE 表示 P21 历史值形成的完整期望条件。Applied WHERE 表示实际用于显示候选 records 的条件；黄色 review match 时二者可能不同。
 
 Where 搜索框中的条件必须可见、可编辑。用户可以修改并重新执行，以判断无结果是条件问题还是数据已变化。
+
+Record Match 下点击 issue 后：
+
+1. SAS Viewer 使用 P21 Record 对应的 materialized `_source_row` 打开结果，不自动执行参考 WHERE。
+2. P21 Issue Explorer 和结果视图明确显示 `P21 Record → Current Source Row` locator。
+3. 根据 Variables/Values 生成的参考 WHERE 仍写入结果视图的 Where 搜索框，但标明未参与匹配、默认不应用；用户可以手动执行核查。
+4. 参考 WHERE 无法生成时只显示原因，不影响合法 Record 的 Exact/Not Found 判定。
 
 ## 10. P21 Result View
 
@@ -235,7 +252,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 - 每次打开要求导入 report。
 - 支持 domain 和 Rule ID 选择。
 - 汇总数量定义明确且可复核。
-- 不使用 P21 `Record` 作为当前数据主键。
+- Value Match 不使用 P21 `Record` 定位；Record Match 按用户选择直接映射 `Record = _source_row`。
 - 正确处理字符、数值、`null` 和 `*DTC`。
 - 不因 `Values` 中含逗号而错误拆分字符值。
 - 跨数据集字段第一版被忽略。
@@ -243,6 +260,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 - 多候选全部展示，不自动选择。
 - 点击 issue 后打开或复用 P21 Result View。
 - Applied WHERE 可见、可编辑，并能由现有 Where parser 执行。
+- Record Match 的参考 WHERE 可见、可编辑但默认不应用；Record locator 与实际 materialized selection 一致。
 - 原始 dataset view 不被修改。
 - Rule ID 全部结果按 issue/candidate 对应关系保留，不按当前 record 去重。
 - Domain Excel 导出只包含各 Rule ID 的 strict exact 和黄色 review 匹配记录，不导出整个 domain 数据集。
@@ -276,7 +294,7 @@ Export Info
 - strict exact 行使用淡绿色背景，review 行使用淡黄色背景。
 - 不去重：同一个当前 record 被同一 Rule ID 下多个 P21 issue 匹配时，每个 issue/candidate 对应关系都保留为独立导出行。sheet 名和 summary 的导出条数均包含这些重复行。
 - `Export Summary` 分 Rule ID 显示 P21 issue 数、Exact 导出行数、Review 导出行数、总导出行数和对应 worksheet。
-- `Export Info` 记录 domain、P21 report、当前数据集、来源、导出时间、导出总行数和不去重策略。
+- `Export Info` 记录 domain、P21 report、当前数据集、来源、导出时间、导出总行数、Match Mode 和不去重策略。
 - 导出在后台运行，默认文件名为 `P21_Issues_<DOMAIN>_<timestamp>.xlsx`；取消或失败不得留下不完整的目标文件。
 - 导出结果只用于 review，不替代 P21 验证。
 

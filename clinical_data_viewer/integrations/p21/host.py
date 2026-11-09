@@ -30,6 +30,7 @@ class _PendingDomainExport:
     domain: str
     report_name: str
     source_fingerprint: str
+    match_mode: str
     rules: list[dict[str, Any]]
     by_rule: dict[str, dict[str, Any]]
 
@@ -38,6 +39,7 @@ class _PendingDomainExport:
             "domain": self.domain,
             "report_name": self.report_name,
             "source_fingerprint": self.source_fingerprint,
+            "match_mode": self.match_mode,
             "rules": self.rules,
         }
 
@@ -293,6 +295,7 @@ class P21HostController(QObject):
         domain = message.payload.get("domain")
         report_name = message.payload.get("report_name", "")
         source_fingerprint = message.payload.get("source_fingerprint")
+        match_mode = message.payload.get("match_mode", "Value Match")
         raw_rules = message.payload.get("rules")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("P21 export requires a domain.")
@@ -300,6 +303,7 @@ class P21HostController(QObject):
             not isinstance(report_name, str)
             or not isinstance(source_fingerprint, str)
             or not source_fingerprint
+            or match_mode not in {"Value Match", "Record Match"}
             or not isinstance(raw_rules, list)
         ):
             raise TypeError("P21 export report name or rules are invalid.")
@@ -327,7 +331,12 @@ class P21HostController(QObject):
             rules.append(rule)
             by_rule[rule_id] = rule
         self._pending_domain_exports[message.request_id] = _PendingDomainExport(
-            domain.strip(), report_name, source_fingerprint, rules, by_rule
+            domain.strip(),
+            report_name,
+            source_fingerprint,
+            match_mode,
+            rules,
+            by_rule,
         )
 
     def _append_export_requested(self, message: ProtocolMessage) -> None:

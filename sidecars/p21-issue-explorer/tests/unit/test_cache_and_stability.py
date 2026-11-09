@@ -15,7 +15,7 @@ from p21_issue_explorer.matching import (
     MatchCancelled,
     RuleMatchCache,
 )
-from p21_issue_explorer.models import P21Issue
+from p21_issue_explorer.models import MatchMode, P21Issue
 from snapshot_factory import create_snapshot
 
 
@@ -49,6 +49,15 @@ class RuleMatchCacheTests(unittest.TestCase):
         cache.put(third, value)
         self.assertEqual(len(cache), 2)
         self.assertIsNone(cache.get(first))
+
+    def test_key_separates_value_and_record_modes(self) -> None:
+        value_key = MatchCacheKey(
+            "report", "AE", "RULE", "source", match_mode=MatchMode.VALUE
+        )
+        record_key = MatchCacheKey(
+            "report", "AE", "RULE", "source", match_mode=MatchMode.RECORD
+        )
+        self.assertNotEqual(value_key, record_key)
 
     def test_matcher_honours_cancellation_inside_record_scan(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

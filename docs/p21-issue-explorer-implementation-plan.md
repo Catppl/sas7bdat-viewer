@@ -1,12 +1,12 @@
 # P21 Issue Explorer 具体施工计划
 
-状态：P0–P5 已完成；P6 打包实现已完成，等待干净 Windows 验收；P7 Domain Excel 导出和 P8 双页检查界面已实现并通过本机回归
+状态：P0–P9 已实现并通过本机回归；干净 Windows 验收仍待完成
 
-更新日期：2026-11-08
+更新日期：2026-11-09
 
 ## 1. 施工目标
 
-在不把 P21 业务逻辑写入 SAS Viewer 主体的前提下，实现一个可选 side-car：读取最新 P21 report、定位当前数据中的 strict exact/review candidates、生成可检查的 SAS-style WHERE、通过 Viewer 新结果视图展示，并可按 Rule ID 导出当前 domain 的全部匹配记录。
+在不把 P21 业务逻辑写入 SAS Viewer 主体的前提下，实现一个可选 side-car：读取最新 P21 report、通过冻结的 Value Match 或可选 Record Match 定位当前数据、生成可检查的 SAS-style WHERE、通过 Viewer 新结果视图展示，并可按 Rule ID 导出当前 domain 的全部匹配记录。
 
 相关文档：
 
@@ -437,6 +437,29 @@ Export Info
 - side-car 独立主题同步 SAS Viewer 的 Fusion 蓝白配色；Tab、表头、表格、输入框、按钮、进度条以及 Exact/Review/Not Found/Cannot Evaluate 状态色采用同一视觉合同，但不增加对 Viewer package 的运行时依赖。
 - `Issue Check` 压缩 Selected Issue 摘要，候选差异表仅显示 mismatch/lenient 变量并按最多四行高度滚动；两个 WHERE 使用独立单行只读框，布局不得与差异表重叠，并以浅橙/浅绿仅标示 Expected/Applied 的 token 级差异范围。
 - UI 自动测试覆盖 tab、共享控件、两张列表同步、列可见性、跨 tab 定位和空闲取消状态。
+
+## 11.3 阶段 9：Record Match Mode
+
+状态：已实现并通过本机回归（2026-11-09）；Windows 实机验收待完成
+
+### 已确认合同
+
+- 默认仍为 `Value Match`；现有 `IssueMatcher`、fixtures 和算法合同冻结，不修改 exact/review、80% 阈值、lenient、SEQ、WHERE、计数或不去重逻辑。
+- `Record Match` 使用独立 `RecordMatcher`，按 `Dataset + Record` 直接查询当前 snapshot 的 1-based `_source_row`。
+- 正整数及整数等价值可用；非法 Record 为 Cannot Evaluate，合法但不存在为 Not Found；存在时为 Exact，不运行 review，也不以 Variables/Values 二次否决。
+- Variables/Values 只生成 Reference WHERE。结果页显示该 WHERE 但默认不应用；实际结果由 materialized source row 生成。
+- mode 同时作用于 Rule ID Check、Issue Check、结果视图和 Domain Excel export，并进入 cache key 与迟到任务校验。
+- 多条 issue 指向同一 Record 时保留全部 issue/candidate 关联，不去重。
+
+### 实施阶段
+
+1. `RM0`：同步四份主文档和合成测试合同。
+2. `RM1`：MatchMode、RecordMatcher、snapshot source-row 定点查询和纯单元测试。
+3. `RM2`：UI mode 控件、持续风险提示、cache/background generation 隔离和 Record locator。
+4. `RM3`：Viewer 结果页 Reference WHERE 非自动应用、IPC mode 传递和 Excel Export Info。
+5. `RM4`：Value Match 全量回归、side-car/Viewer 测试、静态检查及 Windows 实机验收。
+
+详细范围和选择见 [Record Match Mode 更新计划](p21-record-match-mode-plan.md)。
 
 ## 12. 用户确认结果
 

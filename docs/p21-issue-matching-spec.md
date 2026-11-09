@@ -1,14 +1,14 @@
 # P21 Issue 匹配规范
 
-状态：第一版匹配合同与 P0 fixtures 已冻结；P2 匹配引擎已实现
+状态：Value Match 合同已冻结并实现；Record Match Mode 已实现并通过本机回归
 
-更新日期：2026-11-05
+更新日期：2026-11-09
 
 ## 1. 目的
 
 本文定义如何把 P21 `Issue Details` 中的 issue 映射到每天更新的当前数据，并生成可检查的 SAS-style WHERE。
 
-本规范优先保证召回率：不能因为 `Record`、`SEQ` 或单个值发生变化就漏掉可能仍相关的记录；同时必须清楚区分 exact、partial、not found 和无法评估。
+Value Match 优先保证召回率：不能因为 `Record`、`SEQ` 或单个值发生变化就漏掉可能仍相关的记录；同时必须清楚区分 exact、partial、not found 和无法评估。新增 Record Match 是用户明确选择的独立策略，不得改变 Value Match 的任何既有规则或结果。
 
 相关文档：
 
@@ -25,8 +25,10 @@
 - **Review candidate**：没有 strict exact 时，达到 80% 阈值的 partial 或 lenient character candidate。
 - **Expected WHERE**：按 P21 历史 issue 的全部可用本地条件生成的表达式。
 - **Applied WHERE**：为了实际显示 candidate 而执行的表达式；review 搜索时可能省略一个或多个不匹配条件。
-- **Current Match Count**：当前数据中的去重 candidate 数，不是 P21 issue 数。
+- **Current Match Count**：当前 issue/candidate 关联数，不在不同 issue 之间按 `_source_row` 去重，也不是 P21 issue 数。
 - **Source row**：Viewer 当前数据中的 `_source_row`，用于唯一标识候选记录。
+- **Value Match**：默认策略，按 Dataset + Variables + Values 运行既有 strict/review 搜索。
+- **Record Match**：可选策略，在同版本、同行顺序前提下按 Dataset + Record 直接定位 `_source_row`。
 
 ## 3. Report 读取
 
@@ -61,7 +63,15 @@ Count is blank AND Record is not blank
 report fingerprint + worksheet row number
 ```
 
-不能把 P21 `Record` 当作当前数据行号。
+Value Match 不能把 P21 `Record` 当作当前数据行号。Record Match 仅在用户明确选择并接受同版本、同行顺序前提后使用。
+
+### 3.4 Match Mode 分发
+
+- 默认模式为 `Value Match`。
+- `Value Match` 完整复用既有 `IssueMatcher`；不得改变 Variables/Values 对齐、exact、80% review、lenient、SEQ、WHERE、计数或不去重语义。
+- `Record Match` 使用独立 `RecordMatcher`，不进入 `IssueMatcher` 的 value scan。
+- 同一 Rule 匹配任务、结果视图和 Domain Excel 导出必须携带同一个 mode。
+- mode 参与 cache key 和 stale-result 校验；不同 mode 绝不能复用缓存。
 
 ## 4. Variables 分类
 
@@ -83,7 +93,7 @@ report fingerprint + worksheet row number
 - 其他稳定字段可包括 `STUDYID` 及 domain 中业务上稳定的标识。
 - 名称以 `SEQ` 结尾的 sequence 变量第一版完全不参与匹配，不进入 strict exact、80% 分母或 WHERE。
 - `SEQ` 对应的 P21 value 仍需在 Values 对齐时消费，避免后续变量和值错位。
-- `Record` 只用于追溯 P21 report，不参与当前数据定位。
+- Value Match 中 `Record` 只用于追溯 P21 report，不参与当前数据定位。
 
 ## 5. Values 映射
 
@@ -180,6 +190,8 @@ P21 `Values` 中语义为 `null` 的值表示缺失，而不是字面字符串 `
 
 ## 7. Candidate 搜索
 
+7.1–7.4 是冻结的 Value Match 合同；Record Match 不修改或复用这些搜索 pass。
+
 ### 7.1 Strict exact pass
 
 使用除 `SEQ` 外的全部 `local_matchable` 条件进行严格搜索。所有条件按严格规则匹配时记录为 strict exact candidate。
@@ -236,6 +248,17 @@ candidate requires matched_variables >= required_matches
 - 同一记录由多个值映射或 review 路径找到时只显示一次，但保留全部命中原因。
 - 匹配多条时全部展示，不自动排序出“最佳”记录，不自动选择一条。
 
+### 7.5 Record Match
+
+Record Match 按以下确定性规则执行：
+
+1. Dataset 必须与 snapshot domain 一致，忽略大小写。
+2. Record 必须能解析为正整数；`104`、numeric 104 和 `104.0` 等价，`104.5`、0、负数和非数字为 Cannot Evaluate。
+3. 不做偏移，直接查询 `_source_row == Record`。
+4. 存在时返回唯一 Exact candidate；不存在时返回 Not Found；不运行 partial、lenient 或 80% 搜索。
+5. Variables/Values 只用于生成参考 WHERE，不比较当前行，也不二次否决 Record 命中。
+6. 同一 Rule 下多条 issue 指向同一 Record 时，按 issue/candidate 关联全部保留，不去重。
+
 ## 8. Issue 状态与数量
 
 匹配质量和候选数量分开表达。
@@ -266,7 +289,7 @@ Rule ID 汇总显示：
 - `Cannot Evaluate Issue Count`
 - `Current Exact Record Count`
 - `Current Review Record Count`
-- `Current Candidate Record Count`，按 `_source_row` 去重
+- `Current Candidate Record Count`；按 issue/candidate 关联计数，不在不同 issue 之间按 `_source_row` 去重
 
 ## 9. SAS-style WHERE
 
@@ -298,7 +321,14 @@ Expected WHERE 包含从 P21 issue 中成功映射的全部 eligible local varia
 
 ### 9.4 Rule ID 汇总
 
-Rule ID 的 `Filter All Matched Records` 使用去重 `_source_row` 集合物化结果，不生成超长 OR WHERE。界面应注明汇总结果来自 materialized candidate selection。
+Rule ID 的 `Filter All Matched Records` 使用按 issue/candidate 顺序保留的 `_source_row` 列表物化结果，不生成超长 OR WHERE，也不在不同 issue 之间去重。界面应注明汇总结果来自 materialized candidate selection。
+
+### 9.5 Record Match 参考 WHERE
+
+- Record Match 的实际 selection 只使用 materialized `_source_row`，不生成虚假的 SAS 行号 WHERE。
+- 仍尝试按 9.1–9.2 从 Variables/Values 生成 `Reference WHERE`，但明确标注未参与匹配。
+- 打开单条结果时，Reference WHERE 写入 Viewer 的 Where 输入框供用户手动核查，默认不自动应用。
+- Reference WHERE 生成失败只增加诊断，不改变 Record Exact/Not Found 结果。
 
 ## 10. 示例
 
@@ -366,5 +396,8 @@ Variables: USUBJID, RFICDTC, DM:RFICDTC
 - Not Found 与 Cannot Evaluate 不混淆。
 - Expected WHERE 与 Applied WHERE 的差异。
 - 单引号及特殊字符的 WHERE 转义。
+- Record Match 的首行、末行、整数等价格式、越界、非法 Record 和 domain mismatch。
+- Record Match 不运行 review、不比较 Variables/Values，且重复 Record issue 关联不去重。
+- mode 切换隔离缓存和迟到任务；Value Match 冻结 fixture 结果保持不变。
 
 测试数据必须为合成数据，不提交真实临床数据或真实 P21 report。

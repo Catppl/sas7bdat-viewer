@@ -6,6 +6,11 @@ from enum import StrEnum
 from .issue import P21Issue
 
 
+class MatchMode(StrEnum):
+    VALUE = "Value Match"
+    RECORD = "Record Match"
+
+
 class IssueStatus(StrEnum):
     MATCHED_EXACT = "Matched – Exact"
     REVIEW = "Review – Partial/Lenient Match"
@@ -53,6 +58,7 @@ class IssueMatchResult:
     applied_where: str = ""
     ambiguous_value_mapping: bool = False
     diagnostics: tuple[str, ...] = ()
+    match_mode: MatchMode = MatchMode.VALUE
 
     @property
     def exact_count(self) -> int:
@@ -76,6 +82,7 @@ class IssueMatchResult:
         value.update(
             {
                 "status": self.status.value,
+                "match_mode": self.match_mode.value,
                 "exact_count": self.exact_count,
                 "review_count": self.review_count,
                 "current_match_count": self.current_match_count,

@@ -48,12 +48,14 @@ class P21DomainExportSpec:
     report_name: str
     source_fingerprint: str
     rules: tuple[P21RuleExport, ...]
+    match_mode: str = "Value Match"
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> P21DomainExportSpec:
         domain = payload.get("domain")
         report_name = payload.get("report_name", "")
         source_fingerprint = payload.get("source_fingerprint")
+        match_mode = payload.get("match_mode", "Value Match")
         raw_rules = payload.get("rules")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("P21 export requires a domain.")
@@ -61,6 +63,7 @@ class P21DomainExportSpec:
             not isinstance(report_name, str)
             or not isinstance(source_fingerprint, str)
             or not source_fingerprint
+            or match_mode not in {"Value Match", "Record Match"}
             or not isinstance(raw_rules, list)
         ):
             raise TypeError("P21 export report name or rules are invalid.")
@@ -101,7 +104,9 @@ class P21DomainExportSpec:
                     raise ValueError("P21 export row metadata is invalid.")
                 rows.append(P21ExportRow(source_row, status, issue_id, issue_sheet_row))
             rules.append(P21RuleExport(rule_id, issue_count, tuple(rows)))
-        return cls(domain.strip(), report_name, source_fingerprint, tuple(rules))
+        return cls(
+            domain.strip(), report_name, source_fingerprint, tuple(rules), match_mode
+        )
 
 
 class P21DomainExcelExporter:
@@ -323,6 +328,7 @@ def _write_export_info(
         ("Source", source.display_source or str(source.source_path)),
         ("Exported At", datetime.now().astimezone().isoformat(timespec="seconds")),
         ("Export Rows", row_count),
+        ("Match Mode", spec.match_mode),
         ("Duplicate Policy", "Preserved per P21 issue and matched current record"),
     )
     for row_index, (label, value) in enumerate(values):
