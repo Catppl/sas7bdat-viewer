@@ -431,9 +431,11 @@ Export Info
 
 ### 实施结果
 
-- `ExplorerPage` 增加顶部 `QTabWidget`，既有 issue table/detail 移入单条页，既有 Rule summary 移入整组页。
+- `ExplorerPage` 增加顶部 `QTabWidget`；`Rule ID Check` 排在第一位并作为默认页，`Issue Check` 排在第二位。既有 issue table/detail 移入单条页，既有 Rule summary 移入整组页。
 - Rule 页增加只读 issue 概览表；隐藏已由共享上下文或汇总表达的冗余列，保留状态、历史 Record、Message、Impact 和候选计数。
 - 空闲时隐藏 `Cancel`，匹配执行期间显示；`Run Match` 文案调整为 `Refresh Match`，Domain 导出文案明确为 `Export Domain Excel…`。
+- side-car 独立主题同步 SAS Viewer 的 Fusion 蓝白配色；Tab、表头、表格、输入框、按钮、进度条以及 Exact/Review/Not Found/Cannot Evaluate 状态色采用同一视觉合同，但不增加对 Viewer package 的运行时依赖。
+- `Issue Check` 压缩 Selected Issue 摘要，候选差异表仅显示 mismatch/lenient 变量并按最多四行高度滚动；两个 WHERE 使用独立单行只读框，布局不得与差异表重叠，并以浅橙/浅绿仅标示 Expected/Applied 的 token 级差异范围。
 - UI 自动测试覆盖 tab、共享控件、两张列表同步、列可见性、跨 tab 定位和空闲取消状态。
 
 ## 12. 用户确认结果

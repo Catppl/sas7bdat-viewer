@@ -11,17 +11,7 @@ from . import __version__
 from .integration.protocol import PROTOCOL_VERSION
 from .ipc_client import P21IpcClient, ViewerSnapshotProvider
 from .ui import P21IssueExplorerWindow
-
-STYLE = """
-QWidget { font-family: "Segoe UI"; font-size: 10pt; color: #1f2937; }
-QMainWindow { background: #f4f8fc; }
-QLabel#pageTitle { color: #174b73; font-size: 16pt; font-weight: 600; }
-QPushButton { padding: 6px 12px; }
-QComboBox { min-height: 24px; }
-QGroupBox { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px; margin-top: 8px; padding-top: 8px; }
-QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #334155; }
-QTableView, QTableWidget, QPlainTextEdit { background: #ffffff; border: 1px solid #cbd5e1; }
-"""
+from .ui.theme import STYLE
 
 
 def _snapshot_argument(value: str) -> tuple[str, Path]:
@@ -60,6 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     application = QApplication.instance() or QApplication(sys.argv[:1])
     application.setApplicationName("P21 Issue Explorer")
+    application.setStyle("Fusion")
     application.setStyleSheet(STYLE)
     ipc_client = None
     snapshot_provider = None

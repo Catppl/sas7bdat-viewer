@@ -65,6 +65,7 @@ class ImportPage(QWidget):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("explorerPage")
         self.reader = reader or P21ReportReader()
         self.thread_pool = thread_pool or QThreadPool.globalInstance()
         self.file_picker = file_picker or self._pick_report

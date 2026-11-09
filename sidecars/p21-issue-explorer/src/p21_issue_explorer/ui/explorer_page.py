@@ -336,9 +336,9 @@ class ExplorerPage(ImportPage):
         self.issue_detail = IssueDetailWidget()
         self.issue_detail.open_issue_requested.connect(self.open_issue_requested)
         splitter.addWidget(self.issue_detail)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 4)
-        splitter.setSizes((300, 400))
+        splitter.setStretchFactor(0, 4)
+        splitter.setStretchFactor(1, 3)
+        splitter.setSizes((400, 300))
         issue_layout.addWidget(splitter, 1)
         self.mode_tabs.addTab(self.issue_check_tab, "Issue Check")
 
@@ -362,7 +362,8 @@ class ExplorerPage(ImportPage):
         self._configure_issue_overview_table(self.rule_issue_table)
         self.rule_issue_table.result_activated.connect(self._rule_issue_activated)
         rule_layout.addWidget(self.rule_issue_table, 1)
-        self.mode_tabs.addTab(self.rule_check_tab, "Rule ID Check")
+        self.mode_tabs.insertTab(0, self.rule_check_tab, "Rule ID Check")
+        self.mode_tabs.setCurrentWidget(self.rule_check_tab)
 
         self.main_layout.addWidget(self.mode_tabs, 1)
 

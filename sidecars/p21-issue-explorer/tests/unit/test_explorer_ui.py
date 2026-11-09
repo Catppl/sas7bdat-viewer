@@ -19,6 +19,7 @@ from p21_issue_explorer.models import (
 )
 from p21_issue_explorer.report import P21ReportReader
 from p21_issue_explorer.ui import ExplorerPage
+from p21_issue_explorer.ui.issue_detail import _difference_ranges
 from p21_issue_explorer.ui.issue_table import STATUS_COLORS
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
@@ -81,8 +82,8 @@ class ExplorerUiTests(unittest.TestCase):
                 brush.color().name(),
                 STATUS_COLORS[IssueStatus.MATCHED_EXACT].name(),
             )
-            self.assertIn("STUDYID", page.issue_detail.expected_where.toPlainText())
-            self.assertNotIn("AESEQ", page.issue_detail.expected_where.toPlainText())
+            self.assertIn("STUDYID", page.issue_detail.expected_where.text())
+            self.assertNotIn("AESEQ", page.issue_detail.expected_where.text())
         finally:
             page.close()
 
@@ -90,8 +91,9 @@ class ExplorerUiTests(unittest.TestCase):
         page = ExplorerPage(snapshot_provider=self.provider)
         try:
             self.assertEqual(page.mode_tabs.count(), 2)
-            self.assertEqual(page.mode_tabs.tabText(0), "Issue Check")
-            self.assertEqual(page.mode_tabs.tabText(1), "Rule ID Check")
+            self.assertEqual(page.mode_tabs.tabText(0), "Rule ID Check")
+            self.assertEqual(page.mode_tabs.tabText(1), "Issue Check")
+            self.assertIs(page.mode_tabs.currentWidget(), page.rule_check_tab)
             self.assertEqual(page.run_match_button.text(), "Refresh Match")
             self.assertEqual(page.export_domain_button.text(), "Export Domain Excel…")
 
@@ -103,7 +105,6 @@ class ExplorerUiTests(unittest.TestCase):
                 self.assertTrue(page.issue_table.isColumnHidden(column))
                 self.assertTrue(page.rule_issue_table.isColumnHidden(column))
 
-            page.mode_tabs.setCurrentWidget(page.rule_check_tab)
             index = page.rule_issue_table.issue_model.index(0, 0)
             page.rule_issue_table.clicked.emit(index)
             self.application.processEvents()
@@ -177,21 +178,53 @@ class ExplorerUiTests(unittest.TestCase):
             page.apply_report(self.report)
             self._select_rule(page, "SYNTH-LENIENT")
             detail = page.issue_detail
-            self.assertGreater(detail.candidate_table.rowCount(), 0)
+            self.assertEqual(detail.candidate_table.rowCount(), 2)
             results = {
                 detail.candidate_table.item(row, 3).text()
                 for row in range(detail.candidate_table.rowCount())
             }
-            self.assertIn("lenient", results)
+            self.assertEqual(results, {"lenient"})
             reasons = " ".join(
                 detail.candidate_table.item(row, 6).text()
                 for row in range(detail.candidate_table.rowCount())
             )
             self.assertIn("case", reasons)
-            self.assertIn("SUBJ-003", detail.applied_where.toPlainText())
-            self.assertIn("subj-003", detail.expected_where.toPlainText())
+            self.assertIn("SUBJ-003", detail.applied_where.text())
+            self.assertIn("subj-003", detail.expected_where.text())
+            self.assertTrue(detail.expected_where.extraSelections())
+            self.assertTrue(detail.applied_where.extraSelections())
+            self.assertIn("2 differing or lenient", detail.difference_hint.text())
+            detail.show()
+            self.application.processEvents()
+            self.assertLess(
+                detail.candidate_table.geometry().bottom(),
+                detail.expected_where.geometry().top(),
+            )
         finally:
             page.close()
+
+    def test_exact_issue_hides_identical_variable_comparisons(self) -> None:
+        page = ExplorerPage(snapshot_provider=self.provider)
+        try:
+            page.apply_report(self.report)
+            self._select_rule(page, "SYNTH-MULTIPLE")
+            detail = page.issue_detail
+            self.assertEqual(detail.candidate_table.rowCount(), 0)
+            self.assertIn("match exactly", detail.difference_hint.text())
+            self.assertFalse(detail.expected_where.extraSelections())
+            self.assertFalse(detail.applied_where.extraSelections())
+        finally:
+            page.close()
+
+    def test_where_difference_ranges_highlight_only_changed_text(self) -> None:
+        expected = "A = '1' AND B = '2'"
+        applied = "A = '1'"
+        expected_ranges, applied_ranges = _difference_ranges(expected, applied)
+        self.assertEqual(
+            "".join(expected[start:end] for start, end in expected_ranges),
+            "AND B = '2'",
+        )
+        self.assertEqual(applied_ranges, ())
 
     def test_missing_snapshot_is_cannot_evaluate_not_not_found(self) -> None:
         page = ExplorerPage(snapshot_provider=None)

@@ -231,12 +231,14 @@ side-car 不应直接读取 Viewer 当前内部缓存数据库。内部数据库
 
 ## 7. Explorer 页面结构
 
-Explorer 顶部保留一组共享上下文控件：导入/更换 report、domain、Rule ID、重新匹配和 Domain Excel 导出。共享控件下方使用两个 tab 分离不同检查任务：
+Explorer 顶部保留一组共享上下文控件：导入/更换 report、domain、Rule ID、重新匹配和 Domain Excel 导出。共享控件下方使用两个 tab 分离不同检查任务；`Rule ID Check` 排在第一位并作为默认页：
 
-- `Issue Check`：issue 列表与单条 issue 详情上下排列；详情包含候选比较、Expected/Applied WHERE 和打开单条结果操作。
 - `Rule ID Check`：紧凑汇总卡、打开该 Rule 全部匹配记录操作和该 Rule 的 issue 概览列表。
+- `Issue Check`：issue 列表与单条 issue 详情上下排列；详情使用紧凑摘要，候选差异表只显示 mismatch 或 lenient 变量，不重复显示 strict 相同值。Expected/Applied WHERE 使用独立单行只读框，与差异表保持固定间距，避免小窗口下重叠；两条 WHERE 通过 token 级差异范围只高亮不同部分，Expected 使用浅橙色、Applied 使用浅绿色，相同文本保持白色。
 
 两个 tab 复用同一份 match result model，不重复匹配，也不改变 issue/candidate 对应关系。Rule 概览中的 issue 激活后切换到 `Issue Check` 并定位同一 issue。UI 只发出已有的单条或 Rule 结果请求，Viewer adapter 和 IPC 合同不因页面分组而改变。
+
+side-car 保留独立主题文件，不运行时导入 Viewer package；主题色值与 SAS Viewer 的蓝白界面保持一致，包括 Tab、表头、输入框、按钮、进度条和选择色。状态色也与 Viewer 的 P21 Result View 使用同一合同：Exact `#dff3e5`、Review `#fff2b2`、Not Found `#ffd9d9`、Cannot Evaluate `#edf5fc`。
 
 ## 8. P21 Result View
 

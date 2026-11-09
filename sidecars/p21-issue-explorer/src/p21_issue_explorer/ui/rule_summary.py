@@ -4,6 +4,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel, QPushButton, QVBoxLayout
 
 from ..models import RuleMatchSummary
+from .theme import PANEL_TITLE_COLOR
 
 
 class RuleSummaryWidget(QGroupBox):
@@ -53,7 +54,9 @@ class RuleSummaryWidget(QGroupBox):
             card_layout.setContentsMargins(8, 4, 8, 4)
             value = QLabel("—")
             value.setObjectName(object_name)
-            value.setStyleSheet("font-size: 13pt; font-weight: 600; color: #174b73;")
+            value.setStyleSheet(
+                f"font-size: 13pt; font-weight: 600; color: {PANEL_TITLE_COLOR};"
+            )
             card_layout.addWidget(value)
             grid.addWidget(card, row, column)
             self.value_labels[object_name] = value

@@ -9,6 +9,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from p21_issue_explorer.report import P21ReportReader
 from p21_issue_explorer.ui import ExplorerPage, ImportPage, P21IssueExplorerWindow
+from p21_issue_explorer.ui.theme import (
+    CANNOT_EVALUATE_COLOR,
+    EXACT_COLOR,
+    NOT_FOUND_COLOR,
+    REVIEW_COLOR,
+    STYLE,
+)
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
@@ -30,6 +37,22 @@ class P21UiSmokeTests(unittest.TestCase):
         finally:
             window.close()
             self.application.processEvents()
+
+    def test_theme_uses_sas_viewer_palette_and_status_colors(self) -> None:
+        self.assertEqual(EXACT_COLOR, "#dff3e5")
+        self.assertEqual(REVIEW_COLOR, "#fff2b2")
+        self.assertEqual(NOT_FOUND_COLOR, "#ffd9d9")
+        self.assertEqual(CANNOT_EVALUATE_COLOR, "#edf5fc")
+        for selector in (
+            "QMainWindow, QWidget#explorerPage",
+            "QWidget#issueCheckTab, QWidget#ruleCheckTab",
+            "QTabBar::tab:selected",
+            "QHeaderView::section",
+            "QComboBox QAbstractItemView",
+            "QPushButton:hover",
+            "QProgressBar::chunk",
+        ):
+            self.assertIn(selector, STYLE)
 
     def test_explorer_remains_scrollable_at_compact_window_size(self) -> None:
         window = P21IssueExplorerWindow()

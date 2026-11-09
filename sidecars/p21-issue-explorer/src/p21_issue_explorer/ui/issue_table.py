@@ -3,18 +3,52 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
-from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QSizePolicy, QTableView
+from PySide6.QtGui import QBrush, QColor, QPalette
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHeaderView,
+    QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTableView,
+)
 
 from ..models import IssueMatchResult, IssueStatus
+from .theme import (
+    CANNOT_EVALUATE_COLOR,
+    EXACT_COLOR,
+    NOT_FOUND_COLOR,
+    REVIEW_COLOR,
+)
 
 STATUS_COLORS = {
-    IssueStatus.MATCHED_EXACT: QColor("#dcfce7"),
-    IssueStatus.REVIEW: QColor("#fef3c7"),
-    IssueStatus.NOT_FOUND: QColor("#fee2e2"),
-    IssueStatus.CANNOT_EVALUATE: QColor("#e5e7eb"),
+    IssueStatus.MATCHED_EXACT: QColor(EXACT_COLOR),
+    IssueStatus.REVIEW: QColor(REVIEW_COLOR),
+    IssueStatus.NOT_FOUND: QColor(NOT_FOUND_COLOR),
+    IssueStatus.CANNOT_EVALUATE: QColor(CANNOT_EVALUATE_COLOR),
 }
 INVALID_INDEX = QModelIndex()
+
+
+class IssueStatusDelegate(QStyledItemDelegate):
+    """Keep the issue status color visible while a row is selected."""
+
+    def paint(self, painter, option, index) -> None:
+        background = index.data(Qt.ItemDataRole.BackgroundRole)
+        if not isinstance(background, QBrush):
+            super().paint(painter, option, index)
+            return
+        status_option = QStyleOptionViewItem(option)
+        status_option.state &= ~QStyle.StateFlag.State_Selected
+        status_option.backgroundBrush = background
+        color = background.color()
+        status_option.palette.setColor(QPalette.ColorRole.Base, color)
+        status_option.palette.setColor(QPalette.ColorRole.AlternateBase, color)
+        text_color = QColor("#1f2937")
+        status_option.palette.setColor(QPalette.ColorRole.Text, text_color)
+        status_option.palette.setColor(QPalette.ColorRole.HighlightedText, text_color)
+        super().paint(painter, status_option, index)
 
 
 class IssueTableModel(QAbstractTableModel):
@@ -134,6 +168,7 @@ class IssueTableView(QTableView):
         self.setObjectName("issueTable")
         self.issue_model = IssueTableModel(parent=self)
         self.setModel(self.issue_model)
+        self.setItemDelegate(IssueStatusDelegate(self))
         self.setSortingEnabled(True)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
