@@ -405,7 +405,7 @@ Export Info
 
 - `Export Summary`：Rule ID、P21 Issue Count、Exact Export Rows、Review Export Rows、Total Export Rows、Worksheets。
 - `Export Info`：Domain、P21 Report、Current Dataset、Source、Exported At、Export Rows、Duplicate Policy。
-- Rule sheets：全部当前数据变量 + `_P21_RULE_ID`、`_P21_MATCH_STATUS`、`_P21_ISSUE_ID`、`_P21_SHEET_ROW`；Exact 淡绿色，Review 淡黄色。
+- Rule sheets：全部当前数据变量 + `_P21_RECORD`（当前 SDTM source row）、`_P21_RULE_ID`、`_P21_MATCH_STATUS`、`_P21_ISSUE_ID`、`_P21_SHEET_ROW`（P21 report 行号）、`_P21_MESSAGE`（P21 issue message）；Exact 淡绿色，Review 淡黄色。
 - 默认文件名：`P21_Issues_<DOMAIN>_<timestamp>.xlsx`。
 
 ### 验证

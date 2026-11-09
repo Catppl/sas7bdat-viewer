@@ -54,11 +54,27 @@ class P21ExcelExportTests(unittest.TestCase):
                             "rule_id": "CT2002",
                             "p21_issue_count": 2,
                             "rows": [
-                                self._row(1, "Matched – Exact", "issue-1", 8),
                                 self._row(
-                                    1, "Review – Partial/Lenient Match", "issue-2", 9
+                                    1,
+                                    "Matched – Exact",
+                                    "issue-1",
+                                    8,
+                                    "First P21 message",
                                 ),
-                                self._row(2, "Matched – Exact", "issue-2", 9),
+                                self._row(
+                                    1,
+                                    "Review – Partial/Lenient Match",
+                                    "issue-2",
+                                    9,
+                                    "Second P21 message",
+                                ),
+                                self._row(
+                                    2,
+                                    "Matched – Exact",
+                                    "issue-2",
+                                    9,
+                                    "Second P21 message",
+                                ),
                             ],
                         },
                         {
@@ -92,10 +108,13 @@ class P21ExcelExportTests(unittest.TestCase):
                     [_value(data, reference) for reference in ("B2", "B3", "B4")],
                     ["01", "01", "02"],
                 )
-                self.assertEqual(_value(data, "E1"), "_P21_RULE_ID")
-                self.assertEqual(_value(data, "F1"), "_P21_MATCH_STATUS")
-                self.assertEqual(_value(data, "G3"), "issue-2")
-                self.assertEqual(_value(data, "H3"), "9")
+                self.assertEqual(_value(data, "E1"), "_P21_RECORD")
+                self.assertEqual(_value(data, "F1"), "_P21_RULE_ID")
+                self.assertEqual(_value(data, "G1"), "_P21_MATCH_STATUS")
+                self.assertEqual(_value(data, "H3"), "issue-2")
+                self.assertEqual(_value(data, "I3"), "9")
+                self.assertEqual(_value(data, "J3"), "Second P21 message")
+                self.assertEqual(_value(data, "E3"), "1")
                 exact_style = data.find(".//x:c[@r='A2']", NS).attrib["s"]
                 review_style = data.find(".//x:c[@r='A3']", NS).attrib["s"]
                 self.assertNotEqual(exact_style, review_style)
@@ -142,12 +161,19 @@ class P21ExcelExportTests(unittest.TestCase):
             self.assertTrue(all(len(name) <= 31 for name in names))
 
     @staticmethod
-    def _row(source_row: int, status: str, issue_id: str, sheet_row: int):
+    def _row(
+        source_row: int,
+        status: str,
+        issue_id: str,
+        sheet_row: int,
+        message: str = "",
+    ):
         return {
             "source_row": source_row,
             "status": status,
             "issue_id": issue_id,
             "issue_sheet_row": sheet_row,
+            "message": message,
         }
 
     @staticmethod

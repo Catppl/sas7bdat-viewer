@@ -290,7 +290,7 @@ Export Info
 - 每个有匹配 records 的 Rule ID 单独放在 worksheet；无匹配的 Rule ID 只保留在 `Export Summary`，不创建空 worksheet。
 - worksheet 名格式优先为 `<Rule ID> (<实际导出行数>)`，例如 `CT2002 (24)`。非法字符、31 字符上限和重名由程序安全处理。
 - 超过 Excel 单 sheet 行数上限时拆分为多个 part，名称中的条数是该 part 的实际记录数。
-- 每条导出记录包含当前 domain 数据集的全部变量，并追加 `_P21_RULE_ID`、`_P21_MATCH_STATUS`、`_P21_ISSUE_ID`、`_P21_SHEET_ROW`。
+- 每条导出记录包含当前 domain 数据集的全部变量，并追加 `_P21_RECORD`（当前 SDTM source row）、`_P21_RULE_ID`、`_P21_MATCH_STATUS`、`_P21_ISSUE_ID`、`_P21_SHEET_ROW`（P21 report 行号）和 `_P21_MESSAGE`（P21 issue message）。
 - strict exact 行使用淡绿色背景，review 行使用淡黄色背景。
 - 不去重：同一个当前 record 被同一 Rule ID 下多个 P21 issue 匹配时，每个 issue/candidate 对应关系都保留为独立导出行。sheet 名和 summary 的导出条数均包含这些重复行。
 - `Export Summary` 分 Rule ID 显示 P21 issue 数、Exact 导出行数、Review 导出行数、总导出行数和对应 worksheet。

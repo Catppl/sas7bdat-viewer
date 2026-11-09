@@ -153,6 +153,10 @@ class UiModelTests(unittest.TestCase):
             [row.issue_sheet_row for row in request.rules[0].rows],
             [1, 2],
         )
+        self.assertEqual(
+            [row.message for row in request.rules[0].rows],
+            ["Synthetic message", "Synthetic message"],
+        )
 
 
 if __name__ == "__main__":

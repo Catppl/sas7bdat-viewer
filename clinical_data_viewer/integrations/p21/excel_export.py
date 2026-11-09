@@ -20,10 +20,12 @@ from ...sas_value_formatter import temporal_kind_for_metadata
 
 _INVALID_SHEET_CHARACTERS = re.compile(r"[\\/?*\[\]:]")
 _METADATA_COLUMNS = (
+    "_P21_RECORD",
     "_P21_RULE_ID",
     "_P21_MATCH_STATUS",
     "_P21_ISSUE_ID",
     "_P21_SHEET_ROW",
+    "_P21_MESSAGE",
 )
 
 
@@ -33,6 +35,7 @@ class P21ExportRow:
     status: str
     issue_id: str
     issue_sheet_row: int
+    message: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,14 +98,18 @@ class P21DomainExportSpec:
                     ) from error
                 status = raw_row.get("status")
                 issue_id = raw_row.get("issue_id")
+                message = raw_row.get("message", "")
                 if (
                     source_row < 1
                     or issue_sheet_row < 1
                     or not isinstance(status, str)
                     or not isinstance(issue_id, str)
+                    or not isinstance(message, str)
                 ):
                     raise ValueError("P21 export row metadata is invalid.")
-                rows.append(P21ExportRow(source_row, status, issue_id, issue_sheet_row))
+                rows.append(
+                    P21ExportRow(source_row, status, issue_id, issue_sheet_row, message)
+                )
             rules.append(P21RuleExport(rule_id, issue_count, tuple(rows)))
         return cls(
             domain.strip(), report_name, source_fingerprint, tuple(rules), match_mode
@@ -141,7 +148,7 @@ class P21DomainExcelExporter:
                     "CREATE TEMP TABLE p21_export_selection ("
                     "ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL, "
                     "status TEXT NOT NULL, issue_id TEXT NOT NULL, "
-                    "issue_sheet_row INTEGER NOT NULL)"
+                    "issue_sheet_row INTEGER NOT NULL, message TEXT NOT NULL)"
                 )
                 with xlsxwriter.Workbook(
                     str(temporary),
@@ -171,7 +178,7 @@ class P21DomainExcelExporter:
                                 raise RuntimeError("P21 Excel export cancelled.")
                             connection.execute("DELETE FROM p21_export_selection")
                             connection.executemany(
-                                "INSERT INTO p21_export_selection VALUES (?, ?, ?, ?, ?)",
+                                "INSERT INTO p21_export_selection VALUES (?, ?, ?, ?, ?, ?)",
                                 (
                                     (
                                         ordinal,
@@ -179,13 +186,15 @@ class P21DomainExcelExporter:
                                         row.status,
                                         row.issue_id,
                                         row.issue_sheet_row,
+                                        row.message,
                                     )
                                     for ordinal, row in enumerate(rows, start=1)
                                 ),
                             )
                             cursor = connection.execute(
-                                f"SELECT {select}, selection.status, "
-                                "selection.issue_id, selection.issue_sheet_row "
+                                f"SELECT {select}, selection.source_row, "
+                                "selection.status, selection.issue_id, "
+                                "selection.issue_sheet_row, selection.message "
                                 "FROM p21_export_selection AS selection "
                                 "INNER JOIN dataset AS source "
                                 "ON source._source_row = selection.source_row "
@@ -359,7 +368,9 @@ def _write_rule_sheet(
         for record in batch:
             written += 1
             values = record[: len(variables)]
-            status, issue_id, issue_sheet_row = record[len(variables) :]
+            source_row, status, issue_id, issue_sheet_row, message = record[
+                len(variables) :
+            ]
             style_name = "exact" if "Exact" in status else "review"
             base_format = formats[style_name]
             for column, (variable, value) in enumerate(
@@ -386,7 +397,16 @@ def _write_rule_sheet(
                     sheet.write(written, column, value, base_format)
                     display = "" if value is None else str(value)
                 widths[column] = min(70, max(widths[column], len(display)))
-            metadata = (rule_id, status, issue_id, issue_sheet_row)
+            if len(message) > 32_767:
+                raise ValueError("P21 Message exceeds Excel's cell limit.")
+            metadata = (
+                source_row,
+                rule_id,
+                status,
+                issue_id,
+                issue_sheet_row,
+                message,
+            )
             for offset, value in enumerate(metadata, start=len(variables)):
                 sheet.write(written, offset, value, base_format)
                 widths[offset] = min(70, max(widths[offset], len(str(value))))

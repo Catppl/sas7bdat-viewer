@@ -96,6 +96,7 @@ class ExportCandidateRow:
     status: IssueStatus
     issue_id: str
     issue_sheet_row: int
+    message: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +131,7 @@ class DomainExportRequest:
                     status=candidate.status,
                     issue_id=result.issue.issue_id,
                     issue_sheet_row=result.issue.sheet_row,
+                    message=result.issue.message,
                 )
                 for result in results
                 for candidate in result.candidates
