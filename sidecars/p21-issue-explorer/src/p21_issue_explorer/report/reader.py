@@ -53,6 +53,11 @@ class P21ReportReader:
                 keep_links=False,
             )
             worksheet = _find_issue_details_worksheet(workbook)
+            # Some P21 workbooks declare a used range that ends at the header
+            # even though issue rows exist later in the worksheet XML. In
+            # read-only mode openpyxl trusts that metadata and would otherwise
+            # stop before the first issue row.
+            worksheet.reset_dimensions()
             header = _fixed_issue_details_header(worksheet)
             return self._read_issues(
                 path, fingerprint, worksheet, header, worksheet.title

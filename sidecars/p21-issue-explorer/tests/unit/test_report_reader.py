@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
 from p21_issue_explorer.report import (
@@ -89,6 +90,49 @@ class P21ReportReaderTests(unittest.TestCase):
         self.assertEqual(len(report.issues), 1)
         self.assertEqual(report.issues[0].rule_id, "RULE-1")
 
+    def test_reads_rows_beyond_incorrect_declared_worksheet_dimension(self) -> None:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "incorrect-dimension.xlsx"
+            workbook = Workbook()
+            workbook.active.title = "Overview"
+            workbook.create_sheet("Rules")
+            worksheet = workbook.create_sheet("Issue Details")
+            headers = (
+                "Dataset",
+                "Record",
+                "Count",
+                "Variables",
+                "Values",
+                "Rule ID",
+                "Message",
+                "Impact",
+                "Type",
+            )
+            values = (
+                "AE",
+                "1",
+                None,
+                "AETERM",
+                "Headache",
+                "RULE-1",
+                "Demo",
+                "",
+                "",
+            )
+            for column, value in enumerate(headers, start=2):
+                worksheet.cell(6, column, value)
+            for column, value in enumerate(values, start=2):
+                worksheet.cell(7, column, value)
+            workbook.save(source)
+            workbook.close()
+            _replace_worksheet_dimension(source, "xl/worksheets/sheet3.xml", "A1:J6")
+
+            report = self.reader.read(source)
+
+        self.assertEqual(report.diagnostics.scanned_data_rows, 1)
+        self.assertEqual(len(report.issues), 1)
+        self.assertEqual(report.issues[0].rule_id, "RULE-1")
+
     def test_reports_missing_required_column(self) -> None:
         with self.assertRaises(FixedLayoutError) as context:
             self.reader.read(FIXTURES / "p21_missing_column.xlsx")
@@ -112,6 +156,24 @@ class P21ReportReaderTests(unittest.TestCase):
 
             with self.assertRaisesRegex(WorkbookReadError, "Unable to read"):
                 self.reader.read(corrupt)
+
+
+def _replace_worksheet_dimension(
+    source: Path, worksheet_member: str, dimension: str
+) -> None:
+    with ZipFile(source, "r") as archive:
+        members = [
+            (member, archive.read(member.filename)) for member in archive.infolist()
+        ]
+
+    old_prefix = b'<dimension ref="'
+    with ZipFile(source, "w", compression=ZIP_DEFLATED) as archive:
+        for member, payload in members:
+            if member.filename == worksheet_member:
+                start = payload.index(old_prefix) + len(old_prefix)
+                end = payload.index(b'"', start)
+                payload = payload[:start] + dimension.encode() + payload[end:]
+            archive.writestr(member, payload)
 
 
 if __name__ == "__main__":
