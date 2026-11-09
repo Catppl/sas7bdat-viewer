@@ -39,6 +39,7 @@ from ..integrations.p21 import (
     P21SidecarManifest,
     discover_sidecar_manifest,
 )
+from ..integrations.p21.dm_enrichment import build_dm_plan
 from ..integrations.p21.excel_export import (
     P21DomainExcelExporter,
     P21DomainExportSpec,
@@ -678,6 +679,17 @@ class MainWindow(QMainWindow):
             raise ValueError(
                 f"No open current dataset is available for domain {domain}."
             )
+        dm_domain = payload.get("dm_domain", "")
+        raw_dm_variables = payload.get("dm_variables", [])
+        if not isinstance(dm_domain, str) or not isinstance(raw_dm_variables, list):
+            raise TypeError("P21 DM selection is invalid.")
+        if not all(isinstance(item, str) for item in raw_dm_variables):
+            raise TypeError("P21 DM variables must be an array of strings.")
+        dm_variables = tuple(item.strip() for item in raw_dm_variables if item.strip())
+        dm_source = (
+            self._resolve_p21_dataset(dm_domain) if dm_domain.strip() else None
+        )
+        dm_plan = build_dm_plan(source, dm_source, dm_variables)
         colors: dict[int, str] = {}
         if isinstance(raw_styles, list):
             for output_row, item in enumerate(raw_styles, start=1):
@@ -705,15 +717,22 @@ class MainWindow(QMainWindow):
             expected_where=expected_where,
             issue_id=issue_id,
             materialized_description=description if is_rule_summary else "",
+            dm_domain=dm_domain.strip(),
+            dm_variables=dm_variables,
+            dm_diagnostics=dm_plan.diagnostics,
         )
         self._p21_result_generation += 1
         generation = self._p21_result_generation
-        source_directory = source.temporary_path.parent
-        self._retain_directory(source_directory)
+        retained_directories = {source.temporary_path.parent}
+        if dm_source is not None:
+            retained_directories.add(dm_source.temporary_path.parent)
+        for directory in retained_directories:
+            self._retain_directory(directory)
         self.task_status.setText(f"Building P21 Result View for {domain} / {rule_id}…")
 
         def completed(handle: DatasetHandle) -> None:
-            self._release_directory(source_directory)
+            for directory in retained_directories:
+                self._release_directory(directory)
             if generation != self._p21_result_generation or self._closing:
                 self._remove_dataset_directory(handle.temporary_path.parent)
                 return
@@ -726,7 +745,8 @@ class MainWindow(QMainWindow):
             )
 
         def failed(message: str, details: str) -> None:
-            self._release_directory(source_directory)
+            for directory in retained_directories:
+                self._release_directory(directory)
             if generation == self._p21_result_generation and not self._closing:
                 self._show_error("P21 Result View Failed", message, details)
 
@@ -735,6 +755,7 @@ class MainWindow(QMainWindow):
             lambda worker: self._p21_result_builder.build(
                 source,
                 spec,
+                dm_source=dm_source,
                 cancelled=lambda: worker.cancelled,
                 progress=lambda count: worker.report(
                     f"Building P21 Result View… {count:,} records"
@@ -758,6 +779,11 @@ class MainWindow(QMainWindow):
             raise ValueError(
                 f"No open current dataset is available for domain {spec.domain}."
             )
+        dm_source = (
+            self._resolve_p21_dataset(spec.dm_domain)
+            if spec.dm_domain
+            else None
+        )
         if SnapshotBuilder.source_fingerprint(source) != spec.source_fingerprint:
             raise ValueError(
                 f"Current {spec.domain} data changed after P21 matching. "
@@ -783,11 +809,15 @@ class MainWindow(QMainWindow):
             path = path.with_suffix(".xlsx")
         self.settings.last_export_directory = str(path.parent)
         self.settings.save()
-        source_directory = source.temporary_path.parent
-        self._retain_directory(source_directory)
+        retained_directories = {source.temporary_path.parent}
+        if dm_source is not None:
+            retained_directories.add(dm_source.temporary_path.parent)
+        for directory in retained_directories:
+            self._retain_directory(directory)
 
         def completed(row_count: int) -> None:
-            self._release_directory(source_directory)
+            for directory in retained_directories:
+                self._release_directory(directory)
             self.task_status.setText(
                 f"Exported {row_count:,} P21 matched rows to {path.name}"
             )
@@ -798,7 +828,8 @@ class MainWindow(QMainWindow):
             )
 
         def failed(message: str, details: str) -> None:
-            self._release_directory(source_directory)
+            for directory in retained_directories:
+                self._release_directory(directory)
             self._show_error("P21 Excel Export Failed", message, details)
 
         self._submit(
@@ -807,6 +838,7 @@ class MainWindow(QMainWindow):
                 source,
                 spec,
                 path,
+                dm_source=dm_source,
                 progress=worker.report,
                 cancelled=lambda: worker.cancelled,
             ),
@@ -831,6 +863,11 @@ class MainWindow(QMainWindow):
         tab = self._replace_p21_result_tab(handle)
         tab.set_source_row_highlights(colors)
         match_mode = str(payload.get("match_mode", "Value Match"))
+        dm_notice = (
+            " | DM: " + "; ".join(spec.dm_diagnostics)
+            if spec.dm_diagnostics
+            else ""
+        )
         if is_rule_summary:
             issue_count = int(payload.get("p21_issue_count", 0))
             exact_count = int(payload.get("exact_record_count", 0))
@@ -839,7 +876,7 @@ class MainWindow(QMainWindow):
                 f"Domain: {spec.domain} | Rule ID: {spec.rule_id} | P21 issues: "
                 f"{issue_count} | Exact candidate rows: {exact_count} | "
                 f"Review candidate rows: {review_count} | Candidate rows: "
-                f"{len(spec.source_rows)} | Match Mode: {match_mode}"
+                f"{len(spec.source_rows)} | Match Mode: {match_mode}{dm_notice}"
             )
             tab.set_materialized_where_description(spec.materialized_description)
         else:
@@ -853,6 +890,7 @@ class MainWindow(QMainWindow):
                     if match_mode == "Record Match"
                     else ""
                 )
+                + dm_notice
             )
             reference_where = spec.where_text or spec.expected_where
             tab.where_editor.setPlainText(reference_where)

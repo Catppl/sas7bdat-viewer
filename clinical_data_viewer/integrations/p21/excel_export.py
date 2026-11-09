@@ -17,6 +17,12 @@ from ...domain import DatasetHandle
 from ...excel_exporter import EXCEL_MAX_ROWS, _temporal
 from ...filter_engine import quote_identifier
 from ...sas_value_formatter import temporal_kind_for_metadata
+from .dm_enrichment import (
+    attached_dm_database,
+    build_dm_plan,
+    dm_join_clause,
+    dm_select_columns,
+)
 
 _INVALID_SHEET_CHARACTERS = re.compile(r"[\\/?*\[\]:]")
 _METADATA_COLUMNS = (
@@ -52,6 +58,8 @@ class P21DomainExportSpec:
     source_fingerprint: str
     rules: tuple[P21RuleExport, ...]
     match_mode: str = "Value Match"
+    dm_domain: str = ""
+    dm_variables: tuple[str, ...] = ()
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> P21DomainExportSpec:
@@ -59,6 +67,8 @@ class P21DomainExportSpec:
         report_name = payload.get("report_name", "")
         source_fingerprint = payload.get("source_fingerprint")
         match_mode = payload.get("match_mode", "Value Match")
+        dm_domain = payload.get("dm_domain", "")
+        raw_dm_variables = payload.get("dm_variables", [])
         raw_rules = payload.get("rules")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("P21 export requires a domain.")
@@ -68,6 +78,9 @@ class P21DomainExportSpec:
             or not source_fingerprint
             or match_mode not in {"Value Match", "Record Match"}
             or not isinstance(raw_rules, list)
+            or not isinstance(dm_domain, str)
+            or not isinstance(raw_dm_variables, list)
+            or not all(isinstance(item, str) for item in raw_dm_variables)
         ):
             raise TypeError("P21 export report name or rules are invalid.")
         rules: list[P21RuleExport] = []
@@ -112,7 +125,13 @@ class P21DomainExportSpec:
                 )
             rules.append(P21RuleExport(rule_id, issue_count, tuple(rows)))
         return cls(
-            domain.strip(), report_name, source_fingerprint, tuple(rules), match_mode
+            domain.strip(),
+            report_name,
+            source_fingerprint,
+            tuple(rules),
+            match_mode,
+            dm_domain.strip(),
+            tuple(item.strip() for item in raw_dm_variables if item.strip()),
         )
 
 
@@ -123,11 +142,16 @@ class P21DomainExcelExporter:
         spec: P21DomainExportSpec,
         destination: Path,
         *,
+        dm_source: DatasetHandle | None = None,
         progress: Callable[[str], None] | None = None,
         cancelled: Callable[[], bool] | None = None,
     ) -> int:
         variables = source.metadata.variables
-        if len(variables) + len(_METADATA_COLUMNS) > 16_384:
+        dm_plan = build_dm_plan(source, dm_source, spec.dm_variables)
+        output_variables = variables + tuple(
+            variable.metadata for variable in dm_plan.variables
+        )
+        if len(output_variables) + len(_METADATA_COLUMNS) > 16_384:
             raise ValueError("P21 Excel export exceeds Excel's column limit.")
         notify = progress or (lambda _message: None)
         descriptor, temporary_name = tempfile.mkstemp(
@@ -139,87 +163,94 @@ class P21DomainExcelExporter:
         temporary = Path(temporary_name)
         exported = 0
         try:
-            with closing(
-                sqlite3.connect(
-                    source.database_path.resolve().as_uri() + "?mode=ro", uri=True
-                )
-            ) as connection:
-                connection.execute(
-                    "CREATE TEMP TABLE p21_export_selection ("
-                    "ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL, "
-                    "status TEXT NOT NULL, issue_id TEXT NOT NULL, "
-                    "issue_sheet_row INTEGER NOT NULL, message TEXT NOT NULL)"
-                )
-                with xlsxwriter.Workbook(
-                    str(temporary),
-                    {
-                        "constant_memory": True,
-                        "strings_to_formulas": False,
-                        "strings_to_urls": False,
-                    },
-                ) as book:
-                    formats = _formats(book)
-                    plans = _sheet_plans(spec.rules)
-                    _write_summary(book, spec, plans, formats["title"])
-                    _write_export_info(
-                        book,
-                        source,
-                        spec,
-                        formats["title"],
-                        sum(len(r.rows) for r in spec.rules),
+            with (
+                closing(
+                    sqlite3.connect(
+                        source.database_path.resolve().as_uri() + "?mode=ro", uri=True
                     )
-                    select = ", ".join(
-                        f"source.{quote_identifier(variable.name)}"
-                        for variable in variables
+                ) as connection,
+                attached_dm_database(connection, dm_source, dm_plan),
+            ):
+                    connection.execute(
+                        "CREATE TEMP TABLE p21_export_selection ("
+                        "ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL, "
+                        "status TEXT NOT NULL, issue_id TEXT NOT NULL, "
+                        "issue_sheet_row INTEGER NOT NULL, message TEXT NOT NULL)"
                     )
-                    for rule, chunks in plans:
-                        for sheet_name, rows in chunks:
-                            if cancelled is not None and cancelled():
-                                raise RuntimeError("P21 Excel export cancelled.")
-                            connection.execute("DELETE FROM p21_export_selection")
-                            connection.executemany(
-                                "INSERT INTO p21_export_selection VALUES (?, ?, ?, ?, ?, ?)",
-                                (
+                    with xlsxwriter.Workbook(
+                        str(temporary),
+                        {
+                            "constant_memory": True,
+                            "strings_to_formulas": False,
+                            "strings_to_urls": False,
+                        },
+                    ) as book:
+                        formats = _formats(book)
+                        plans = _sheet_plans(spec.rules)
+                        _write_summary(book, spec, plans, formats["title"])
+                        _write_export_info(
+                            book,
+                            source,
+                            spec,
+                            formats["title"],
+                            sum(len(r.rows) for r in spec.rules),
+                        )
+                        select_columns = [
+                            f"source.{quote_identifier(variable.name)}"
+                            for variable in variables
+                        ]
+                        select_columns.extend(dm_select_columns(dm_plan))
+                        select = ", ".join(select_columns)
+                        for rule, chunks in plans:
+                            for sheet_name, rows in chunks:
+                                if cancelled is not None and cancelled():
+                                    raise RuntimeError("P21 Excel export cancelled.")
+                                connection.execute("DELETE FROM p21_export_selection")
+                                connection.executemany(
+                                    "INSERT INTO p21_export_selection VALUES (?, ?, ?, ?, ?, ?)",
                                     (
-                                        ordinal,
-                                        row.source_row,
-                                        row.status,
-                                        row.issue_id,
-                                        row.issue_sheet_row,
-                                        row.message,
-                                    )
-                                    for ordinal, row in enumerate(rows, start=1)
-                                ),
-                            )
-                            cursor = connection.execute(
-                                f"SELECT {select}, selection.source_row, "
-                                "selection.status, selection.issue_id, "
-                                "selection.issue_sheet_row, selection.message "
-                                "FROM p21_export_selection AS selection "
-                                "INNER JOIN dataset AS source "
-                                "ON source._source_row = selection.source_row "
-                                "ORDER BY selection.ordinal"
-                            )
-                            written = _write_rule_sheet(
-                                book,
-                                sheet_name,
-                                rule.rule_id,
-                                variables,
-                                cursor,
-                                formats,
-                                cancelled,
-                            )
-                            if written != len(rows):
-                                raise RuntimeError(
-                                    f"Current {spec.domain} data changed during export; "
-                                    f"expected {len(rows):,} rows for {rule.rule_id} but "
-                                    f"found {written:,}."
+                                        (
+                                            ordinal,
+                                            row.source_row,
+                                            row.status,
+                                            row.issue_id,
+                                            row.issue_sheet_row,
+                                            row.message,
+                                        )
+                                        for ordinal, row in enumerate(rows, start=1)
+                                    ),
                                 )
-                            exported += written
-                            notify(
-                                f"Exporting P21 Excel… {exported:,} rows "
-                                f"({rule.rule_id})"
-                            )
+                                cursor = connection.execute(
+                                    f"SELECT {select}, selection.source_row, "
+                                    "selection.status, selection.issue_id, "
+                                    "selection.issue_sheet_row, selection.message "
+                                    "FROM p21_export_selection AS selection "
+                                    "INNER JOIN dataset AS source "
+                                    "ON source._source_row = selection.source_row "
+                                    f"{dm_join_clause(dm_plan)} "
+                                    "ORDER BY selection.ordinal"
+                                )
+                                written = _write_rule_sheet(
+                                    book,
+                                    sheet_name,
+                                    rule.rule_id,
+                                    output_variables,
+                                    cursor,
+                                    formats,
+                                    cancelled,
+                                )
+                                cursor.close()
+                                if written != len(rows):
+                                    raise RuntimeError(
+                                        f"Current {spec.domain} data changed during export; "
+                                        f"expected {len(rows):,} rows for {rule.rule_id} but "
+                                        f"found {written:,}."
+                                    )
+                                exported += written
+                                notify(
+                                    f"Exporting P21 Excel… {exported:,} rows "
+                                    f"({rule.rule_id})"
+                                )
             os.replace(temporary, destination)
             return exported
         except BaseException:
@@ -339,6 +370,8 @@ def _write_export_info(
         ("Export Rows", row_count),
         ("Match Mode", spec.match_mode),
         ("Duplicate Policy", "Preserved per P21 issue and matched current record"),
+        ("DM Domain", spec.dm_domain or "Not selected"),
+        ("DM Variables", ", ".join(spec.dm_variables) or "None"),
     )
     for row_index, (label, value) in enumerate(values):
         sheet.write_string(row_index, 0, label, title)

@@ -48,6 +48,9 @@ class P21IssueExplorerWindow(QMainWindow):
                 lambda: self.statusBar().showMessage("Connected to SASDataViewer")
             )
             ipc_client.dataset_status_changed.connect(self._dataset_status_changed)
+            ipc_client.workspace_context_changed.connect(
+                self._workspace_context_changed
+            )
             ipc_client.disconnected_from_viewer.connect(
                 lambda message: self.statusBar().showMessage(
                     f"Viewer connection unavailable: {message}"
@@ -62,9 +65,28 @@ class P21IssueExplorerWindow(QMainWindow):
         if initial_report is not None:
             self.explorer_page.load_report(initial_report)
 
+    def _workspace_context_changed(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            return
+        raw_datasets = payload.get("datasets", [])
+        if not isinstance(raw_datasets, list):
+            return
+        domains = [
+            item.get("domain")
+            for item in raw_datasets
+            if (
+                isinstance(item, dict)
+                and item.get("cache_complete") is True
+                and isinstance(item.get("domain"), str)
+            )
+        ]
+        self.explorer_page.set_available_dm_domains(domains)
+
     def _dataset_status_changed(
         self, domain: str, available: bool, detail: str
     ) -> None:
+        if available:
+            self.explorer_page.add_available_dm_domain(domain)
         selected = self.explorer_page.domain_combo.currentText().strip()
         if selected and selected.casefold() != domain.strip().casefold():
             return

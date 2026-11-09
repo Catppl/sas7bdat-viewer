@@ -77,6 +77,7 @@ class P21IpcClient(QObject):
     connected_to_viewer = Signal()
     disconnected_from_viewer = Signal(str)
     dataset_status_changed = Signal(str, bool, str)
+    workspace_context_changed = Signal(object)
 
     def __init__(
         self,
@@ -129,6 +130,8 @@ class P21IpcClient(QObject):
                 "report_name": request.report_name,
                 "source_fingerprint": request.source_fingerprint,
                 "match_mode": request.match_mode.value,
+                "dm_domain": request.dm_domain,
+                "dm_variables": list(request.dm_variables),
                 "rules": [
                     {
                         "rule_id": rule.rule_id,
@@ -154,6 +157,10 @@ class P21IpcClient(QObject):
                     request_id=request_id,
                 )
         self._send("finish_domain_export", {}, request_id=request_id)
+
+    def request_workspace_context(self) -> None:
+        if self._authenticated:
+            self._send("request_workspace_context", {})
 
     @Slot(object)
     def _request_snapshot(self, request: _SnapshotRequest) -> None:
@@ -216,6 +223,10 @@ class P21IpcClient(QObject):
         if message.message_type == "hello_ack":
             self._authenticated = True
             self.connected_to_viewer.emit()
+            self.request_workspace_context()
+            return
+        if message.message_type == "workspace_context":
+            self.workspace_context_changed.emit(message.payload)
             return
         if message.message_type == "snapshot_ready":
             request = self._pending_snapshots.pop(message.request_id, None)

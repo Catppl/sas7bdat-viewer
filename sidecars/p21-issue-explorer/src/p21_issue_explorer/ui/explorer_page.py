@@ -37,6 +37,7 @@ from ..models import (
     RuleOpenRequest,
     summarize_rule,
 )
+from ..report import parse_dm_variables, parse_issue_dm_variables
 from .import_page import ImportPage
 from .issue_detail import IssueDetailWidget
 from .issue_table import IssueTableView
@@ -167,6 +168,7 @@ class _DomainExportTask(QRunnable):
         report_name: str,
         cache: RuleMatchCache,
         match_mode: MatchMode,
+        dm_domain: str,
     ) -> None:
         super().__init__()
         self.provider = provider
@@ -176,6 +178,7 @@ class _DomainExportTask(QRunnable):
         self.report_name = report_name
         self.cache = cache
         self.match_mode = match_mode
+        self.dm_domain = dm_domain
         self.signals = _MatchSignals()
         self._cancelled = threading.Event()
 
@@ -243,6 +246,13 @@ class _DomainExportTask(QRunnable):
                         snapshot.manifest.source_fingerprint,
                         tuple(grouped_results),
                         self.match_mode,
+                        dm_domain=self.dm_domain,
+                        dm_variables=tuple(
+                            reference.source_name
+                            for reference in parse_dm_variables(
+                                issue.variables for issue in self.issues
+                            )
+                        ),
                     )
                 )
         except Exception as exc:  # noqa: BLE001 - worker boundary reports failures
@@ -294,6 +304,8 @@ class ExplorerPage(ImportPage):
         self.match_cache = RuleMatchCache()
         super().__init__(parent=parent, **import_options)
         self._build_explorer_ui()
+        provider_domains = getattr(snapshot_provider, "domains", ())
+        self.set_available_dm_domains(provider_domains)
         self.import_started.connect(self._reset_for_import)
         self.report_loaded.connect(self._report_ready)
         self.domain_combo.currentTextChanged.connect(self._domain_changed)
@@ -325,6 +337,21 @@ class ExplorerPage(ImportPage):
         self.export_domain_button.clicked.connect(self._start_domain_export)
         shared_controls.addWidget(self.export_domain_button)
         self.main_layout.addLayout(shared_controls)
+
+        dm_row = QHBoxLayout()
+        dm_row.addWidget(QLabel("DM Domain"))
+        self.dm_domain_combo = QComboBox()
+        self.dm_domain_combo.setObjectName("dmDomainCombo")
+        self.dm_domain_combo.setPlaceholderText("Select DM domain…")
+        self.dm_domain_combo.currentTextChanged.connect(self._dm_domain_changed)
+        dm_row.addWidget(self.dm_domain_combo)
+        self.dm_domain_status = QLabel(
+            "Used for display/export only when the report contains DM: variables."
+        )
+        self.dm_domain_status.setObjectName("dmDomainStatusLabel")
+        self.dm_domain_status.setWordWrap(True)
+        dm_row.addWidget(self.dm_domain_status, 1)
+        self.main_layout.addLayout(dm_row)
 
         self.record_match_warning = QLabel(
             "Record Match assumes this P21 report and the current SDTM are the "
@@ -451,6 +478,56 @@ class ExplorerPage(ImportPage):
             self._select_domain(self.domain_combo.currentText())
         else:
             self.match_status.setText("The report has no eligible domains.")
+
+    def set_available_dm_domains(self, domains) -> None:
+        available = sorted(
+            {
+                str(domain).strip()
+                for domain in domains
+                if str(domain).strip()
+            },
+            key=str.casefold,
+        )
+        current = self.dm_domain_combo.currentText().strip()
+        with QSignalBlocker(self.dm_domain_combo):
+            self.dm_domain_combo.clear()
+            self.dm_domain_combo.addItems(available)
+            preferred = next(
+                (
+                    index
+                    for index in range(self.dm_domain_combo.count())
+                    if self.dm_domain_combo.itemText(index).casefold() == "dm"
+                ),
+                -1,
+            )
+            retained = self.dm_domain_combo.findText(current, Qt.MatchFlag.MatchFixedString)
+            self.dm_domain_combo.setCurrentIndex(
+                retained if retained >= 0 else preferred
+            )
+        self._dm_domain_changed(self.dm_domain_combo.currentText())
+
+    def add_available_dm_domain(self, domain: str) -> None:
+        normalized = domain.strip()
+        if not normalized:
+            return
+        if self.dm_domain_combo.findText(normalized, Qt.MatchFlag.MatchFixedString) < 0:
+            self.dm_domain_combo.addItem(normalized)
+        if not self.dm_domain_combo.currentText().strip():
+            self.dm_domain_combo.setCurrentText(normalized)
+
+    def selected_dm_domain(self) -> str:
+        return self.dm_domain_combo.currentText().strip()
+
+    @Slot(str)
+    def _dm_domain_changed(self, domain: str) -> None:
+        if domain.strip():
+            self.dm_domain_status.setText(
+                f"DM display source: {domain.strip().upper()} (matching unchanged)."
+            )
+        else:
+            self.dm_domain_status.setText(
+                "No DM domain selected. DM: variables cannot be displayed/exported."
+            )
 
     @Slot(str)
     def _domain_changed(self, domain: str) -> None:
@@ -603,6 +680,7 @@ class ExplorerPage(ImportPage):
             self.report.source_path.name,
             self.match_cache,
             match_mode,
+            self.selected_dm_domain(),
         )
         self._current_export_task = task
         self._active_export_tasks.add(task)
@@ -795,7 +873,14 @@ class ExplorerPage(ImportPage):
 
     def _issue_activated(self, result: IssueMatchResult) -> None:
         self.issue_detail.set_result(result)
-        request = IssueOpenRequest.from_result(result)
+        request = IssueOpenRequest.from_result(
+            result,
+            dm_domain=self.selected_dm_domain(),
+            dm_variables=tuple(
+                reference.source_name
+                for reference in parse_issue_dm_variables(result.issue.variables)
+            ),
+        )
         if request.source_rows or (
             result.match_mode is MatchMode.VALUE and request.where_text
         ):
@@ -817,5 +902,12 @@ class ExplorerPage(ImportPage):
                 self.domain_combo.currentText(),
                 self.current_summary,
                 self.current_results,
+                dm_domain=self.selected_dm_domain(),
+                dm_variables=tuple(
+                    reference.source_name
+                    for reference in parse_dm_variables(
+                        result.issue.variables for result in self.current_results
+                    )
+                ),
             )
         )

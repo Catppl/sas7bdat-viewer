@@ -33,15 +33,21 @@ class _PendingDomainExport:
     match_mode: str
     rules: list[dict[str, Any]]
     by_rule: dict[str, dict[str, Any]]
+    dm_domain: str = ""
+    dm_variables: tuple[str, ...] = ()
 
     def payload(self) -> dict[str, Any]:
-        return {
+        payload = {
             "domain": self.domain,
             "report_name": self.report_name,
             "source_fingerprint": self.source_fingerprint,
             "match_mode": self.match_mode,
             "rules": self.rules,
         }
+        if self.dm_domain or self.dm_variables:
+            payload["dm_domain"] = self.dm_domain
+            payload["dm_variables"] = list(self.dm_variables)
+        return payload
 
 
 class P21HostController(QObject):
@@ -313,6 +319,8 @@ class P21HostController(QObject):
         report_name = message.payload.get("report_name", "")
         source_fingerprint = message.payload.get("source_fingerprint")
         match_mode = message.payload.get("match_mode", "Value Match")
+        dm_domain = message.payload.get("dm_domain", "")
+        raw_dm_variables = message.payload.get("dm_variables", [])
         raw_rules = message.payload.get("rules")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("P21 export requires a domain.")
@@ -322,6 +330,9 @@ class P21HostController(QObject):
             or not source_fingerprint
             or match_mode not in {"Value Match", "Record Match"}
             or not isinstance(raw_rules, list)
+            or not isinstance(dm_domain, str)
+            or not isinstance(raw_dm_variables, list)
+            or not all(isinstance(item, str) for item in raw_dm_variables)
         ):
             raise TypeError("P21 export report name or rules are invalid.")
         rules: list[dict[str, Any]] = []
@@ -354,6 +365,8 @@ class P21HostController(QObject):
             match_mode,
             rules,
             by_rule,
+            dm_domain.strip(),
+            tuple(item.strip() for item in raw_dm_variables if item.strip()),
         )
 
     def _append_export_requested(self, message: ProtocolMessage) -> None:

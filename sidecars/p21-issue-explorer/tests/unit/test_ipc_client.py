@@ -102,6 +102,45 @@ class IpcClientTests(unittest.TestCase):
             [("AE", False, "The dataset was closed in SASDataViewer.")],
         )
 
+    def test_workspace_context_is_forwarded_and_dm_export_fields_are_sent(self) -> None:
+        client = P21IpcClient("test-server", "test-token")
+        contexts: list[object] = []
+        client.workspace_context_changed.connect(contexts.append)
+        client._handle_message(
+            ProtocolMessage(
+                PROTOCOL_VERSION,
+                "workspace-1",
+                "workspace_context",
+                "test-token",
+                {"datasets": [{"domain": "DM", "cache_complete": True}]},
+            )
+        )
+        self.assertEqual(
+            contexts,
+            [{"datasets": [{"domain": "DM", "cache_complete": True}]}],
+        )
+
+        request = DomainExportRequest(
+            "AE",
+            "report.xlsx",
+            "source-fingerprint",
+            (ExportRuleGroup("CT2002", 1, ()),),
+            MatchMode.VALUE,
+            "DM",
+            ("RFICDTC",),
+        )
+        calls: list[tuple[str, dict]] = []
+        with patch.object(
+            client,
+            "_send",
+            side_effect=lambda message_type, payload, **_kwargs: calls.append(
+                (message_type, payload)
+            ),
+        ):
+            client.send_domain_export_request(request)
+        self.assertEqual(calls[0][1]["dm_domain"], "DM")
+        self.assertEqual(calls[0][1]["dm_variables"], ["RFICDTC"])
+
 
 if __name__ == "__main__":
     unittest.main()
