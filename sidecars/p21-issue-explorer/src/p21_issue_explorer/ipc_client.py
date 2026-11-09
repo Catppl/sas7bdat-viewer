@@ -76,6 +76,7 @@ def _json_value(value: Any) -> Any:
 class P21IpcClient(QObject):
     connected_to_viewer = Signal()
     disconnected_from_viewer = Signal(str)
+    dataset_status_changed = Signal(str, bool, str)
 
     def __init__(
         self,
@@ -229,6 +230,19 @@ class P21IpcClient(QObject):
             else:
                 request.error = "Viewer returned an invalid snapshot response."
             request.event.set()
+            if not request.error:
+                self.dataset_status_changed.emit(request.domain, True, "")
+            return
+        if message.message_type == "dataset_status":
+            domain = message.payload.get("domain")
+            available = message.payload.get("available")
+            detail = message.payload.get("message", "")
+            if (
+                isinstance(domain, str)
+                and isinstance(available, bool)
+                and isinstance(detail, str)
+            ):
+                self.dataset_status_changed.emit(domain, available, detail)
             return
         if message.message_type == "error":
             request = self._pending_snapshots.pop(message.request_id, None)
@@ -237,6 +251,7 @@ class P21IpcClient(QObject):
                     message.payload.get("message", "Viewer request failed.")
                 )
                 request.event.set()
+                self.dataset_status_changed.emit(request.domain, False, request.error)
             return
         if message.message_type == "shutdown":
             for snapshot_id in tuple(self._snapshot_ids):

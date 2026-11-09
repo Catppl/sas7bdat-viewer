@@ -152,6 +152,7 @@ Viewer → side-car：
 
 - `hello_ack`
 - `workspace_context`
+- `dataset_status`：数据集打开就绪或在 Viewer 中关闭时，通知 side-car；它与 IPC 连接状态分开。
 - `snapshot_ready`
 - `result_view_opened`
 - `export_started`
@@ -300,6 +301,7 @@ P5 实现采用两个独立的有界 LRU：Viewer 管理可复用的只读 snaps
 
 - side-car 启动失败：Viewer 显示可操作错误，核心 Viewer 继续可用。
 - IPC 中断：结果视图保留，Explorer 显示连接已断开。
+- Viewer 数据集关闭：Explorer 保留 IPC 连接状态，但将对应 domain 标记为不可用；重新打开数据集并成功生成 snapshot 后恢复为可用。
 - report 格式错误：只在 side-car 中报告。
 - snapshot 生成失败：不把结果解释为 `Not Found`，应显示 `Cannot Evaluate`。
 - side-car 崩溃：Viewer 回收快照和本地 server，可允许用户重新打开。

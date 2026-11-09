@@ -47,6 +47,7 @@ class P21IssueExplorerWindow(QMainWindow):
             ipc_client.connected_to_viewer.connect(
                 lambda: self.statusBar().showMessage("Connected to SASDataViewer")
             )
+            ipc_client.dataset_status_changed.connect(self._dataset_status_changed)
             ipc_client.disconnected_from_viewer.connect(
                 lambda message: self.statusBar().showMessage(
                     f"Viewer connection unavailable: {message}"
@@ -60,3 +61,20 @@ class P21IssueExplorerWindow(QMainWindow):
             )
         if initial_report is not None:
             self.explorer_page.load_report(initial_report)
+
+    def _dataset_status_changed(
+        self, domain: str, available: bool, detail: str
+    ) -> None:
+        selected = self.explorer_page.domain_combo.currentText().strip()
+        if selected and selected.casefold() != domain.strip().casefold():
+            return
+        if available:
+            self.statusBar().showMessage(
+                f"Connected to SASDataViewer · {domain.upper()} dataset available"
+            )
+        else:
+            suffix = f": {detail}" if detail else ""
+            self.statusBar().showMessage(
+                f"SASDataViewer connected, but {domain.upper()} dataset is unavailable"
+                f"{suffix}"
+            )

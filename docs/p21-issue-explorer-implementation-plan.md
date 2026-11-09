@@ -383,13 +383,14 @@ P5 自动验证结果：side-car 58/58 通过；Viewer P21 集成测试 13/13 �
 - 不去重。同一当前 record 因多个 P21 issue/candidate 对应关系重复出现时，全部保留。
 - 每个有匹配 records 的 Rule ID 使用独立 worksheet；名称优先为 `<Rule ID> (<实际行数>)`。
 - 无匹配的 Rule ID 只出现在 `Export Summary`，不创建空 worksheet。
-- 每行包含当前数据集全部变量以及 Rule ID、匹配状态、issue ID、P21 sheet row 四个追踪字段。
+- 每行包含当前数据集全部变量以及当前 SDTM Record、Rule ID、匹配状态、issue ID、P21 sheet row 和 Message 六个追踪字段。
 
 ### 实施边界
 
 - side-car 新增 domain export 后台任务，使用同一个 domain snapshot 的变量并集执行或复用全部 Rule ID 匹配；请求构造不对 `_source_row` 去重。
 - IPC 新增 `begin_domain_export` / `append_domain_export_rows` / `finish_domain_export` / `export_started`，以 5,000 行为上限分块传输明确的 Rule 分组、匹配状态和 source-row identity，避免超过单帧 16 MB 上限。
 - 请求同时携带匹配 snapshot 的 source fingerprint；Viewer 保存前验证当前数据版本，避免 Reload 后旧 `_source_row` 被用于新数据。
+- Viewer 关闭或重新准备 SDTM 数据集时通过 `dataset_status` 通知 side-car；side-car 不把 IPC connected 误认为 dataset available，snapshot 请求失败也会更新对应 domain 状态。
 - Viewer 新增独立 `integrations/p21/excel_export.py` adapter，复用当前 domain 的完整只读 SQLite 数据和 SAS temporal metadata；`MainWindow` 只负责保存对话框和后台任务接线。
 - workbook 使用临时文件写入并在成功后原子替换。取消、数据版本变化或行回读不完整时删除临时文件并报告失败。
 - sheet 名处理非法字符、31 字符上限和冲突；超过 Excel 单页记录上限时自动分 part。

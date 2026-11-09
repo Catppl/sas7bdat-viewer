@@ -634,6 +634,16 @@ class MainWindow(QMainWindow):
                 return tab.handle
         return None
 
+    def _p21_dataset_ready(self, tab: DatasetTab, when_ready=None) -> None:
+        if self._p21_host is not None and tab.handle.kind == "sas":
+            self._p21_host.notify_dataset_status(
+                tab.handle.metadata.name,
+                available=True,
+                message="The dataset is open and ready in SASDataViewer.",
+            )
+        if when_ready is not None:
+            when_ready(tab)
+
     def _p21_workspace_context(self) -> dict[str, object]:
         datasets = []
         for index in range(self.tabs.count()):
@@ -1107,10 +1117,10 @@ class MainWindow(QMainWindow):
             if not handle.cache_complete:
                 self._continue_cache(
                     tab,
-                    (lambda _handle: when_ready(tab)) if when_ready else None,
+                    lambda _handle: self._p21_dataset_ready(tab, when_ready),
                 )
-            elif when_ready:
-                when_ready(tab)
+            else:
+                self._p21_dataset_ready(tab, when_ready)
             self._refresh_compare_datasets()
             self._refresh_merge_datasets()
             self._refresh_categorical_sources()
@@ -2552,6 +2562,16 @@ class MainWindow(QMainWindow):
                 "to finish before closing it.",
             )
             return
+        if (
+            isinstance(widget, DatasetTab)
+            and widget.handle.kind == "sas"
+            and self._p21_host is not None
+        ):
+            self._p21_host.notify_dataset_status(
+                widget.handle.metadata.name,
+                available=False,
+                message="The dataset was closed in SASDataViewer.",
+            )
         self.tabs.removeTab(index)
         for worker in self._workers.get(widget, set()):
             worker.cancel()

@@ -200,6 +200,23 @@ class P21HostController(QObject):
     def _workspace_requested(self, message: ProtocolMessage) -> None:
         self._send("workspace_context", self.workspace_context(), message.request_id)
 
+    def notify_dataset_status(
+        self, domain: str, *, available: bool, message: str = ""
+    ) -> None:
+        """Notify the side-car when a Viewer dataset becomes unavailable/ready."""
+
+        normalized = domain.strip()
+        if not normalized or not self._authenticated:
+            return
+        self._send(
+            "dataset_status",
+            {
+                "domain": normalized,
+                "available": available,
+                "message": message,
+            },
+        )
+
     def _snapshot_requested(self, message: ProtocolMessage) -> None:
         domain = message.payload.get("domain")
         variables = message.payload.get("variables", [])

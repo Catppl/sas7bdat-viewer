@@ -260,6 +260,17 @@ class P21ProtocolTests(unittest.TestCase):
             response = FrameDecoder().feed(bytes(socket.readAll()))
             self.assertEqual(response[0].message_type, "hello_ack")
 
+            host.notify_dataset_status(
+                "AE",
+                available=False,
+                message="The dataset was closed in SASDataViewer.",
+            )
+            spin_until(lambda: socket.bytesAvailable() > 0)
+            status = FrameDecoder().feed(bytes(socket.readAll()))[0]
+            self.assertEqual(status.message_type, "dataset_status")
+            self.assertEqual(status.payload["domain"], "AE")
+            self.assertFalse(status.payload["available"])
+
             request = ProtocolMessage(
                 PROTOCOL_VERSION,
                 "snapshot-1",

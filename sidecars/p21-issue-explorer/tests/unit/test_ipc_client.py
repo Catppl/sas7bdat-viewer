@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from p21_issue_explorer.integration.protocol import PROTOCOL_VERSION, ProtocolMessage
 from p21_issue_explorer.ipc_client import P21IpcClient
 from p21_issue_explorer.models import (
     DomainExportRequest,
@@ -72,6 +73,34 @@ class IpcClientTests(unittest.TestCase):
         chunk_rows = calls[1][1]["rows"] + calls[2][1]["rows"]
         self.assertEqual(len(chunk_rows), 5_001)
         self.assertTrue(all(row["source_row"] == 8 for row in chunk_rows))
+
+    def test_dataset_status_updates_when_viewer_closes_dataset(self) -> None:
+        client = P21IpcClient("test-server", "test-token")
+        changes: list[tuple[str, bool, str]] = []
+        client.dataset_status_changed.connect(
+            lambda domain, available, detail: changes.append(
+                (domain, available, detail)
+            )
+        )
+
+        client._handle_message(
+            ProtocolMessage(
+                PROTOCOL_VERSION,
+                "status-1",
+                "dataset_status",
+                "test-token",
+                {
+                    "domain": "AE",
+                    "available": False,
+                    "message": "The dataset was closed in SASDataViewer.",
+                },
+            )
+        )
+
+        self.assertEqual(
+            changes,
+            [("AE", False, "The dataset was closed in SASDataViewer.")],
+        )
 
 
 if __name__ == "__main__":

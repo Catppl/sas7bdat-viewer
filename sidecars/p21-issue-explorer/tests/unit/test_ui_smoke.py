@@ -7,6 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from p21_issue_explorer.ipc_client import P21IpcClient
 from p21_issue_explorer.report import P21ReportReader
 from p21_issue_explorer.ui import ExplorerPage, ImportPage, P21IssueExplorerWindow
 from p21_issue_explorer.ui.theme import (
@@ -96,6 +97,28 @@ class P21UiSmokeTests(unittest.TestCase):
             self.assertIn("Issue Details", page.status_label.text())
         finally:
             page.close()
+            self.application.processEvents()
+
+    def test_dataset_status_distinguishes_viewer_connection_from_dataset_state(
+        self,
+    ) -> None:
+        client = P21IpcClient("test-server", "test-token")
+        window = P21IssueExplorerWindow(ipc_client=client)
+        try:
+            window.explorer_page.domain_combo.addItem("AE")
+            client.dataset_status_changed.emit(
+                "AE", False, "The dataset was closed in SASDataViewer."
+            )
+            self.application.processEvents()
+            self.assertIn(
+                "AE dataset is unavailable", window.statusBar().currentMessage()
+            )
+
+            client.dataset_status_changed.emit("AE", True, "")
+            self.application.processEvents()
+            self.assertIn("AE dataset available", window.statusBar().currentMessage())
+        finally:
+            window.close()
             self.application.processEvents()
 
     def _wait_until(self, predicate, timeout: float = 3.0) -> None:
