@@ -53,6 +53,8 @@ class P21UiSmokeTests(unittest.TestCase):
             "QProgressBar::chunk",
         ):
             self.assertIn(selector, STYLE)
+        self.assertIn("background: #e7f3ff;", STYLE)
+        self.assertIn("QPushButton:hover { background: #d5eaff;", STYLE)
 
     def test_explorer_remains_scrollable_at_compact_window_size(self) -> None:
         window = P21IssueExplorerWindow()
