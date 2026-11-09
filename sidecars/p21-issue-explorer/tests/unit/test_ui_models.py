@@ -126,6 +126,13 @@ class UiModelTests(unittest.TestCase):
         finally:
             widget.close()
 
+    def test_rule_summary_uses_compact_metric_layout(self) -> None:
+        widget = RuleSummaryWidget()
+        try:
+            self.assertLessEqual(widget.sizeHint().height(), 120)
+        finally:
+            widget.close()
+
     def test_domain_export_request_preserves_duplicate_current_records(self) -> None:
         exact = _result(1, IssueStatus.MATCHED_EXACT, (8,))
         review = _result(2, IssueStatus.REVIEW, (8,))

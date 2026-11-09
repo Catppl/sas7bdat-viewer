@@ -1,7 +1,15 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+)
 
 from ..models import RuleMatchSummary
 from .theme import PANEL_TITLE_COLOR
@@ -41,22 +49,33 @@ class RuleSummaryWidget(QGroupBox):
         super().__init__("Rule ID Summary", parent)
         self.setObjectName("ruleSummary")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(8, 8, 8, 8)
-        outer.setSpacing(6)
+        outer.setContentsMargins(6, 5, 6, 5)
+        outer.setSpacing(3)
         grid = QGridLayout()
         grid.setHorizontalSpacing(6)
-        grid.setVerticalSpacing(4)
+        grid.setVerticalSpacing(2)
         self.value_labels: dict[str, QLabel] = {}
         for index, (object_name, title, _field) in enumerate(self.METRICS):
             row, column = divmod(index, 4)
-            card = QGroupBox(title)
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(8, 4, 8, 4)
+            card = QFrame()
+            card.setObjectName("ruleSummaryMetric")
+            card.setFrameShape(QFrame.Shape.StyledPanel)
+            card_layout = QHBoxLayout(card)
+            card_layout.setContentsMargins(6, 2, 6, 2)
+            card_layout.setSpacing(4)
+            title_label = QLabel(title)
+            title_label.setObjectName(f"{object_name}Title")
+            title_label.setWordWrap(False)
+            title_label.setStyleSheet("font-size: 8pt; color: #52677a;")
             value = QLabel("—")
             value.setObjectName(object_name)
             value.setStyleSheet(
-                f"font-size: 13pt; font-weight: 600; color: {PANEL_TITLE_COLOR};"
+                f"font-size: 11pt; font-weight: 600; color: {PANEL_TITLE_COLOR};"
             )
+            value.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            card_layout.addWidget(title_label, 1)
             card_layout.addWidget(value)
             grid.addWidget(card, row, column)
             self.value_labels[object_name] = value

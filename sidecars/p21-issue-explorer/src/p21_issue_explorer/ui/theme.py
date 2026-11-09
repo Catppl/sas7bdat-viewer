@@ -58,6 +58,11 @@ QGroupBox::title {
     left: 9px;
     padding: 0 4px;
 }
+QFrame#ruleSummaryMetric {
+    background: #ffffff;
+    border: 1px solid #d5e2ee;
+    border-radius: 3px;
+}
 QTableView, QTableWidget, QPlainTextEdit { background: #ffffff; }
 QTableView {
     border: 1px solid #bfd4e8;
