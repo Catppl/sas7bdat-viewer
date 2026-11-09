@@ -7,12 +7,18 @@ from typing import Any
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from ..models import P21ImportDiagnostics, P21Issue, P21Report
-from .header_detection import HeaderDetectionError, find_required_header
+from .header_detection import REQUIRED_COLUMNS, HeaderMatch, normalize_header
 
 ISSUE_DETAILS_SHEET = "Issue Details"
+ISSUE_DETAILS_HEADER_ROW = 6
+ISSUE_DETAILS_FIRST_COLUMN = 2
+ISSUE_DETAILS_COLUMN_INDEXES = {
+    name: index for index, name in enumerate(REQUIRED_COLUMNS, start=1)
+}
 
 
 class P21ReportError(RuntimeError):
@@ -27,12 +33,11 @@ class WorkbookReadError(P21ReportError):
     pass
 
 
-class P21ReportReader:
-    def __init__(self, *, header_scan_limit: int = 100) -> None:
-        if header_scan_limit < 1:
-            raise ValueError("header_scan_limit must be positive")
-        self.header_scan_limit = header_scan_limit
+class FixedLayoutError(P21ReportError):
+    pass
 
+
+class P21ReportReader:
     def read(self, source_path: str | Path) -> P21Report:
         path = Path(source_path).expanduser().resolve()
         if not path.is_file():
@@ -48,18 +53,11 @@ class P21ReportReader:
                 keep_links=False,
             )
             worksheet = _find_issue_details_worksheet(workbook)
-            header = find_required_header(
-                worksheet.iter_rows(
-                    min_row=1,
-                    max_row=self.header_scan_limit,
-                    values_only=True,
-                ),
-                scan_limit=self.header_scan_limit,
-            )
+            header = _fixed_issue_details_header(worksheet)
             return self._read_issues(
                 path, fingerprint, worksheet, header, worksheet.title
             )
-        except (MissingWorksheetError, HeaderDetectionError):
+        except (MissingWorksheetError, FixedLayoutError):
             raise
         except (BadZipFile, InvalidFileException, OSError, ValueError) as exc:
             raise WorkbookReadError(f"Unable to read P21 report: {exc}") from exc
@@ -77,7 +75,11 @@ class P21ReportReader:
         ignored_record_blank_rows = 0
 
         for row_number, row in enumerate(
-            worksheet.iter_rows(min_row=header.row_number + 1, values_only=True),
+            worksheet.iter_rows(
+                min_row=header.row_number + 1,
+                max_col=ISSUE_DETAILS_FIRST_COLUMN + len(REQUIRED_COLUMNS) - 1,
+                values_only=True,
+            ),
             start=header.row_number + 1,
         ):
             if _row_is_blank(row):
@@ -163,6 +165,40 @@ def _find_issue_details_worksheet(workbook):
     raise MissingWorksheetError(
         f'Worksheet "{ISSUE_DETAILS_SHEET}" was not found. '
         f"Available worksheets: {available}."
+    )
+
+
+def _fixed_issue_details_header(worksheet) -> HeaderMatch:
+    expected = tuple(REQUIRED_COLUMNS)
+    actual = next(
+        worksheet.iter_rows(
+            min_row=ISSUE_DETAILS_HEADER_ROW,
+            max_row=ISSUE_DETAILS_HEADER_ROW,
+            min_col=ISSUE_DETAILS_FIRST_COLUMN,
+            max_col=ISSUE_DETAILS_FIRST_COLUMN + len(expected) - 1,
+            values_only=True,
+        ),
+        (),
+    )
+    normalized_expected = tuple(normalize_header(value) for value in expected)
+    normalized_actual = tuple(normalize_header(value) for value in actual)
+    if normalized_actual != normalized_expected:
+        mismatches = []
+        for offset, expected_name in enumerate(expected):
+            column = ISSUE_DETAILS_FIRST_COLUMN + offset
+            actual_value = actual[offset] if offset < len(actual) else None
+            if normalize_header(actual_value) != normalize_header(expected_name):
+                cell = f"{get_column_letter(column)}{ISSUE_DETAILS_HEADER_ROW}"
+                mismatches.append(
+                    f"{cell} expected {expected_name!r}, found {actual_value!r}"
+                )
+        raise FixedLayoutError(
+            'Worksheet "Issue Details" does not match the fixed P21 layout: '
+            + "; ".join(mismatches)
+        )
+    return HeaderMatch(
+        ISSUE_DETAILS_HEADER_ROW,
+        dict(ISSUE_DETAILS_COLUMN_INDEXES),
     )
 
 

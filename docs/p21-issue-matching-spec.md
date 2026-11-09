@@ -36,11 +36,11 @@
 - 不读取或合并其他 worksheets。
 - 找不到时停止导入并给出明确错误。
 
-### 3.2 表头发现
+### 3.2 固定布局
 
-程序在 worksheet 起始区域按必需字段集合寻找表头，不假定固定行号。建议第一版扫描前 100 行。
+程序不搜索表头。`Issue Details` 使用已确认的固定布局：第 6 行 `B:J` 依次为 `Dataset, Record, Count, Variables, Values, Rule ID, Message, Impact, Type`，数据从第 7 行开始。
 
-一行只有在必需字段全部唯一出现时才被认定为表头。字段名比较时可以忽略首尾空格和大小写，但导入后使用规范字段名。
+导入时只校验 `B6:J6` 是否符合该合同。任何单元格不符时停止导入并报告具体地址、期望字段和实际值，不尝试在其他行推断表头。
 
 ### 3.3 第一版有效 issue
 
@@ -346,7 +346,8 @@ Variables: USUBJID, RFICDTC, DM:RFICDTC
 
 至少覆盖：
 
-- 表头不在固定行。
+- `Issue Details` 不在第一个 worksheet，但 `B6:J6` 固定布局有效。
+- 固定表头中任一单元格缺失、重复或错位。
 - 缺少或重复必需列。
 - Count/Record 第一版范围过滤。
 - exact character、numeric 和 missing 匹配。

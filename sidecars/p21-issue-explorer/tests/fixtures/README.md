@@ -4,7 +4,7 @@ These files contain invented identifiers and values only. They must not be repla
 
 ## Report workbooks
 
-- `p21_synthetic_report.xlsx`: valid workbook; `Issue Details` header is on row 7 and includes eligible and first-version ignored rows.
+- `p21_synthetic_report.xlsx`: valid workbook matching the fixed P21 layout; `Issue Details` headers occupy `B6:J6`, with data beginning on row 7.
 - `p21_missing_issue_details.xlsx`: has a similarly named worksheet, but not the exact required name.
 - `p21_missing_column.xlsx`: `Issue Details` is missing the required `Type` column.
 - `p21_duplicate_column.xlsx`: `Issue Details` contains `Dataset` twice.

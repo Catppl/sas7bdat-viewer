@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from openpyxl import Workbook
 from p21_issue_explorer.report import (
-    HeaderDetectionError,
+    FixedLayoutError,
     MissingWorksheetError,
     P21ReportReader,
     WorkbookReadError,
@@ -23,13 +23,13 @@ class P21ReportReaderTests(unittest.TestCase):
         report = self.reader.read(FIXTURES / "p21_synthetic_report.xlsx")
 
         self.assertEqual(report.worksheet_name, "Issue Details")
-        self.assertEqual(report.diagnostics.header_row, 7)
+        self.assertEqual(report.diagnostics.header_row, 6)
         self.assertEqual(report.diagnostics.eligible_issue_rows, 9)
         self.assertEqual(report.diagnostics.ignored_count_present_rows, 1)
         self.assertEqual(report.diagnostics.ignored_record_blank_rows, 1)
         self.assertEqual(report.domains, ("AE", "LB"))
         self.assertEqual(len(report.issues), 9)
-        self.assertTrue(report.issues[0].issue_id.endswith(":8"))
+        self.assertTrue(report.issues[0].issue_id.endswith(":7"))
         self.assertEqual(len(report.fingerprint), 64)
 
     def test_preserves_comma_containing_values_for_matching_phase(self) -> None:
@@ -54,22 +54,32 @@ class P21ReportReaderTests(unittest.TestCase):
             workbook.active.title = "Summary"
             workbook.create_sheet("Configuration")
             worksheet = workbook.create_sheet("\u00a0Issue Details\u00a0")
-            worksheet.append(
-                [
-                    "Dataset",
-                    "Record",
-                    "Count",
-                    "Variables",
-                    "Values",
-                    "Rule ID",
-                    "Message",
-                    "Impact",
-                    "Type",
-                ]
+            headers = (
+                "Dataset",
+                "Record",
+                "Count",
+                "Variables",
+                "Values",
+                "Rule ID",
+                "Message",
+                "Impact",
+                "Type",
             )
-            worksheet.append(
-                ["AE", "1", None, "AETERM", "Headache", "RULE-1", "Demo", "", ""]
+            values = (
+                "AE",
+                "1",
+                None,
+                "AETERM",
+                "Headache",
+                "RULE-1",
+                "Demo",
+                "",
+                "",
             )
+            for column, value in enumerate(headers, start=2):
+                worksheet.cell(6, column, value)
+            for column, value in enumerate(values, start=2):
+                worksheet.cell(7, column, value)
             workbook.save(source)
             workbook.close()
 
@@ -80,16 +90,16 @@ class P21ReportReaderTests(unittest.TestCase):
         self.assertEqual(report.issues[0].rule_id, "RULE-1")
 
     def test_reports_missing_required_column(self) -> None:
-        with self.assertRaises(HeaderDetectionError) as context:
+        with self.assertRaises(FixedLayoutError) as context:
             self.reader.read(FIXTURES / "p21_missing_column.xlsx")
 
-        self.assertEqual(context.exception.missing_columns, ("Type",))
+        self.assertIn("J6 expected 'Type', found None", str(context.exception))
 
     def test_reports_duplicate_required_column(self) -> None:
-        with self.assertRaises(HeaderDetectionError) as context:
+        with self.assertRaises(FixedLayoutError) as context:
             self.reader.read(FIXTURES / "p21_duplicate_column.xlsx")
 
-        self.assertEqual(context.exception.duplicate_columns, ("Dataset",))
+        self.assertIn("C6 expected 'Record', found 'Dataset'", str(context.exception))
 
     def test_missing_file_is_a_user_facing_error(self) -> None:
         with self.assertRaisesRegex(WorkbookReadError, "does not exist"):

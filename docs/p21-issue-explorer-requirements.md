@@ -52,8 +52,8 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 
 - 在所有 worksheets 中定位逻辑名称为 `Issue Details` 的 worksheet，不依赖 tab 顺序；只读取该 worksheet。
 - 缺少该 worksheet 时显示明确错误，不从其他 worksheet 推断。
-- 程序根据必需列名发现表头，不依赖表头固定在 Excel 第 6 行。
-- 必需列缺失或重复时停止导入，并列出具体列名。
+- `Issue Details` 使用已确认的固定布局：`B6:J6` 依次为 `Dataset, Record, Count, Variables, Values, Rule ID, Message, Impact, Type`，数据从第 7 行开始。
+- 程序不搜索表头；第 6 行只做一次固定布局校验。布局不符时停止导入，并列出不符合合同的具体单元格。
 
 必需字段：
 
@@ -230,7 +230,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 
 ## 14. 第一版验收标准
 
-- 只读取 `Issue Details`，并验证必需列。
+- 只读取 `Issue Details`，并验证固定 `B6:J6` 布局。
 - 忽略 `Count` 有值及 `Record`/`Count` 都为空的 issue。
 - 每次打开要求导入 report。
 - 支持 domain 和 Rule ID 选择。

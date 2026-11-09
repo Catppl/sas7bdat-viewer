@@ -274,7 +274,7 @@ side-car 保留独立主题文件，不运行时导入 Viewer package；主题�
 
 以下操作必须在后台执行，避免阻塞 UI：
 
-- P21 Excel 读取和表头发现。
+- P21 Excel 读取和 `B6:J6` 固定布局校验。
 - Dataset Snapshot 生成。
 - Rule ID 匹配。
 - 大批候选结果加载。
