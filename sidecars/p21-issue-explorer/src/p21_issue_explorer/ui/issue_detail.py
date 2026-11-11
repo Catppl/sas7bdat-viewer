@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
 
 from ..models import (
     ComparisonResult,
+    IssueChangeStatus,
+    IssueComparisonEntry,
     IssueMatchResult,
     IssueOpenRequest,
     IssueStatus,
@@ -115,6 +117,7 @@ class IssueDetailWidget(QGroupBox):
         super().__init__("Selected Issue", parent)
         self.setObjectName("issueDetail")
         self.result: IssueMatchResult | None = None
+        self.comparison_entry: IssueComparisonEntry | None = None
         layout = QVBoxLayout(self)
         layout.setSpacing(5)
 
@@ -123,12 +126,26 @@ class IssueDetailWidget(QGroupBox):
         self.status_label = QLabel("Select an issue to inspect candidates.")
         self.status_label.setObjectName("selectedIssueStatus")
         form.addRow("Status", self.status_label)
+        self.change_status_title = QLabel("Change Status")
+        self.change_status_label = QLabel("—")
+        self.change_status_label.setObjectName("selectedIssueChangeStatus")
+        form.addRow(self.change_status_title, self.change_status_label)
         self.diagnostics_title = QLabel("Diagnostics")
         self.diagnostics_label = QLabel("—")
         self.diagnostics_label.setObjectName("selectedIssueDiagnostics")
         self.diagnostics_label.setWordWrap(True)
         form.addRow(self.diagnostics_title, self.diagnostics_label)
         layout.addLayout(form)
+
+        self.comparison_notice = QLabel()
+        self.comparison_notice.setObjectName("selectedIssueComparisonNotice")
+        self.comparison_notice.setWordWrap(True)
+        self.comparison_notice.setStyleSheet(
+            "background: #ece7f5; color: #493b63; border: 1px solid #cfc3df; "
+            "border-radius: 3px; padding: 4px 7px;"
+        )
+        self.comparison_notice.hide()
+        layout.addWidget(self.comparison_notice)
 
         self.issue_text = QPlainTextEdit()
         self.issue_text.setObjectName("selectedIssueText")
@@ -198,8 +215,13 @@ class IssueDetailWidget(QGroupBox):
 
     def clear(self) -> None:
         self.result = None
+        self.comparison_entry = None
         self.status_label.setText("Select an issue to inspect candidates.")
         self.diagnostics_label.setText("—")
+        self.change_status_label.setText("—")
+        self.change_status_title.hide()
+        self.change_status_label.hide()
+        self.comparison_notice.hide()
         self.diagnostics_title.show()
         self.diagnostics_label.show()
         self.issue_text.clear()
@@ -216,8 +238,13 @@ class IssueDetailWidget(QGroupBox):
         self.applied_where.set_diff_text("", (), APPLIED_DIFF_COLOR)
         self.open_button.setEnabled(False)
 
-    def set_result(self, result: IssueMatchResult) -> None:
+    def set_result(
+        self,
+        result: IssueMatchResult,
+        comparison_entry: IssueComparisonEntry | None = None,
+    ) -> None:
         self.result = result
+        self.comparison_entry = comparison_entry
         self.status_label.setText(
             f"{result.status.value} · {result.current_match_count} current candidate(s)"
         )
@@ -226,6 +253,38 @@ class IssueDetailWidget(QGroupBox):
         self.diagnostics_title.setVisible(bool(diagnostics))
         self.diagnostics_label.setVisible(bool(diagnostics))
         issue = result.issue
+        self.change_status_title.setVisible(comparison_entry is not None)
+        self.change_status_label.setVisible(comparison_entry is not None)
+        if comparison_entry is not None:
+            self.change_status_label.setText(comparison_entry.change_status.value)
+            latest_row = (
+                str(comparison_entry.latest_issue.sheet_row)
+                if comparison_entry.latest_issue is not None
+                else "—"
+            )
+            previous_row = (
+                str(comparison_entry.previous_issue.sheet_row)
+                if comparison_entry.previous_issue is not None
+                else "—"
+            )
+            self.comparison_notice.setText(
+                f"Issue Source: {comparison_entry.issue_source} · "
+                f"Latest Report Row: {latest_row} · Previous Report Row: {previous_row}"
+            )
+            if comparison_entry.change_status is IssueChangeStatus.REMOVED:
+                self.comparison_notice.setText(
+                    self.comparison_notice.text()
+                    + "\nRemoved from latest report — possibly resolved; rerun the "
+                    "validation rule to confirm."
+                    + (
+                        " Previous Record may not match the current SDTM version."
+                        if result.match_mode is MatchMode.RECORD
+                        else ""
+                    )
+                )
+            self.comparison_notice.show()
+        else:
+            self.comparison_notice.hide()
         record_mode = result.match_mode is MatchMode.RECORD
         record_label = (
             f"Record Match locator: P21 Record {issue.record}"
@@ -332,4 +391,13 @@ class IssueDetailWidget(QGroupBox):
 
     def _emit_request(self) -> None:
         if self.result is not None:
-            self.open_issue_requested.emit(IssueOpenRequest.from_result(self.result))
+            self.open_issue_requested.emit(
+                IssueOpenRequest.from_result(
+                    self.result,
+                    change_status=(
+                        self.comparison_entry.change_status.value
+                        if self.comparison_entry is not None
+                        else ""
+                    ),
+                )
+            )

@@ -708,6 +708,14 @@ class MainWindow(QMainWindow):
         description = str(
             payload.get("selection_description", "Materialized P21 candidate selection")
         )
+        change_status = payload.get("change_status", "")
+        change_status_summary = payload.get("change_status_summary", "")
+        if not isinstance(change_status, str) or not isinstance(
+            change_status_summary, str
+        ):
+            raise TypeError("P21 change status metadata must be text.")
+        if change_status and change_status not in {"NEW", "EXISTING", "REMOVED"}:
+            raise ValueError(f"Unsupported P21 change status: {change_status}")
         spec = P21ResultSpec(
             domain=domain,
             rule_id=rule_id,
@@ -720,6 +728,8 @@ class MainWindow(QMainWindow):
             dm_domain=dm_domain.strip(),
             dm_variables=dm_variables,
             dm_diagnostics=dm_plan.diagnostics,
+            change_status=change_status,
+            change_status_summary=change_status_summary,
         )
         self._p21_result_generation += 1
         generation = self._p21_result_generation
@@ -868,6 +878,13 @@ class MainWindow(QMainWindow):
             if spec.dm_diagnostics
             else ""
         )
+        change_notice = (
+            f" | Change Status: {spec.change_status_summary}"
+            if is_rule_summary and spec.change_status_summary
+            else f" | Change Status: {spec.change_status}"
+            if spec.change_status
+            else ""
+        )
         if is_rule_summary:
             issue_count = int(payload.get("p21_issue_count", 0))
             exact_count = int(payload.get("exact_record_count", 0))
@@ -876,7 +893,8 @@ class MainWindow(QMainWindow):
                 f"Domain: {spec.domain} | Rule ID: {spec.rule_id} | P21 issues: "
                 f"{issue_count} | Exact candidate rows: {exact_count} | "
                 f"Review candidate rows: {review_count} | Candidate rows: "
-                f"{len(spec.source_rows)} | Match Mode: {match_mode}{dm_notice}"
+                f"{len(spec.source_rows)} | Match Mode: {match_mode}"
+                f"{change_notice}{dm_notice}"
             )
             tab.set_materialized_where_description(spec.materialized_description)
         else:
@@ -890,6 +908,7 @@ class MainWindow(QMainWindow):
                     if match_mode == "Record Match"
                     else ""
                 )
+                + change_notice
                 + dm_notice
             )
             reference_where = spec.where_text or spec.expected_where

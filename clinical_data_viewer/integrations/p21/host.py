@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from PySide6.QtCore import QObject, QProcess, QThreadPool, Signal
@@ -35,6 +35,11 @@ class _PendingDomainExport:
     by_rule: dict[str, dict[str, Any]]
     dm_domain: str = ""
     dm_variables: tuple[str, ...] = ()
+    comparison_active: bool = False
+    previous_report_name: str = ""
+    previous_report_fingerprint: str = ""
+    only_new: bool = False
+    comparison_rows: list[dict[str, Any]] = field(default_factory=list)
 
     def payload(self) -> dict[str, Any]:
         payload = {
@@ -47,6 +52,16 @@ class _PendingDomainExport:
         if self.dm_domain or self.dm_variables:
             payload["dm_domain"] = self.dm_domain
             payload["dm_variables"] = list(self.dm_variables)
+        if self.comparison_active:
+            payload.update(
+                {
+                    "comparison_active": True,
+                    "previous_report_name": self.previous_report_name,
+                    "previous_report_fingerprint": (self.previous_report_fingerprint),
+                    "only_new": self.only_new,
+                    "comparison_rows": self.comparison_rows,
+                }
+            )
         return payload
 
 
@@ -183,6 +198,9 @@ class P21HostController(QObject):
             "export_domain_records": self._export_requested,
             "begin_domain_export": self._begin_export_requested,
             "append_domain_export_rows": self._append_export_requested,
+            "append_domain_export_comparison_rows": (
+                self._append_export_comparison_requested
+            ),
             "finish_domain_export": self._finish_export_requested,
             "release_snapshot": self._release_snapshot,
             "shutdown_ack": lambda _message: None,
@@ -198,6 +216,7 @@ class P21HostController(QObject):
             if message.message_type in {
                 "begin_domain_export",
                 "append_domain_export_rows",
+                "append_domain_export_comparison_rows",
                 "finish_domain_export",
             }:
                 self._pending_domain_exports.pop(message.request_id, None)
@@ -321,6 +340,12 @@ class P21HostController(QObject):
         match_mode = message.payload.get("match_mode", "Value Match")
         dm_domain = message.payload.get("dm_domain", "")
         raw_dm_variables = message.payload.get("dm_variables", [])
+        comparison_active = message.payload.get("comparison_active", False)
+        previous_report_name = message.payload.get("previous_report_name", "")
+        previous_report_fingerprint = message.payload.get(
+            "previous_report_fingerprint", ""
+        )
+        only_new = message.payload.get("only_new", False)
         raw_rules = message.payload.get("rules")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("P21 export requires a domain.")
@@ -333,8 +358,16 @@ class P21HostController(QObject):
             or not isinstance(dm_domain, str)
             or not isinstance(raw_dm_variables, list)
             or not all(isinstance(item, str) for item in raw_dm_variables)
+            or not isinstance(comparison_active, bool)
+            or not isinstance(previous_report_name, str)
+            or not isinstance(previous_report_fingerprint, str)
+            or not isinstance(only_new, bool)
         ):
             raise TypeError("P21 export report name or rules are invalid.")
+        if comparison_active and (
+            not previous_report_name.strip() or not previous_report_fingerprint.strip()
+        ):
+            raise ValueError("P21 comparison export requires previous report metadata.")
         rules: list[dict[str, Any]] = []
         by_rule: dict[str, dict[str, Any]] = {}
         for raw_rule in raw_rules:
@@ -367,6 +400,10 @@ class P21HostController(QObject):
             by_rule,
             dm_domain.strip(),
             tuple(item.strip() for item in raw_dm_variables if item.strip()),
+            comparison_active,
+            previous_report_name,
+            previous_report_fingerprint,
+            only_new,
         )
 
     def _append_export_requested(self, message: ProtocolMessage) -> None:
@@ -385,6 +422,22 @@ class P21HostController(QObject):
         ):
             raise ValueError("P21 export chunk rows are invalid.")
         pending.by_rule[rule_id]["rows"].extend(rows)
+
+    def _append_export_comparison_requested(self, message: ProtocolMessage) -> None:
+        pending = self._pending_domain_exports.get(message.request_id)
+        if pending is None:
+            raise ValueError("P21 export request was not started.")
+        if not pending.comparison_active:
+            raise ValueError("P21 export request is not a comparison export.")
+        rows = message.payload.get("rows")
+        if (
+            not isinstance(rows, list)
+            or not rows
+            or len(rows) > _MAX_EXPORT_CHUNK_ROWS
+            or not all(isinstance(row, dict) for row in rows)
+        ):
+            raise ValueError("P21 comparison export chunk rows are invalid.")
+        pending.comparison_rows.extend(rows)
 
     def _finish_export_requested(self, message: ProtocolMessage) -> None:
         pending = self._pending_domain_exports.pop(message.request_id, None)

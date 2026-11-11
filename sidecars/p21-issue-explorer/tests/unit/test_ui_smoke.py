@@ -99,6 +99,27 @@ class P21UiSmokeTests(unittest.TestCase):
             page.close()
             self.application.processEvents()
 
+    def test_bad_previous_report_does_not_replace_current_previous_baseline(
+        self,
+    ) -> None:
+        page = ImportPage()
+        failures: list[str] = []
+        page.previous_import_failed.connect(failures.append)
+        try:
+            previous = P21ReportReader().read(FIXTURES / "p21_synthetic_report.xlsx")
+            page.apply_previous_report(previous)
+            page.load_previous_report(FIXTURES / "p21_missing_issue_details.xlsx")
+            self._wait_until(lambda: page.previous_import_button.isEnabled())
+            self.assertIs(page.previous_report, previous)
+            self.assertEqual(
+                page.previous_report_label.text(), previous.source_path.name
+            )
+            self.assertTrue(failures)
+            self.assertIn("Issue Details", failures[0])
+        finally:
+            page.close()
+            self.application.processEvents()
+
     def test_dataset_status_distinguishes_viewer_connection_from_dataset_state(
         self,
     ) -> None:

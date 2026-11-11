@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QRunnable, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..comparison import compare_reports
 from ..diagnostics import log_rule_match
 from ..integration import SnapshotProvider
 from ..matching import (
@@ -27,12 +29,15 @@ from ..matching import (
 )
 from ..models import (
     DomainExportRequest,
+    IssueChangeStatus,
+    IssueComparisonEntry,
     IssueMatchResult,
     IssueOpenRequest,
     IssueStatus,
     MatchMode,
     P21Issue,
     P21Report,
+    P21ReportComparison,
     RuleMatchSummary,
     RuleOpenRequest,
     summarize_rule,
@@ -169,6 +174,11 @@ class _DomainExportTask(QRunnable):
         cache: RuleMatchCache,
         match_mode: MatchMode,
         dm_domain: str,
+        change_statuses: dict[str, str] | None = None,
+        comparison_entries: tuple[IssueComparisonEntry, ...] = (),
+        previous_report_name: str = "",
+        previous_report_fingerprint: str = "",
+        only_new: bool = False,
     ) -> None:
         super().__init__()
         self.provider = provider
@@ -179,6 +189,11 @@ class _DomainExportTask(QRunnable):
         self.cache = cache
         self.match_mode = match_mode
         self.dm_domain = dm_domain
+        self.change_statuses = change_statuses
+        self.comparison_entries = comparison_entries
+        self.previous_report_name = previous_report_name
+        self.previous_report_fingerprint = previous_report_fingerprint
+        self.only_new = only_new
         self.signals = _MatchSignals()
         self._cancelled = threading.Event()
 
@@ -253,6 +268,11 @@ class _DomainExportTask(QRunnable):
                                 issue.variables for issue in self.issues
                             )
                         ),
+                        change_statuses=self.change_statuses,
+                        comparison_entries=self.comparison_entries,
+                        previous_report_name=self.previous_report_name,
+                        previous_report_fingerprint=self.previous_report_fingerprint,
+                        only_new=self.only_new,
                     )
                 )
         except Exception as exc:  # noqa: BLE001 - worker boundary reports failures
@@ -301,6 +321,7 @@ class ExplorerPage(ImportPage):
         self._active_export_tasks: set[_DomainExportTask] = set()
         self.current_results: tuple[IssueMatchResult, ...] = ()
         self.current_summary: RuleMatchSummary | None = None
+        self.comparison: P21ReportComparison | None = None
         self.match_cache = RuleMatchCache()
         super().__init__(parent=parent, **import_options)
         self._build_explorer_ui()
@@ -308,9 +329,27 @@ class ExplorerPage(ImportPage):
         self.set_available_dm_domains(provider_domains)
         self.import_started.connect(self._reset_for_import)
         self.report_loaded.connect(self._report_ready)
+        self.previous_report_loaded.connect(self._previous_report_ready)
+        self.previous_report_cleared.connect(self._comparison_cleared)
         self.domain_combo.currentTextChanged.connect(self._domain_changed)
 
     def _build_explorer_ui(self) -> None:
+        comparison_row = QHBoxLayout()
+        self.only_new_checkbox = QCheckBox("Only show new issues")
+        self.only_new_checkbox.setObjectName("onlyNewIssuesCheckBox")
+        self.only_new_checkbox.setEnabled(False)
+        self.only_new_checkbox.setToolTip(
+            "Import a previous P21 report to enable issue comparison."
+        )
+        self.only_new_checkbox.toggled.connect(self._comparison_filter_changed)
+        comparison_row.addWidget(self.only_new_checkbox)
+        self.comparison_summary_label = QLabel()
+        self.comparison_summary_label.setObjectName("comparisonSummaryLabel")
+        self.comparison_summary_label.setWordWrap(True)
+        self.comparison_summary_label.hide()
+        comparison_row.addWidget(self.comparison_summary_label, 1)
+        self.main_layout.addLayout(comparison_row)
+
         shared_controls = QHBoxLayout()
         shared_controls.setSpacing(8)
         shared_controls.addWidget(QLabel("Match Mode"))
@@ -464,6 +503,11 @@ class ExplorerPage(ImportPage):
     def _reset_for_import(self, _path: object) -> None:
         self._invalidate_matching()
         self.match_cache.clear()
+        self.comparison = None
+        with QSignalBlocker(self.only_new_checkbox):
+            self.only_new_checkbox.setChecked(False)
+        self.only_new_checkbox.setEnabled(False)
+        self.comparison_summary_label.hide()
         self._clear_results()
         with QSignalBlocker(self.rule_combo):
             self.rule_combo.clear()
@@ -474,18 +518,144 @@ class ExplorerPage(ImportPage):
 
     @Slot(object)
     def _report_ready(self, report: P21Report) -> None:
-        if report.domains:
+        self._rebuild_comparison()
+        self._rebuild_scope()
+
+    @Slot(object)
+    def _previous_report_ready(self, _report: P21Report) -> None:
+        self._rebuild_comparison()
+        self._rebuild_scope()
+
+    @Slot()
+    def _comparison_cleared(self) -> None:
+        self.comparison = None
+        with QSignalBlocker(self.only_new_checkbox):
+            self.only_new_checkbox.setChecked(False)
+        self.only_new_checkbox.setEnabled(False)
+        self.only_new_checkbox.setToolTip(
+            "Import a previous P21 report to enable issue comparison."
+        )
+        self.comparison_summary_label.hide()
+        self.match_cache.clear()
+        self._rebuild_scope()
+
+    @Slot(bool)
+    def _comparison_filter_changed(self, _checked: bool) -> None:
+        if self.comparison is not None:
+            self._rebuild_scope()
+
+    def _rebuild_comparison(self) -> None:
+        if self.report is None or self.previous_report is None:
+            self.comparison = None
+            self.only_new_checkbox.setEnabled(False)
+            self.comparison_summary_label.hide()
+            return
+        self.comparison = compare_reports(self.report, self.previous_report)
+        self.only_new_checkbox.setEnabled(True)
+        self.only_new_checkbox.setToolTip(
+            "Show only issues that are present in the latest report and absent "
+            "from the previous report."
+        )
+        summary = (
+            f"Comparison: {self.comparison.new_count} New · "
+            f"{self.comparison.existing_count} Existing · "
+            f"{self.comparison.removed_count} Removed"
+        )
+        if self.report.fingerprint == self.previous_report.fingerprint:
+            summary += " · Warning: Latest and Previous are the same report."
+        self.comparison_summary_label.setText(summary)
+        self.comparison_summary_label.show()
+        self.match_cache.clear()
+
+    def _rebuild_scope(self) -> None:
+        selected_domain = self.domain_combo.currentText()
+        domains = (
+            tuple(
+                sorted(
+                    {
+                        entry.effective_issue.dataset
+                        for entry in self._active_entries()
+                        if entry.effective_issue.dataset
+                    },
+                    key=str.casefold,
+                )
+            )
+            if self.comparison is not None
+            else (self.report.domains if self.report is not None else ())
+        )
+        with QSignalBlocker(self.domain_combo):
+            self.domain_combo.clear()
+            self.domain_combo.addItems(domains)
+            retained = self.domain_combo.findText(
+                selected_domain, Qt.MatchFlag.MatchFixedString
+            )
+            if retained >= 0:
+                self.domain_combo.setCurrentIndex(retained)
+        self.domain_combo.setEnabled(bool(domains))
+        if domains:
             self._select_domain(self.domain_combo.currentText())
         else:
-            self.match_status.setText("The report has no eligible domains.")
+            self._invalidate_matching()
+            self._clear_results()
+            with QSignalBlocker(self.rule_combo):
+                self.rule_combo.clear()
+            self.rule_combo.setEnabled(False)
+            self.run_match_button.setEnabled(False)
+            self.export_domain_button.setEnabled(False)
+            if self.comparison is not None and self.only_new_checkbox.isChecked():
+                self.match_status.setText("No new issues are available.")
+            else:
+                self.match_status.setText("The report has no eligible domains.")
+
+    def _active_entries(self) -> tuple[IssueComparisonEntry, ...]:
+        if self.comparison is None:
+            return ()
+        return self.comparison.entries_for_scope(
+            only_new=self.only_new_checkbox.isChecked()
+        )
+
+    def _active_issues(self) -> tuple[P21Issue, ...]:
+        if self.comparison is not None:
+            return tuple(entry.effective_issue for entry in self._active_entries())
+        return self.report.issues if self.report is not None else ()
+
+    def _scope_fingerprint(self) -> str:
+        if self.comparison is None:
+            return self.report.fingerprint if self.report is not None else ""
+        suffix = "new" if self.only_new_checkbox.isChecked() else "all"
+        return f"{self.comparison.fingerprint}:{suffix}"
+
+    def _entry_for_issue_id(self, issue_id: str) -> IssueComparisonEntry | None:
+        if self.comparison is None:
+            return None
+        return self.comparison.entry_for_issue_id(issue_id)
+
+    def _change_statuses_for(
+        self, issues: tuple[P21Issue, ...]
+    ) -> dict[str, IssueChangeStatus] | None:
+        if self.comparison is None:
+            return None
+        issue_ids = {issue.issue_id for issue in issues}
+        return {
+            entry.effective_issue.issue_id: entry.change_status
+            for entry in self.comparison.entries
+            if entry.effective_issue.issue_id in issue_ids
+        }
+
+    def _comparison_entries_for_domain(
+        self, domain: str
+    ) -> tuple[IssueComparisonEntry, ...]:
+        if self.comparison is None:
+            return ()
+        return tuple(
+            entry
+            for entry in self.comparison.entries
+            if entry.effective_issue.dataset.casefold() == domain.casefold()
+        )
 
     def set_available_dm_domains(self, domains) -> None:
         available = sorted(
-            {
-                str(domain).strip()
-                for domain in domains
-                if str(domain).strip()
-            },
+            {str(domain).strip() for domain in domains if str(domain).strip()},
             key=str.casefold,
         )
         current = self.dm_domain_combo.currentText().strip()
@@ -500,7 +670,9 @@ class ExplorerPage(ImportPage):
                 ),
                 -1,
             )
-            retained = self.dm_domain_combo.findText(current, Qt.MatchFlag.MatchFixedString)
+            retained = self.dm_domain_combo.findText(
+                current, Qt.MatchFlag.MatchFixedString
+            )
             self.dm_domain_combo.setCurrentIndex(
                 retained if retained >= 0 else preferred
             )
@@ -538,21 +710,40 @@ class ExplorerPage(ImportPage):
         self._invalidate_matching()
         self._clear_results()
         rule_counts: dict[str, int] = {}
-        if self.report is not None:
-            for issue in self.report.issues:
-                if issue.dataset.casefold() == domain.casefold():
-                    rule_counts[issue.rule_id] = rule_counts.get(issue.rule_id, 0) + 1
+        scoped_issues = tuple(
+            issue
+            for issue in self._active_issues()
+            if issue.dataset.casefold() == domain.casefold()
+        )
+        for issue in scoped_issues:
+            rule_counts[issue.rule_id] = rule_counts.get(issue.rule_id, 0) + 1
+        statuses = self._change_statuses_for(scoped_issues)
         with QSignalBlocker(self.rule_combo):
             self.rule_combo.clear()
             for rule_id in sorted(rule_counts, key=str.casefold):
                 count = rule_counts[rule_id]
-                suffix = "issue" if count == 1 else "issues"
-                self.rule_combo.addItem(f"{rule_id} ({count} {suffix})", rule_id)
+                if statuses is None:
+                    suffix = "issue" if count == 1 else "issues"
+                    label = f"{rule_id} ({count} {suffix})"
+                else:
+                    rule_statuses = tuple(
+                        statuses[issue.issue_id]
+                        for issue in scoped_issues
+                        if issue.rule_id == rule_id
+                    )
+                    label = (
+                        f"{rule_id} ({count} issues · "
+                        f"New {rule_statuses.count(IssueChangeStatus.NEW)} · "
+                        f"Existing {rule_statuses.count(IssueChangeStatus.EXISTING)} · "
+                        f"Removed {rule_statuses.count(IssueChangeStatus.REMOVED)})"
+                    )
+                self.rule_combo.addItem(label, rule_id)
         self.rule_combo.setEnabled(bool(rule_counts))
         self.run_match_button.setEnabled(bool(rule_counts))
         self.export_domain_button.setEnabled(
             bool(rule_counts) and self.snapshot_provider is not None
         )
+        self._update_record_match_warning()
         if rule_counts:
             self._start_selected_rule()
         else:
@@ -565,10 +756,27 @@ class ExplorerPage(ImportPage):
 
     @Slot(int)
     def _match_mode_changed(self, _index: int) -> None:
-        mode = self._current_match_mode()
-        self.record_match_warning.setVisible(mode is MatchMode.RECORD)
+        self._update_record_match_warning()
         if self.report is not None and self.rule_combo.isEnabled():
             self._start_selected_rule()
+
+    def _update_record_match_warning(self) -> None:
+        mode = self._current_match_mode()
+        text = (
+            "Record Match assumes this P21 report and the current SDTM are the "
+            "same version and row order. P21 Record is matched directly to the "
+            "current source row."
+        )
+        if mode is MatchMode.RECORD and any(
+            entry.change_status is IssueChangeStatus.REMOVED
+            for entry in self._active_entries()
+        ):
+            text += (
+                " Removed issues use Record from the Previous Report; that Record "
+                "may no longer correspond to the current SDTM."
+            )
+        self.record_match_warning.setText(text)
+        self.record_match_warning.setVisible(mode is MatchMode.RECORD)
 
     def _current_match_mode(self) -> MatchMode:
         value = self.match_mode_combo.currentData()
@@ -586,7 +794,7 @@ class ExplorerPage(ImportPage):
             return
         issues = tuple(
             issue
-            for issue in self.report.issues
+            for issue in self._active_issues()
             if issue.dataset.casefold() == domain.casefold()
             and issue.rule_id == rule_id
         )
@@ -613,7 +821,7 @@ class ExplorerPage(ImportPage):
             domain,
             rule_id,
             issues,
-            self.report.fingerprint,
+            self._scope_fingerprint(),
             self.match_cache,
             match_mode,
         )
@@ -659,7 +867,7 @@ class ExplorerPage(ImportPage):
             return
         issues = tuple(
             issue
-            for issue in self.report.issues
+            for issue in self._active_issues()
             if issue.dataset.casefold() == domain.casefold()
         )
         if not issues:
@@ -676,11 +884,35 @@ class ExplorerPage(ImportPage):
             self.snapshot_provider,
             domain,
             issues,
-            self.report.fingerprint,
+            self._scope_fingerprint(),
             self.report.source_path.name,
             self.match_cache,
             match_mode,
             self.selected_dm_domain(),
+            change_statuses=(
+                {
+                    issue_id: status.value
+                    for issue_id, status in (
+                        self._change_statuses_for(issues) or {}
+                    ).items()
+                }
+                if self.comparison is not None
+                else None
+            ),
+            comparison_entries=self._comparison_entries_for_domain(domain),
+            previous_report_name=(
+                self.previous_report.source_path.name
+                if self.previous_report is not None
+                else ""
+            ),
+            previous_report_fingerprint=(
+                self.previous_report.fingerprint
+                if self.previous_report is not None
+                else ""
+            ),
+            only_new=(
+                self.comparison is not None and self.only_new_checkbox.isChecked()
+            ),
         )
         self._current_export_task = task
         self._active_export_tasks.add(task)
@@ -774,15 +1006,23 @@ class ExplorerPage(ImportPage):
             return
         row_count = sum(len(rule.rows) for rule in request.rules)
         matched_rules = sum(bool(rule.rows) for rule in request.rules)
-        if row_count == 0:
+        if row_count == 0 and not request.comparison_active:
             self.match_status.setText(
                 f"No matched records are available to export for {request.domain}."
             )
             return
-        self.match_status.setText(
-            f"Prepared {row_count:,} export row(s) across {matched_rules} Rule ID(s). "
-            "Choose the Excel destination in SASDataViewer."
-        )
+        if request.comparison_active:
+            self.match_status.setText(
+                f"Prepared {row_count:,} matched record row(s) across "
+                f"{matched_rules} Rule ID(s), plus "
+                f"{len(request.comparison_rows):,} issue comparison row(s). "
+                "Choose the Excel destination in SASDataViewer."
+            )
+        else:
+            self.match_status.setText(
+                f"Prepared {row_count:,} export row(s) across {matched_rules} "
+                "Rule ID(s). Choose the Excel destination in SASDataViewer."
+            )
         self.export_domain_requested.emit(request)
 
     def _export_failed(self, generation: int, message: str) -> None:
@@ -821,13 +1061,20 @@ class ExplorerPage(ImportPage):
     ) -> None:
         self.current_results = results
         self.current_summary = summary
-        self.issue_table.set_results(results)
-        self.rule_issue_table.set_results(results)
+        issues = tuple(result.issue for result in results)
+        change_statuses = self._change_statuses_for(issues)
+        self.issue_table.set_results(results, change_statuses)
+        self.rule_issue_table.set_results(results, change_statuses)
         self.rule_summary.set_summary(summary)
+        self.rule_summary.set_change_counts(
+            tuple(change_statuses.values()) if change_statuses is not None else None
+        )
         if results:
             self.issue_table.select_first()
             self.rule_issue_table.select_first()
-            self.issue_detail.set_result(results[0])
+            self.issue_detail.set_result(
+                results[0], self._entry_for_issue_id(results[0].issue.issue_id)
+            )
 
     def _match_finished(self, generation: int, task: _RuleMatchTask) -> None:
         self._active_match_tasks.discard(task)
@@ -863,16 +1110,21 @@ class ExplorerPage(ImportPage):
         self.current_results = ()
         self.current_summary = None
         if hasattr(self, "issue_table"):
-            self.issue_table.set_results(())
+            self.issue_table.set_results(
+                (), {} if self.comparison is not None else None
+            )
         if hasattr(self, "rule_issue_table"):
-            self.rule_issue_table.set_results(())
+            self.rule_issue_table.set_results(
+                (), {} if self.comparison is not None else None
+            )
         if hasattr(self, "rule_summary"):
             self.rule_summary.clear()
         if hasattr(self, "issue_detail"):
             self.issue_detail.clear()
 
     def _issue_activated(self, result: IssueMatchResult) -> None:
-        self.issue_detail.set_result(result)
+        entry = self._entry_for_issue_id(result.issue.issue_id)
+        self.issue_detail.set_result(result, entry)
         request = IssueOpenRequest.from_result(
             result,
             dm_domain=self.selected_dm_domain(),
@@ -880,6 +1132,7 @@ class ExplorerPage(ImportPage):
                 reference.source_name
                 for reference in parse_issue_dm_variables(result.issue.variables)
             ),
+            change_status=(entry.change_status.value if entry is not None else ""),
         )
         if request.source_rows or (
             result.match_mode is MatchMode.VALUE and request.where_text
@@ -888,7 +1141,9 @@ class ExplorerPage(ImportPage):
 
     def _rule_issue_activated(self, result: IssueMatchResult) -> None:
         self.mode_tabs.setCurrentWidget(self.issue_check_tab)
-        self.issue_detail.set_result(result)
+        self.issue_detail.set_result(
+            result, self._entry_for_issue_id(result.issue.issue_id)
+        )
         for row, item in enumerate(self.issue_table.issue_model.results):
             if item.issue.issue_id == result.issue.issue_id:
                 self.issue_table.selectRow(row)
@@ -909,5 +1164,19 @@ class ExplorerPage(ImportPage):
                         result.issue.variables for result in self.current_results
                     )
                 ),
+                change_status_summary=self._current_change_status_summary(),
             )
+        )
+
+    def _current_change_status_summary(self) -> str:
+        statuses = self._change_statuses_for(
+            tuple(result.issue for result in self.current_results)
+        )
+        if statuses is None:
+            return ""
+        values = tuple(statuses.values())
+        return (
+            f"NEW={values.count(IssueChangeStatus.NEW)}; "
+            f"EXISTING={values.count(IssueChangeStatus.EXISTING)}; "
+            f"REMOVED={values.count(IssueChangeStatus.REMOVED)}"
         )

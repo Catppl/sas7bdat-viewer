@@ -33,6 +33,8 @@ _METADATA_COLUMNS = (
     "_P21_SHEET_ROW",
     "_P21_MESSAGE",
 )
+_CHANGE_STATUS_COLUMN = "_P21_CHANGE_STATUS"
+_CHANGE_STATUSES = {"NEW", "EXISTING", "REMOVED"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +44,24 @@ class P21ExportRow:
     issue_id: str
     issue_sheet_row: int
     message: str = ""
+    change_status: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class P21ComparisonRow:
+    change_status: str
+    dataset: str
+    rule_id: str
+    variables: str
+    values: str
+    latest_record: str
+    previous_record: str
+    latest_message: str
+    previous_message: str
+    impact: str
+    issue_type: str
+    current_match_status: str = ""
+    current_match_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +80,11 @@ class P21DomainExportSpec:
     match_mode: str = "Value Match"
     dm_domain: str = ""
     dm_variables: tuple[str, ...] = ()
+    comparison_active: bool = False
+    previous_report_name: str = ""
+    previous_report_fingerprint: str = ""
+    only_new: bool = False
+    comparison_rows: tuple[P21ComparisonRow, ...] = ()
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> P21DomainExportSpec:
@@ -69,6 +94,11 @@ class P21DomainExportSpec:
         match_mode = payload.get("match_mode", "Value Match")
         dm_domain = payload.get("dm_domain", "")
         raw_dm_variables = payload.get("dm_variables", [])
+        comparison_active = payload.get("comparison_active", False)
+        previous_report_name = payload.get("previous_report_name", "")
+        previous_report_fingerprint = payload.get("previous_report_fingerprint", "")
+        only_new = payload.get("only_new", False)
+        raw_comparison_rows = payload.get("comparison_rows", [])
         raw_rules = payload.get("rules")
         if not isinstance(domain, str) or not domain.strip():
             raise ValueError("P21 export requires a domain.")
@@ -81,8 +111,22 @@ class P21DomainExportSpec:
             or not isinstance(dm_domain, str)
             or not isinstance(raw_dm_variables, list)
             or not all(isinstance(item, str) for item in raw_dm_variables)
+            or not isinstance(comparison_active, bool)
+            or not isinstance(previous_report_name, str)
+            or not isinstance(previous_report_fingerprint, str)
+            or not isinstance(only_new, bool)
+            or not isinstance(raw_comparison_rows, list)
         ):
             raise TypeError("P21 export report name or rules are invalid.")
+        if comparison_active and (
+            not previous_report_name.strip() or not previous_report_fingerprint.strip()
+        ):
+            raise ValueError("P21 comparison export requires previous report metadata.")
+        comparison_rows = tuple(
+            _comparison_row_from_payload(row) for row in raw_comparison_rows
+        )
+        if not comparison_active and comparison_rows:
+            raise ValueError("P21 comparison rows require an active comparison export.")
         rules: list[P21RuleExport] = []
         for raw_rule in raw_rules:
             if not isinstance(raw_rule, dict):
@@ -112,16 +156,26 @@ class P21DomainExportSpec:
                 status = raw_row.get("status")
                 issue_id = raw_row.get("issue_id")
                 message = raw_row.get("message", "")
+                change_status = raw_row.get("change_status", "")
                 if (
                     source_row < 1
                     or issue_sheet_row < 1
                     or not isinstance(status, str)
                     or not isinstance(issue_id, str)
                     or not isinstance(message, str)
+                    or not isinstance(change_status, str)
+                    or (comparison_active and change_status not in _CHANGE_STATUSES)
                 ):
                     raise ValueError("P21 export row metadata is invalid.")
                 rows.append(
-                    P21ExportRow(source_row, status, issue_id, issue_sheet_row, message)
+                    P21ExportRow(
+                        source_row,
+                        status,
+                        issue_id,
+                        issue_sheet_row,
+                        message,
+                        change_status,
+                    )
                 )
             rules.append(P21RuleExport(rule_id, issue_count, tuple(rows)))
         return cls(
@@ -132,7 +186,43 @@ class P21DomainExportSpec:
             match_mode,
             dm_domain.strip(),
             tuple(item.strip() for item in raw_dm_variables if item.strip()),
+            comparison_active,
+            previous_report_name,
+            previous_report_fingerprint,
+            only_new,
+            comparison_rows,
         )
+
+
+def _comparison_row_from_payload(raw_row: Any) -> P21ComparisonRow:
+    if not isinstance(raw_row, dict):
+        raise TypeError("P21 comparison rows must be objects.")
+    text_fields = (
+        "change_status",
+        "dataset",
+        "rule_id",
+        "variables",
+        "values",
+        "latest_record",
+        "previous_record",
+        "latest_message",
+        "previous_message",
+        "impact",
+        "issue_type",
+        "current_match_status",
+    )
+    values = {name: raw_row.get(name, "") for name in text_fields}
+    match_count = raw_row.get("current_match_count", 0)
+    if (
+        not all(isinstance(value, str) for value in values.values())
+        or values["change_status"] not in _CHANGE_STATUSES
+        or not values["dataset"].strip()
+        or not values["rule_id"].strip()
+        or not isinstance(match_count, int)
+        or match_count < 0
+    ):
+        raise ValueError("P21 comparison row metadata is invalid.")
+    return P21ComparisonRow(**values, current_match_count=match_count)
 
 
 class P21DomainExcelExporter:
@@ -151,7 +241,8 @@ class P21DomainExcelExporter:
         output_variables = variables + tuple(
             variable.metadata for variable in dm_plan.variables
         )
-        if len(output_variables) + len(_METADATA_COLUMNS) > 16_384:
+        metadata_columns = _metadata_columns(spec)
+        if len(output_variables) + len(metadata_columns) > 16_384:
             raise ValueError("P21 Excel export exceeds Excel's column limit.")
         notify = progress or (lambda _message: None)
         descriptor, temporary_name = tempfile.mkstemp(
@@ -171,86 +262,95 @@ class P21DomainExcelExporter:
                 ) as connection,
                 attached_dm_database(connection, dm_source, dm_plan),
             ):
-                    connection.execute(
-                        "CREATE TEMP TABLE p21_export_selection ("
-                        "ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL, "
-                        "status TEXT NOT NULL, issue_id TEXT NOT NULL, "
-                        "issue_sheet_row INTEGER NOT NULL, message TEXT NOT NULL)"
-                    )
-                    with xlsxwriter.Workbook(
-                        str(temporary),
-                        {
-                            "constant_memory": True,
-                            "strings_to_formulas": False,
-                            "strings_to_urls": False,
-                        },
-                    ) as book:
-                        formats = _formats(book)
-                        plans = _sheet_plans(spec.rules)
-                        _write_summary(book, spec, plans, formats["title"])
-                        _write_export_info(
-                            book,
-                            source,
-                            spec,
-                            formats["title"],
-                            sum(len(r.rows) for r in spec.rules),
+                connection.execute(
+                    "CREATE TEMP TABLE p21_export_selection ("
+                    "ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL, "
+                    "status TEXT NOT NULL, issue_id TEXT NOT NULL, "
+                    "issue_sheet_row INTEGER NOT NULL, message TEXT NOT NULL, "
+                    "change_status TEXT NOT NULL)"
+                )
+                with xlsxwriter.Workbook(
+                    str(temporary),
+                    {
+                        "constant_memory": True,
+                        "strings_to_formulas": False,
+                        "strings_to_urls": False,
+                    },
+                ) as book:
+                    formats = _formats(book)
+                    plans = _sheet_plans(spec.rules, spec.comparison_active)
+                    if spec.comparison_active:
+                        _write_comparison_sheet(
+                            book, spec.comparison_rows, formats["title"]
                         )
-                        select_columns = [
-                            f"source.{quote_identifier(variable.name)}"
-                            for variable in variables
-                        ]
-                        select_columns.extend(dm_select_columns(dm_plan))
-                        select = ", ".join(select_columns)
-                        for rule, chunks in plans:
-                            for sheet_name, rows in chunks:
-                                if cancelled is not None and cancelled():
-                                    raise RuntimeError("P21 Excel export cancelled.")
-                                connection.execute("DELETE FROM p21_export_selection")
-                                connection.executemany(
-                                    "INSERT INTO p21_export_selection VALUES (?, ?, ?, ?, ?, ?)",
+                    _write_summary(book, spec, plans, formats["title"])
+                    _write_export_info(
+                        book,
+                        source,
+                        spec,
+                        formats["title"],
+                        sum(len(r.rows) for r in spec.rules),
+                    )
+                    select_columns = [
+                        f"source.{quote_identifier(variable.name)}"
+                        for variable in variables
+                    ]
+                    select_columns.extend(dm_select_columns(dm_plan))
+                    select = ", ".join(select_columns)
+                    for rule, chunks in plans:
+                        for sheet_name, rows in chunks:
+                            if cancelled is not None and cancelled():
+                                raise RuntimeError("P21 Excel export cancelled.")
+                            connection.execute("DELETE FROM p21_export_selection")
+                            connection.executemany(
+                                "INSERT INTO p21_export_selection "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                (
                                     (
-                                        (
-                                            ordinal,
-                                            row.source_row,
-                                            row.status,
-                                            row.issue_id,
-                                            row.issue_sheet_row,
-                                            row.message,
-                                        )
-                                        for ordinal, row in enumerate(rows, start=1)
-                                    ),
-                                )
-                                cursor = connection.execute(
-                                    f"SELECT {select}, selection.source_row, "
-                                    "selection.status, selection.issue_id, "
-                                    "selection.issue_sheet_row, selection.message "
-                                    "FROM p21_export_selection AS selection "
-                                    "INNER JOIN dataset AS source "
-                                    "ON source._source_row = selection.source_row "
-                                    f"{dm_join_clause(dm_plan)} "
-                                    "ORDER BY selection.ordinal"
-                                )
-                                written = _write_rule_sheet(
-                                    book,
-                                    sheet_name,
-                                    rule.rule_id,
-                                    output_variables,
-                                    cursor,
-                                    formats,
-                                    cancelled,
-                                )
-                                cursor.close()
-                                if written != len(rows):
-                                    raise RuntimeError(
-                                        f"Current {spec.domain} data changed during export; "
-                                        f"expected {len(rows):,} rows for {rule.rule_id} but "
-                                        f"found {written:,}."
+                                        ordinal,
+                                        row.source_row,
+                                        row.status,
+                                        row.issue_id,
+                                        row.issue_sheet_row,
+                                        row.message,
+                                        row.change_status,
                                     )
-                                exported += written
-                                notify(
-                                    f"Exporting P21 Excel… {exported:,} rows "
-                                    f"({rule.rule_id})"
+                                    for ordinal, row in enumerate(rows, start=1)
+                                ),
+                            )
+                            cursor = connection.execute(
+                                f"SELECT {select}, selection.source_row, "
+                                "selection.status, selection.issue_id, "
+                                "selection.issue_sheet_row, selection.message, "
+                                "selection.change_status "
+                                "FROM p21_export_selection AS selection "
+                                "INNER JOIN dataset AS source "
+                                "ON source._source_row = selection.source_row "
+                                f"{dm_join_clause(dm_plan)} "
+                                "ORDER BY selection.ordinal"
+                            )
+                            written = _write_rule_sheet(
+                                book,
+                                sheet_name,
+                                rule.rule_id,
+                                output_variables,
+                                cursor,
+                                formats,
+                                cancelled,
+                                comparison_active=spec.comparison_active,
+                            )
+                            cursor.close()
+                            if written != len(rows):
+                                raise RuntimeError(
+                                    f"Current {spec.domain} data changed during export; "
+                                    f"expected {len(rows):,} rows for {rule.rule_id} but "
+                                    f"found {written:,}."
                                 )
+                            exported += written
+                            notify(
+                                f"Exporting P21 Excel… {exported:,} rows "
+                                f"({rule.rule_id})"
+                            )
             os.replace(temporary, destination)
             return exported
         except BaseException:
@@ -279,8 +379,11 @@ def _formats(book: xlsxwriter.Workbook) -> dict[str, Any]:
 
 def _sheet_plans(
     rules: tuple[P21RuleExport, ...],
+    comparison_active: bool = False,
 ) -> list[tuple[P21RuleExport, list[tuple[str, tuple[P21ExportRow, ...]]]]]:
     used = {"export summary", "export info"}
+    if comparison_active:
+        used.add("issue comparison")
     plans = []
     limit = EXCEL_MAX_ROWS - 1
     for rule in rules:
@@ -291,6 +394,61 @@ def _sheet_plans(
             chunks.append((_sheet_name(rule.rule_id, len(rows), used, part=part), rows))
         plans.append((rule, chunks))
     return plans
+
+
+def _metadata_columns(spec: P21DomainExportSpec) -> tuple[str, ...]:
+    if spec.comparison_active:
+        return (*_METADATA_COLUMNS, _CHANGE_STATUS_COLUMN)
+    return _METADATA_COLUMNS
+
+
+def _write_comparison_sheet(
+    book: xlsxwriter.Workbook,
+    rows: tuple[P21ComparisonRow, ...],
+    title,
+) -> None:
+    sheet = book.add_worksheet("Issue Comparison")
+    headers = (
+        _CHANGE_STATUS_COLUMN,
+        "Dataset",
+        "Rule ID",
+        "Variables",
+        "Values",
+        "Latest Record",
+        "Previous Record",
+        "Latest Message",
+        "Previous Message",
+        "Impact",
+        "Type",
+        "Current Match Status",
+        "Current Match Count",
+    )
+    for column, header in enumerate(headers):
+        sheet.write_string(0, column, header, title)
+    for row_index, row in enumerate(rows, start=1):
+        values = (
+            row.change_status,
+            row.dataset,
+            row.rule_id,
+            row.variables,
+            row.values,
+            row.latest_record,
+            row.previous_record,
+            row.latest_message,
+            row.previous_message,
+            row.impact,
+            row.issue_type,
+            row.current_match_status,
+            row.current_match_count,
+        )
+        for column, value in enumerate(values):
+            sheet.write(row_index, column, value)
+    sheet.freeze_panes(1, 0)
+    sheet.autofilter(0, 0, len(rows), len(headers) - 1)
+    for column, width in enumerate(
+        (18, 12, 20, 34, 44, 16, 18, 48, 48, 12, 14, 28, 20)
+    ):
+        sheet.set_column(column, column, width)
 
 
 def _sheet_name(
@@ -325,31 +483,84 @@ def _write_summary(
 ) -> None:
     sheet = book.add_worksheet("Export Summary")
     headers = (
-        "Rule ID",
-        "P21 Issue Count",
-        "Exact Export Rows",
-        "Review Export Rows",
-        "Total Export Rows",
-        "Worksheets",
+        (
+            "Rule ID",
+            "P21 Issue Count",
+            "New Issue Count",
+            "Existing Issue Count",
+            "Removed Issue Count",
+            "Exact Export Rows",
+            "Review Export Rows",
+            "Total Export Rows",
+            "Worksheets",
+        )
+        if spec.comparison_active
+        else (
+            "Rule ID",
+            "P21 Issue Count",
+            "Exact Export Rows",
+            "Review Export Rows",
+            "Total Export Rows",
+            "Worksheets",
+        )
     )
     for column, header in enumerate(headers):
         sheet.write_string(0, column, header, title)
-    for row_index, (rule, chunks) in enumerate(plans, start=1):
+    planned = {rule.rule_id: (rule, chunks) for rule, chunks in plans}
+    rule_ids = (
+        sorted(
+            {
+                *planned,
+                *(row.rule_id for row in spec.comparison_rows),
+            },
+            key=str.casefold,
+        )
+        if spec.comparison_active
+        else [rule.rule_id for rule, _chunks in plans]
+    )
+    for row_index, rule_id in enumerate(rule_ids, start=1):
+        rule, chunks = planned.get(rule_id, (P21RuleExport(rule_id, 0, ()), []))
         exact = sum("Exact" in row.status for row in rule.rows)
         review = len(rule.rows) - exact
+        status_counts = {
+            status: sum(
+                row.rule_id == rule_id and row.change_status == status
+                for row in spec.comparison_rows
+            )
+            for status in _CHANGE_STATUSES
+        }
         values = (
-            rule.rule_id,
-            rule.p21_issue_count,
-            exact,
-            review,
-            len(rule.rows),
-            ", ".join(name for name, _rows in chunks),
+            (
+                rule.rule_id,
+                rule.p21_issue_count,
+                status_counts["NEW"],
+                status_counts["EXISTING"],
+                status_counts["REMOVED"],
+                exact,
+                review,
+                len(rule.rows),
+                ", ".join(name for name, _rows in chunks),
+            )
+            if spec.comparison_active
+            else (
+                rule.rule_id,
+                rule.p21_issue_count,
+                exact,
+                review,
+                len(rule.rows),
+                ", ".join(name for name, _rows in chunks),
+            )
         )
         for column, value in enumerate(values):
             sheet.write(row_index, column, value)
     sheet.freeze_panes(1, 0)
-    sheet.autofilter(0, 0, len(plans), len(headers) - 1)
-    for column, width in enumerate((28, 18, 18, 20, 18, 48)):
+    sheet.autofilter(0, 0, len(rule_ids), len(headers) - 1)
+    widths = (
+        (28, 18, 18, 22, 21, 18, 20, 18, 48)
+        if spec.comparison_active
+        else (28, 18, 18, 20, 18, 48)
+    )
+    for column, width in enumerate(widths):
         sheet.set_column(column, column, width)
 
 
@@ -361,9 +572,12 @@ def _write_export_info(
     row_count: int,
 ) -> None:
     sheet = book.add_worksheet("Export Info")
-    values = (
+    values = [
         ("Domain", spec.domain),
-        ("P21 Report", spec.report_name),
+        (
+            "Latest P21 Report" if spec.comparison_active else "P21 Report",
+            spec.report_name,
+        ),
         ("Current Dataset", source.metadata.name),
         ("Source", source.display_source or str(source.source_path)),
         ("Exported At", datetime.now().astimezone().isoformat(timespec="seconds")),
@@ -372,7 +586,26 @@ def _write_export_info(
         ("Duplicate Policy", "Preserved per P21 issue and matched current record"),
         ("DM Domain", spec.dm_domain or "Not selected"),
         ("DM Variables", ", ".join(spec.dm_variables) or "None"),
-    )
+    ]
+    if spec.comparison_active:
+        values.extend(
+            (
+                ("Previous P21 Report", spec.previous_report_name),
+                ("Comparison Active", "Yes"),
+                ("Only New Filter", "Yes" if spec.only_new else "No"),
+                (
+                    "Comparison Identity",
+                    "Dataset + Rule ID + Variables + Values",
+                ),
+                (
+                    "Change Status",
+                    (
+                        "NEW=latest only; EXISTING=both; "
+                        "REMOVED=previous only, possibly resolved"
+                    ),
+                ),
+            )
+        )
     for row_index, (label, value) in enumerate(values):
         sheet.write_string(row_index, 0, label, title)
         sheet.write(row_index, 1, value)
@@ -388,9 +621,16 @@ def _write_rule_sheet(
     cursor,
     formats: dict[str, Any],
     cancelled: Callable[[], bool] | None,
+    *,
+    comparison_active: bool = False,
 ) -> int:
     sheet = book.add_worksheet(sheet_name)
-    headers = [variable.name for variable in variables] + list(_METADATA_COLUMNS)
+    metadata_columns = (
+        (*_METADATA_COLUMNS, _CHANGE_STATUS_COLUMN)
+        if comparison_active
+        else _METADATA_COLUMNS
+    )
+    headers = [variable.name for variable in variables] + list(metadata_columns)
     widths = [len(name) for name in headers]
     for column, header in enumerate(headers):
         sheet.write_string(0, column, header, formats["title"])
@@ -401,9 +641,14 @@ def _write_rule_sheet(
         for record in batch:
             written += 1
             values = record[: len(variables)]
-            source_row, status, issue_id, issue_sheet_row, message = record[
-                len(variables) :
-            ]
+            (
+                source_row,
+                status,
+                issue_id,
+                issue_sheet_row,
+                message,
+                change_status,
+            ) = record[len(variables) :]
             style_name = "exact" if "Exact" in status else "review"
             base_format = formats[style_name]
             for column, (variable, value) in enumerate(
@@ -440,6 +685,8 @@ def _write_rule_sheet(
                 issue_sheet_row,
                 message,
             )
+            if comparison_active:
+                metadata = (*metadata, change_status)
             for offset, value in enumerate(metadata, start=len(variables)):
                 sheet.write(written, offset, value, base_format)
                 widths[offset] = min(70, max(widths[offset], len(str(value))))

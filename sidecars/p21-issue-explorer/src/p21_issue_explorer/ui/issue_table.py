@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPalette
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QTableView,
 )
 
-from ..models import IssueMatchResult, IssueStatus
+from ..models import IssueChangeStatus, IssueMatchResult, IssueStatus
 from .theme import (
     CANNOT_EVALUATE_COLOR,
     EXACT_COLOR,
@@ -27,6 +27,11 @@ STATUS_COLORS = {
     IssueStatus.REVIEW: QColor(REVIEW_COLOR),
     IssueStatus.NOT_FOUND: QColor(NOT_FOUND_COLOR),
     IssueStatus.CANNOT_EVALUATE: QColor(CANNOT_EVALUATE_COLOR),
+}
+CHANGE_STATUS_COLORS = {
+    IssueChangeStatus.NEW: QColor("#dceeff"),
+    IssueChangeStatus.EXISTING: QColor("#f7fbff"),
+    IssueChangeStatus.REMOVED: QColor("#ece7f5"),
 }
 INVALID_INDEX = QModelIndex()
 
@@ -74,14 +79,22 @@ class IssueTableModel(QAbstractTableModel):
     ) -> None:
         super().__init__(parent)
         self._results = list(results)
+        self._change_statuses: dict[str, IssueChangeStatus] | None = None
 
     @property
     def results(self) -> tuple[IssueMatchResult, ...]:
         return tuple(self._results)
 
-    def set_results(self, results: Sequence[IssueMatchResult]) -> None:
+    def set_results(
+        self,
+        results: Sequence[IssueMatchResult],
+        change_statuses: Mapping[str, IssueChangeStatus] | None = None,
+    ) -> None:
         self.beginResetModel()
         self._results = list(results)
+        self._change_statuses = (
+            dict(change_statuses) if change_statuses is not None else None
+        )
         self.endResetModel()
 
     def result_at(self, row: int) -> IssueMatchResult | None:
@@ -93,7 +106,9 @@ class IssueTableModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(self._results)
 
     def columnCount(self, parent: QModelIndex = INVALID_INDEX) -> int:
-        return 0 if parent.isValid() else len(self.COLUMNS)
+        if parent.isValid():
+            return 0
+        return len(self.COLUMNS) + (self._change_statuses is not None)
 
     def data(
         self,
@@ -103,16 +118,30 @@ class IssueTableModel(QAbstractTableModel):
         if not index.isValid() or not 0 <= index.row() < len(self._results):
             return None
         result = self._results[index.row()]
-        value = self.COLUMNS[index.column()][1](result)
+        change_column = index.column() == len(self.COLUMNS)
+        change_status = (
+            self._change_statuses.get(result.issue.issue_id)
+            if self._change_statuses is not None
+            else None
+        )
+        value = (
+            (change_status.value if change_column and change_status is not None else "")
+            if change_column
+            else self.COLUMNS[index.column()][1](result)
+        )
         if role == Qt.ItemDataRole.DisplayRole:
             return value
         if role == Qt.ItemDataRole.ToolTipRole:
             return str(value)
         if role == Qt.ItemDataRole.BackgroundRole:
+            if change_column and change_status is not None:
+                return QBrush(CHANGE_STATUS_COLORS[change_status])
             return QBrush(STATUS_COLORS[result.status])
         if role == self.RESULT_ROLE:
             return result
-        if role == Qt.ItemDataRole.TextAlignmentRole and index.column() >= 8:
+        if role == Qt.ItemDataRole.TextAlignmentRole and (
+            index.column() >= 8 or change_column
+        ):
             return Qt.AlignmentFlag.AlignCenter
         return None
 
@@ -124,10 +153,11 @@ class IssueTableModel(QAbstractTableModel):
     ):
         if role != Qt.ItemDataRole.DisplayRole:
             return None
-        if orientation == Qt.Orientation.Horizontal and 0 <= section < len(
-            self.COLUMNS
-        ):
-            return self.COLUMNS[section][0]
+        if orientation == Qt.Orientation.Horizontal:
+            if 0 <= section < len(self.COLUMNS):
+                return self.COLUMNS[section][0]
+            if section == len(self.COLUMNS) and self._change_statuses is not None:
+                return "Change Status"
         if orientation == Qt.Orientation.Vertical:
             return section + 1
         return None
@@ -142,9 +172,18 @@ class IssueTableModel(QAbstractTableModel):
         column: int,
         order: Qt.SortOrder = Qt.SortOrder.AscendingOrder,
     ) -> None:
-        if not 0 <= column < len(self.COLUMNS):
+        if not 0 <= column < self.columnCount():
             return
-        accessor = self.COLUMNS[column][1]
+        accessor = (
+            self.COLUMNS[column][1]
+            if column < len(self.COLUMNS)
+            else lambda result: (
+                self._change_statuses.get(result.issue.issue_id).value
+                if self._change_statuses
+                and self._change_statuses.get(result.issue.issue_id) is not None
+                else ""
+            )
+        )
 
         def key(result: IssueMatchResult) -> tuple[int, object]:
             value = accessor(result)
@@ -185,9 +224,15 @@ class IssueTableView(QTableView):
             self.setColumnWidth(column, width)
         self.clicked.connect(self._activate_index)
 
-    def set_results(self, results: Sequence[IssueMatchResult]) -> None:
+    def set_results(
+        self,
+        results: Sequence[IssueMatchResult],
+        change_statuses: Mapping[str, IssueChangeStatus] | None = None,
+    ) -> None:
         self.clearSelection()
-        self.issue_model.set_results(results)
+        self.issue_model.set_results(results, change_statuses)
+        if change_statuses is not None:
+            self.setColumnWidth(len(IssueTableModel.COLUMNS), 120)
 
     def selected_result(self) -> IssueMatchResult | None:
         rows = self.selectionModel().selectedRows()

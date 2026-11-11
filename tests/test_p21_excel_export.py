@@ -114,6 +114,7 @@ class P21ExcelExportTests(unittest.TestCase):
                 self.assertEqual(_value(data, "H3"), "issue-2")
                 self.assertEqual(_value(data, "I3"), "9")
                 self.assertEqual(_value(data, "J3"), "Second P21 message")
+                self.assertIsNone(_value(data, "K1"))
                 self.assertEqual(_value(data, "E3"), "1")
                 exact_style = data.find(".//x:c[@r='A2']", NS).attrib["s"]
                 review_style = data.find(".//x:c[@r='A3']", NS).attrib["s"]
@@ -160,6 +161,79 @@ class P21ExcelExportTests(unittest.TestCase):
             self.assertEqual(names[2:], ["ABC_DEF (1)", "ABC_DEF~2 (1)"])
             self.assertTrue(all(len(name) <= 31 for name in names))
 
+    def test_comparison_export_keeps_removed_issue_and_adds_change_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = self._source(root)
+            spec = P21DomainExportSpec.from_payload(
+                {
+                    "domain": "AE",
+                    "report_name": "latest.xlsx",
+                    "source_fingerprint": "source-fingerprint",
+                    "comparison_active": True,
+                    "previous_report_name": "previous.xlsx",
+                    "previous_report_fingerprint": "previous-fingerprint",
+                    "only_new": True,
+                    "comparison_rows": [
+                        self._comparison_row("NEW", "CT2002", "8", ""),
+                        self._comparison_row("REMOVED", "CT9999", "", "14"),
+                    ],
+                    "rules": [
+                        {
+                            "rule_id": "CT2002",
+                            "p21_issue_count": 1,
+                            "rows": [
+                                {
+                                    **self._row(
+                                        1,
+                                        "Matched – Exact",
+                                        "new-issue",
+                                        8,
+                                        "New issue",
+                                    ),
+                                    "change_status": "NEW",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
+            destination = root / "comparison.xlsx"
+
+            exported = P21DomainExcelExporter().export(source, spec, destination)
+
+            self.assertEqual(exported, 1)
+            with ZipFile(destination) as book:
+                workbook = ET.fromstring(book.read("xl/workbook.xml"))
+                names = [
+                    item.attrib["name"] for item in workbook.findall(".//x:sheet", NS)
+                ]
+                self.assertEqual(
+                    names,
+                    [
+                        "Issue Comparison",
+                        "Export Summary",
+                        "Export Info",
+                        "CT2002 (1)",
+                    ],
+                )
+                comparison = _sheet(book, 1)
+                summary = _sheet(book, 2)
+                info = _sheet(book, 3)
+                records = _sheet(book, 4)
+                self.assertEqual(_value(comparison, "A1"), "_P21_CHANGE_STATUS")
+                self.assertEqual(_value(comparison, "A2"), "NEW")
+                self.assertEqual(_value(comparison, "A3"), "REMOVED")
+                self.assertEqual(_value(comparison, "G3"), "14")
+                self.assertEqual(_value(summary, "A3"), "CT9999")
+                self.assertEqual(_value(summary, "E3"), "1")
+                self.assertEqual(_value(info, "A11"), "Previous P21 Report")
+                self.assertEqual(_value(info, "B11"), "previous.xlsx")
+                self.assertEqual(_value(info, "A13"), "Only New Filter")
+                self.assertEqual(_value(info, "B13"), "Yes")
+                self.assertEqual(_value(records, "K1"), "_P21_CHANGE_STATUS")
+                self.assertEqual(_value(records, "K2"), "NEW")
+
     @staticmethod
     def _row(
         source_row: int,
@@ -174,6 +248,29 @@ class P21ExcelExportTests(unittest.TestCase):
             "issue_id": issue_id,
             "issue_sheet_row": sheet_row,
             "message": message,
+        }
+
+    @staticmethod
+    def _comparison_row(
+        change_status: str,
+        rule_id: str,
+        latest_record: str,
+        previous_record: str,
+    ):
+        return {
+            "change_status": change_status,
+            "dataset": "AE",
+            "rule_id": rule_id,
+            "variables": "STUDYID, USUBJID",
+            "values": "STUDY, 01",
+            "latest_record": latest_record,
+            "previous_record": previous_record,
+            "latest_message": "Latest message" if latest_record else "",
+            "previous_message": "Previous message" if previous_record else "",
+            "impact": "High",
+            "issue_type": "Error",
+            "current_match_status": "Matched – Exact" if latest_record else "",
+            "current_match_count": 1 if latest_record else 0,
         }
 
     @staticmethod

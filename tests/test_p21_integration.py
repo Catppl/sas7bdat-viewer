@@ -590,6 +590,74 @@ class P21ProtocolTests(unittest.TestCase):
             host.socket = None
             application.processEvents()
 
+    def test_host_collects_comparison_export_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / "sidecar"
+            executable.touch()
+            export_calls: list[dict[str, object]] = []
+            host = P21HostController(
+                P21SidecarManifest(
+                    root / "manifest.json",
+                    executable,
+                    (),
+                    PROTOCOL_VERSION,
+                    "0" * 64,
+                ),
+                TempManager(root / "temp"),
+                lambda _domain: None,
+                dict,
+                lambda _kind, _payload: {},
+                export_handler=lambda payload: export_calls.append(payload) or {},
+            )
+            host._begin_export_requested(
+                ProtocolMessage(
+                    PROTOCOL_VERSION,
+                    "comparison-export",
+                    "begin_domain_export",
+                    "token",
+                    {
+                        "domain": "AE",
+                        "report_name": "latest.xlsx",
+                        "source_fingerprint": "source-fingerprint",
+                        "match_mode": "Value Match",
+                        "rules": [{"rule_id": "CT2002", "p21_issue_count": 1}],
+                        "comparison_active": True,
+                        "previous_report_name": "previous.xlsx",
+                        "previous_report_fingerprint": "previous-fingerprint",
+                        "only_new": True,
+                    },
+                )
+            )
+            comparison_row = {
+                "change_status": "REMOVED",
+                "dataset": "AE",
+                "rule_id": "CT9999",
+            }
+            host._append_export_comparison_requested(
+                ProtocolMessage(
+                    PROTOCOL_VERSION,
+                    "comparison-export",
+                    "append_domain_export_comparison_rows",
+                    "token",
+                    {"rows": [comparison_row]},
+                )
+            )
+            host._finish_export_requested(
+                ProtocolMessage(
+                    PROTOCOL_VERSION,
+                    "comparison-export",
+                    "finish_domain_export",
+                    "token",
+                    {},
+                )
+            )
+
+            self.assertEqual(len(export_calls), 1)
+            self.assertTrue(export_calls[0]["comparison_active"])
+            self.assertEqual(export_calls[0]["comparison_rows"], [comparison_row])
+            self.assertEqual(export_calls[0]["previous_report_name"], "previous.xlsx")
+
 
 class P21ManifestTests(unittest.TestCase):
     def test_manifest_requires_matching_executable_hash(self) -> None:
@@ -915,6 +983,7 @@ class P21ResultViewTests(unittest.TestCase):
                 "row_styles": [{"source_row": 1, "status": "Matched – Exact"}],
                 "where_text": 'USUBJID = "01"',
                 "expected_where": 'USUBJID = "01"',
+                "change_status": "NEW",
             }
             window._handle_p21_result_request("open_result_view", exact)
             spin_until(lambda: window._p21_result_tab is not None)
@@ -927,6 +996,7 @@ class P21ResultViewTests(unittest.TestCase):
             self.assertEqual(
                 result_tab.model.source_row_highlights[1].name(), "#dff3e5"
             )
+            self.assertIn("Change Status: NEW", result_tab.context_notice.text())
 
             record = {
                 **exact,
@@ -964,6 +1034,7 @@ class P21ResultViewTests(unittest.TestCase):
                 "exact_record_count": 1,
                 "review_record_count": 2,
                 "selection_description": "Materialized P21 candidate selection",
+                "change_status_summary": "NEW=1; EXISTING=1; REMOVED=1",
             }
             window._handle_p21_result_request("update_result_view", summary)
             spin_until(
@@ -984,6 +1055,10 @@ class P21ResultViewTests(unittest.TestCase):
             self.assertEqual(
                 window._p21_result_tab.model.source_row_highlights[2].name(),
                 "#fff2b2",
+            )
+            self.assertIn(
+                "NEW=1; EXISTING=1; REMOVED=1",
+                window._p21_result_tab.context_notice.text(),
             )
 
             not_found = dict(exact)

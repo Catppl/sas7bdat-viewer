@@ -11,6 +11,7 @@ from p21_issue_explorer.ipc_client import P21IpcClient
 from p21_issue_explorer.models import (
     DomainExportRequest,
     ExportCandidateRow,
+    ExportComparisonRow,
     ExportRuleGroup,
     IssueStatus,
     MatchMode,
@@ -63,6 +64,8 @@ class IpcClientTests(unittest.TestCase):
         self.assertIsNotNone(next(iter(request_ids)))
         begin_rules = calls[0][1]["rules"]
         self.assertEqual(calls[0][1]["match_mode"], "Record Match")
+        self.assertNotIn("comparison_active", calls[0][1])
+        self.assertNotIn("previous_report_name", calls[0][1])
         self.assertEqual(
             begin_rules,
             [
@@ -140,6 +143,64 @@ class IpcClientTests(unittest.TestCase):
             client.send_domain_export_request(request)
         self.assertEqual(calls[0][1]["dm_domain"], "DM")
         self.assertEqual(calls[0][1]["dm_variables"], ["RFICDTC"])
+
+    def test_comparison_export_sends_metadata_and_issue_rows_before_records(
+        self,
+    ) -> None:
+        comparison_row = ExportComparisonRow(
+            "REMOVED",
+            "AE",
+            "CT2002",
+            "USUBJID, AETERM",
+            "STUDY-01, Headache",
+            "",
+            "14",
+            "",
+            "Previous message",
+            "High",
+            "Error",
+            "Not Found in Current Data",
+            0,
+        )
+        request = DomainExportRequest(
+            "AE",
+            "latest.xlsx",
+            "source-fingerprint",
+            (ExportRuleGroup("CT2002", 1, ()),),
+            comparison_active=True,
+            previous_report_name="previous.xlsx",
+            previous_report_fingerprint="previous-fingerprint",
+            only_new=True,
+            comparison_rows=tuple(comparison_row for _index in range(5_001)),
+        )
+        client = P21IpcClient("test-server", "test-token")
+        calls: list[tuple[str, dict]] = []
+        with patch.object(
+            client,
+            "_send",
+            side_effect=lambda message_type, payload, **_kwargs: calls.append(
+                (message_type, payload)
+            ),
+        ):
+            client.send_domain_export_request(request)
+
+        self.assertEqual(
+            [message_type for message_type, _payload in calls],
+            [
+                "begin_domain_export",
+                "append_domain_export_comparison_rows",
+                "append_domain_export_comparison_rows",
+                "finish_domain_export",
+            ],
+        )
+        self.assertTrue(calls[0][1]["comparison_active"])
+        self.assertEqual(calls[0][1]["previous_report_name"], "previous.xlsx")
+        self.assertTrue(calls[0][1]["only_new"])
+        comparison_rows = calls[1][1]["rows"] + calls[2][1]["rows"]
+        self.assertEqual(len(comparison_rows), 5_001)
+        self.assertTrue(
+            all(row["change_status"] == "REMOVED" for row in comparison_rows)
+        )
 
 
 if __name__ == "__main__":

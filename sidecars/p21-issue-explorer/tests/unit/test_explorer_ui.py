@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from p21_issue_explorer.integration import MappingSnapshotProvider
 from p21_issue_explorer.models import (
     DomainExportRequest,
+    IssueChangeStatus,
     IssueOpenRequest,
     IssueStatus,
     MatchMode,
@@ -381,6 +382,8 @@ class ExplorerUiTests(unittest.TestCase):
 
             request = requests[0]
             self.assertEqual(request.domain, "AE")
+            self.assertFalse(request.comparison_active)
+            self.assertEqual(page.issue_table.issue_model.columnCount(), 11)
             expected_rule_ids = {
                 issue.rule_id for issue in self.report.issues if issue.dataset == "AE"
             }
@@ -395,6 +398,134 @@ class ExplorerUiTests(unittest.TestCase):
                 rule for rule in request.rules if rule.rule_id == "SYNTH-NOT-FOUND"
             )
             self.assertEqual(not_found.rows, ())
+        finally:
+            page.close()
+
+    def test_previous_report_adds_new_existing_removed_and_only_new_scope(self) -> None:
+        new_issue = next(issue for issue in self.report.issues if issue.dataset == "AE")
+        previous_only = replace(
+            new_issue,
+            issue_id="previous-only-issue",
+            sheet_row=999,
+            rule_id="PREVIOUS-ONLY",
+            values="PREVIOUS-ONLY-VALUE",
+            record="999",
+            message="Issue present only in the previous report",
+        )
+        previous = replace(
+            self.report,
+            source_path=Path("previous-report.xlsx"),
+            fingerprint="previous-report-fingerprint",
+            issues=tuple(
+                issue
+                for issue in self.report.issues
+                if issue.issue_id != new_issue.issue_id
+            )
+            + (previous_only,),
+        )
+        page = ExplorerPage(snapshot_provider=self.provider)
+        try:
+            page.apply_report(self.report)
+            page.apply_previous_report(previous)
+            self._wait_until(lambda: page.comparison is not None)
+
+            self.assertEqual(page.comparison.new_count, 1)
+            self.assertEqual(
+                page.comparison.existing_count, len(self.report.issues) - 1
+            )
+            self.assertEqual(page.comparison.removed_count, 1)
+            self.assertTrue(page.only_new_checkbox.isEnabled())
+            self.assertFalse(page.only_new_checkbox.isChecked())
+            self.assertEqual(page.issue_table.issue_model.columnCount(), 12)
+
+            self._select_rule(page, "PREVIOUS-ONLY")
+            result = page.current_results[0]
+            entry = page.comparison.entry_for_issue_id(result.issue.issue_id)
+            self.assertIs(entry.change_status, IssueChangeStatus.REMOVED)
+            self.assertIn(
+                "possibly resolved", page.issue_detail.comparison_notice.text()
+            )
+            record_index = page.match_mode_combo.findData(MatchMode.RECORD)
+            page.match_mode_combo.setCurrentIndex(record_index)
+            self._wait_until(
+                lambda: (
+                    bool(page.current_results)
+                    and page.current_results[0].match_mode is MatchMode.RECORD
+                )
+            )
+            self.assertIn("Previous Report", page.record_match_warning.text())
+            self.assertIn(
+                "Previous Record may not match",
+                page.issue_detail.comparison_notice.text(),
+            )
+
+            page.only_new_checkbox.setChecked(True)
+            self._wait_until(lambda: page.rule_combo.findData(new_issue.rule_id) >= 0)
+            self.assertEqual(page.domain_combo.count(), 1)
+            self.assertEqual(
+                sum(
+                    page.rule_combo.itemData(index) == new_issue.rule_id
+                    for index in range(page.rule_combo.count())
+                ),
+                1,
+            )
+            self.assertEqual(
+                {entry.change_status for entry in page._active_entries()},
+                {IssueChangeStatus.NEW},
+            )
+
+            page.only_new_checkbox.setChecked(False)
+            self._wait_until(lambda: page.rule_combo.findData("PREVIOUS-ONLY") >= 0)
+            self.assertEqual(len(page._active_entries()), len(self.report.issues) + 1)
+        finally:
+            page.close()
+
+    def test_only_new_export_keeps_all_comparison_rows(self) -> None:
+        new_issue = next(issue for issue in self.report.issues if issue.dataset == "AE")
+        previous_only = replace(
+            new_issue,
+            issue_id="previous-export-only",
+            rule_id="PREVIOUS-EXPORT-ONLY",
+            values="PREVIOUS-EXPORT-ONLY-VALUE",
+        )
+        previous = replace(
+            self.report,
+            source_path=Path("previous-export.xlsx"),
+            fingerprint="previous-export-fingerprint",
+            issues=tuple(
+                issue
+                for issue in self.report.issues
+                if issue.issue_id != new_issue.issue_id
+            )
+            + (previous_only,),
+        )
+        page = ExplorerPage(snapshot_provider=self.provider)
+        requests: list[DomainExportRequest] = []
+        page.export_domain_requested.connect(requests.append)
+        try:
+            page.apply_report(self.report)
+            page.apply_previous_report(previous)
+            page.only_new_checkbox.setChecked(True)
+            self._wait_until(lambda: page.export_domain_button.isEnabled())
+            page.export_domain_button.click()
+            self._wait_until(lambda: bool(requests))
+
+            request = requests[0]
+            self.assertTrue(request.comparison_active)
+            self.assertTrue(request.only_new)
+            self.assertEqual(
+                {rule.rule_id for rule in request.rules}, {new_issue.rule_id}
+            )
+            ae_comparison_entries = tuple(
+                entry
+                for entry in page.comparison.entries
+                if entry.effective_issue.dataset == "AE"
+            )
+            self.assertEqual(len(request.comparison_rows), len(ae_comparison_entries))
+            self.assertIn(
+                IssueChangeStatus.REMOVED.value,
+                {row.change_status for row in request.comparison_rows},
+            )
         finally:
             page.close()
 

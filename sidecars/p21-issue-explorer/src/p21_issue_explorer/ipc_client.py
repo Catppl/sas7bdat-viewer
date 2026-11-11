@@ -123,25 +123,51 @@ class P21IpcClient(QObject):
 
     def send_domain_export_request(self, request: DomainExportRequest) -> None:
         request_id = uuid.uuid4().hex
+        begin_payload = {
+            "domain": request.domain,
+            "report_name": request.report_name,
+            "source_fingerprint": request.source_fingerprint,
+            "match_mode": request.match_mode.value,
+            "dm_domain": request.dm_domain,
+            "dm_variables": list(request.dm_variables),
+            "rules": [
+                {
+                    "rule_id": rule.rule_id,
+                    "p21_issue_count": rule.p21_issue_count,
+                }
+                for rule in request.rules
+            ],
+        }
+        if request.comparison_active:
+            begin_payload.update(
+                {
+                    "comparison_active": True,
+                    "previous_report_name": request.previous_report_name,
+                    "previous_report_fingerprint": (
+                        request.previous_report_fingerprint
+                    ),
+                    "only_new": request.only_new,
+                }
+            )
         self._send(
             "begin_domain_export",
-            {
-                "domain": request.domain,
-                "report_name": request.report_name,
-                "source_fingerprint": request.source_fingerprint,
-                "match_mode": request.match_mode.value,
-                "dm_domain": request.dm_domain,
-                "dm_variables": list(request.dm_variables),
-                "rules": [
-                    {
-                        "rule_id": rule.rule_id,
-                        "p21_issue_count": rule.p21_issue_count,
-                    }
-                    for rule in request.rules
-                ],
-            },
+            begin_payload,
             request_id=request_id,
         )
+        if request.comparison_active:
+            for offset in range(0, len(request.comparison_rows), _EXPORT_CHUNK_ROWS):
+                self._send(
+                    "append_domain_export_comparison_rows",
+                    {
+                        "rows": [
+                            _json_value(row)
+                            for row in request.comparison_rows[
+                                offset : offset + _EXPORT_CHUNK_ROWS
+                            ]
+                        ]
+                    },
+                    request_id=request_id,
+                )
         for rule in request.rules:
             rows = rule.rows
             for offset in range(0, len(rows), _EXPORT_CHUNK_ROWS):

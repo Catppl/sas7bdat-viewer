@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..models import RuleMatchSummary
+from ..models import IssueChangeStatus, RuleMatchSummary
 from .theme import PANEL_TITLE_COLOR
 
 
@@ -80,6 +80,13 @@ class RuleSummaryWidget(QGroupBox):
             grid.addWidget(card, row, column)
             self.value_labels[object_name] = value
         outer.addLayout(grid)
+        self.change_summary = QLabel()
+        self.change_summary.setObjectName("ruleChangeSummary")
+        self.change_summary.setStyleSheet(
+            "font-size: 9pt; color: #365a78; padding: 1px 3px;"
+        )
+        self.change_summary.hide()
+        outer.addWidget(self.change_summary)
         self.filter_all_button = QPushButton("Open All Matched Records in SAS Viewer")
         self.filter_all_button.setObjectName("filterAllMatchedRecordsButton")
         self.filter_all_button.setEnabled(False)
@@ -91,6 +98,8 @@ class RuleSummaryWidget(QGroupBox):
         self.summary = None
         for label in self.value_labels.values():
             label.setText("—")
+        self.change_summary.clear()
+        self.change_summary.hide()
         self.filter_all_button.setEnabled(False)
 
     def set_summary(self, summary: RuleMatchSummary) -> None:
@@ -98,3 +107,15 @@ class RuleSummaryWidget(QGroupBox):
         for object_name, _title, field in self.METRICS:
             self.value_labels[object_name].setText(str(getattr(summary, field)))
         self.filter_all_button.setEnabled(summary.current_candidate_record_count > 0)
+
+    def set_change_counts(self, statuses: tuple[IssueChangeStatus, ...] | None) -> None:
+        if statuses is None:
+            self.change_summary.clear()
+            self.change_summary.hide()
+            return
+        self.change_summary.setText(
+            f"Change Status · New {statuses.count(IssueChangeStatus.NEW)} · "
+            f"Existing {statuses.count(IssueChangeStatus.EXISTING)} · "
+            f"Removed {statuses.count(IssueChangeStatus.REMOVED)}"
+        )
+        self.change_summary.show()

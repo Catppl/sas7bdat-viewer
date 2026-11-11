@@ -32,6 +32,8 @@ class P21ResultSpec:
     dm_domain: str = ""
     dm_variables: tuple[str, ...] = ()
     dm_diagnostics: tuple[str, ...] = ()
+    change_status: str = ""
+    change_status_summary: str = ""
 
 
 class P21ResultBuilder:

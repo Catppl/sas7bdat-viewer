@@ -1,3 +1,9 @@
+from .comparison import (
+    IssueChangeStatus,
+    IssueComparisonEntry,
+    IssueIdentityKey,
+    P21ReportComparison,
+)
 from .issue import P21ImportDiagnostics, P21Issue, P21Report
 from .match import (
     CandidateMatch,
@@ -14,6 +20,7 @@ from .view_request import (
     CandidateRowStyle,
     DomainExportRequest,
     ExportCandidateRow,
+    ExportComparisonRow,
     ExportRuleGroup,
     IssueOpenRequest,
     RuleOpenRequest,
@@ -26,7 +33,11 @@ __all__ = [
     "ComparisonResult",
     "DomainExportRequest",
     "ExportCandidateRow",
+    "ExportComparisonRow",
     "ExportRuleGroup",
+    "IssueChangeStatus",
+    "IssueComparisonEntry",
+    "IssueIdentityKey",
     "IssueMatchResult",
     "IssueOpenRequest",
     "IssueStatus",
@@ -34,6 +45,7 @@ __all__ = [
     "P21ImportDiagnostics",
     "P21Issue",
     "P21Report",
+    "P21ReportComparison",
     "RuleMatchSummary",
     "RuleOpenRequest",
     "VariableComparison",
