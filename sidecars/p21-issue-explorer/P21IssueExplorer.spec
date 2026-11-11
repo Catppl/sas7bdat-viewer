@@ -8,7 +8,12 @@ a = Analysis(
     [str(sidecar_root / "run_p21.py")],
     pathex=[str(sidecar_root / "src")],
     binaries=[],
-    datas=[],
+    datas=[
+        (
+            str(repository_root / "assets" / "p21-issue-explorer.ico"),
+            "assets",
+        )
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

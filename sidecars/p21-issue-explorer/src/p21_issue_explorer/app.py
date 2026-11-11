@@ -5,6 +5,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
@@ -44,12 +45,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def p21_icon_path() -> Path:
+    """Resolve the side-car icon in source and PyInstaller layouts."""
+
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    root = Path(bundle_root) if bundle_root else Path(__file__).resolve().parents[4]
+    return root / "assets" / "p21-issue-explorer.ico"
+
+
+def configure_application(application: QApplication) -> None:
+    application.setApplicationName("P21 Issue Explorer")
+    application.setWindowIcon(QIcon(str(p21_icon_path())))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     if arguments.smoke_test:
         return 0
     application = QApplication.instance() or QApplication(sys.argv[:1])
-    application.setApplicationName("P21 Issue Explorer")
+    configure_application(application)
     application.setStyle("Fusion")
     application.setStyleSheet(STYLE)
     ipc_client = None

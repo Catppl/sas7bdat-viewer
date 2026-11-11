@@ -7,6 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from p21_issue_explorer.app import configure_application, p21_icon_path
 from p21_issue_explorer.ipc_client import P21IpcClient
 from p21_issue_explorer.report import P21ReportReader
 from p21_issue_explorer.ui import ExplorerPage, ImportPage, P21IssueExplorerWindow
@@ -27,6 +28,15 @@ class P21UiSmokeTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
 
         cls.application = QApplication.instance() or QApplication([])
+
+    def test_sidecar_application_icon_is_available_at_runtime(self) -> None:
+        from PySide6.QtGui import QIcon
+
+        icon_path = p21_icon_path()
+        self.assertTrue(icon_path.is_file())
+        configure_application(self.application)
+        self.assertFalse(self.application.windowIcon().isNull())
+        self.assertFalse(QIcon(str(icon_path)).isNull())
 
     def test_standalone_window_starts_without_sas_viewer(self) -> None:
         window = P21IssueExplorerWindow()
