@@ -43,6 +43,7 @@ from ..models import (
     summarize_rule,
 )
 from ..report import parse_dm_variables, parse_issue_dm_variables
+from .candidate_table import CandidateDatasetRow, CandidateDatasetTableView
 from .import_page import ImportPage
 from .issue_detail import IssueDetailWidget
 from .issue_table import IssueTableView
@@ -161,6 +162,89 @@ class _RuleMatchTask(QRunnable):
                 self.signals.failed.emit(str(exc))
         finally:
             self.signals.finished.emit()
+
+
+@dataclass(frozen=True, slots=True)
+class _CandidateDataPayload:
+    issue_id: str
+    variable_names: tuple[str, ...]
+    rows: tuple[CandidateDatasetRow, ...]
+
+
+class _CandidateDataTask(QRunnable):
+    def __init__(
+        self,
+        provider: SnapshotProvider,
+        result: IssueMatchResult,
+    ) -> None:
+        super().__init__()
+        self.provider = provider
+        self.result = result
+        self.signals = _MatchSignals()
+        self._cancelled = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            needed = {
+                _source_row_key(candidate.source_row)
+                for candidate in self.result.candidates
+            }
+            if not needed:
+                self.signals.succeeded.emit(
+                    _CandidateDataPayload(self.result.issue.issue_id, (), ())
+                )
+                return
+            with self.provider.open_snapshot(
+                self.result.issue.dataset, ("*",)
+            ) as snapshot:
+                variable_names = tuple(
+                    variable.name for variable in snapshot.manifest.variables
+                )
+                values_by_row: dict[object, tuple[object, ...]] = {}
+                for index, record in enumerate(snapshot.records(), start=1):
+                    if index % 512 == 0 and self._cancelled.is_set():
+                        return
+                    source_row = record[snapshot.manifest.source_row_field]
+                    key = _source_row_key(source_row)
+                    if key in needed:
+                        values_by_row[key] = tuple(
+                            record[name] for name in variable_names
+                        )
+                        if len(values_by_row) == len(needed):
+                            break
+            rows = tuple(
+                CandidateDatasetRow(
+                    candidate.source_row,
+                    candidate.status,
+                    values_by_row.get(
+                        _source_row_key(candidate.source_row),
+                        (None,) * len(variable_names),
+                    ),
+                )
+                for candidate in self.result.candidates
+            )
+            if not self._cancelled.is_set():
+                self.signals.succeeded.emit(
+                    _CandidateDataPayload(
+                        self.result.issue.issue_id, variable_names, rows
+                    )
+                )
+        except Exception as exc:  # noqa: BLE001 - worker boundary reports failures
+            if not self._cancelled.is_set():
+                self.signals.failed.emit(str(exc))
+        finally:
+            self.signals.finished.emit()
+
+
+def _source_row_key(value: object) -> object:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return str(value)
 
 
 class _DomainExportTask(QRunnable):
@@ -316,6 +400,8 @@ class ExplorerPage(ImportPage):
         self.snapshot_provider = snapshot_provider
         self._match_generation = 0
         self._current_task: _RuleMatchTask | None = None
+        self._current_candidate_task: _CandidateDataTask | None = None
+        self._candidate_generation = 0
         self._current_export_task: _DomainExportTask | None = None
         self._active_match_tasks: set[_RuleMatchTask] = set()
         self._active_export_tasks: set[_DomainExportTask] = set()
@@ -434,7 +520,7 @@ class ExplorerPage(ImportPage):
         issue_layout.setContentsMargins(0, 6, 0, 0)
         issue_layout.setSpacing(6)
         issue_legend = QLabel(
-            "Select an issue to inspect candidates and WHERE conditions. "
+            "Select an issue to inspect current SDTM records and WHERE conditions. "
             "Green = Exact, yellow = Review, red = Not Found, gray = Cannot Evaluate."
         )
         issue_legend.setObjectName("issueCheckLegend")
@@ -443,10 +529,14 @@ class ExplorerPage(ImportPage):
 
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.setObjectName("explorerSplitter")
-        self.issue_table = IssueTableView()
-        self._configure_issue_overview_table(self.issue_table)
-        self.issue_table.result_activated.connect(self._issue_activated)
-        splitter.addWidget(self.issue_table)
+        self.candidate_status_label = QLabel(
+            "Select an issue from Rule ID Check to display current SDTM records."
+        )
+        self.candidate_status_label.setObjectName("candidateDatasetStatus")
+        self.candidate_status_label.setWordWrap(True)
+        issue_layout.addWidget(self.candidate_status_label)
+        self.candidate_table = CandidateDatasetTableView()
+        splitter.addWidget(self.candidate_table)
         self.issue_detail = IssueDetailWidget()
         self.issue_detail.open_issue_requested.connect(self.open_issue_requested)
         splitter.addWidget(self.issue_detail)
@@ -948,12 +1038,16 @@ class ExplorerPage(ImportPage):
 
     def _invalidate_matching(self) -> int:
         self._match_generation += 1
+        self._candidate_generation += 1
         if self._current_task is not None:
             self._current_task.cancel()
             self._current_task = None
         if self._current_export_task is not None:
             self._current_export_task.cancel()
             self._current_export_task = None
+        if self._current_candidate_task is not None:
+            self._current_candidate_task.cancel()
+            self._current_candidate_task = None
         return self._match_generation
 
     def _match_progressed(self, generation: int, current: int, total: int) -> None:
@@ -1063,18 +1157,14 @@ class ExplorerPage(ImportPage):
         self.current_summary = summary
         issues = tuple(result.issue for result in results)
         change_statuses = self._change_statuses_for(issues)
-        self.issue_table.set_results(results, change_statuses)
         self.rule_issue_table.set_results(results, change_statuses)
         self.rule_summary.set_summary(summary)
         self.rule_summary.set_change_counts(
             tuple(change_statuses.values()) if change_statuses is not None else None
         )
         if results:
-            self.issue_table.select_first()
             self.rule_issue_table.select_first()
-            self.issue_detail.set_result(
-                results[0], self._entry_for_issue_id(results[0].issue.issue_id)
-            )
+            self._show_selected_result(results[0])
 
     def _match_finished(self, generation: int, task: _RuleMatchTask) -> None:
         self._active_match_tasks.discard(task)
@@ -1109,9 +1199,11 @@ class ExplorerPage(ImportPage):
     def _clear_results(self) -> None:
         self.current_results = ()
         self.current_summary = None
-        if hasattr(self, "issue_table"):
-            self.issue_table.set_results(
-                (), {} if self.comparison is not None else None
+        if hasattr(self, "candidate_table"):
+            self.candidate_table.clear()
+        if hasattr(self, "candidate_status_label"):
+            self.candidate_status_label.setText(
+                "Select an issue from Rule ID Check to display current SDTM records."
             )
         if hasattr(self, "rule_issue_table"):
             self.rule_issue_table.set_results(
@@ -1123,8 +1215,11 @@ class ExplorerPage(ImportPage):
             self.issue_detail.clear()
 
     def _issue_activated(self, result: IssueMatchResult) -> None:
+        self._show_selected_result(result)
+        self._emit_issue_open_request(result)
+
+    def _emit_issue_open_request(self, result: IssueMatchResult) -> None:
         entry = self._entry_for_issue_id(result.issue.issue_id)
-        self.issue_detail.set_result(result, entry)
         request = IssueOpenRequest.from_result(
             result,
             dm_domain=self.selected_dm_domain(),
@@ -1141,13 +1236,91 @@ class ExplorerPage(ImportPage):
 
     def _rule_issue_activated(self, result: IssueMatchResult) -> None:
         self.mode_tabs.setCurrentWidget(self.issue_check_tab)
+        self._show_selected_result(result)
+        self._emit_issue_open_request(result)
+
+    def _show_selected_result(self, result: IssueMatchResult) -> None:
         self.issue_detail.set_result(
             result, self._entry_for_issue_id(result.issue.issue_id)
         )
-        for row, item in enumerate(self.issue_table.issue_model.results):
-            if item.issue.issue_id == result.issue.issue_id:
-                self.issue_table.selectRow(row)
-                break
+        self._load_candidate_data(result)
+
+    def _load_candidate_data(self, result: IssueMatchResult) -> None:
+        self._candidate_generation += 1
+        generation = self._candidate_generation
+        if self._current_candidate_task is not None:
+            self._current_candidate_task.cancel()
+            self._current_candidate_task = None
+        self.candidate_table.clear()
+        if not result.candidates:
+            self.candidate_status_label.setText(
+                f"No current SDTM candidate records for {result.issue.rule_id}."
+            )
+            return
+        if self.snapshot_provider is None:
+            self.candidate_status_label.setText(
+                "Current data snapshot is unavailable; SDTM records cannot be displayed."
+            )
+            return
+        self.candidate_status_label.setText(
+            f"Loading {len(result.candidates):,} current SDTM candidate record(s)…"
+        )
+        task = _CandidateDataTask(self.snapshot_provider, result)
+        self._current_candidate_task = task
+        task.signals.succeeded.connect(
+            lambda payload, current_generation=generation: (
+                self._candidate_data_succeeded(current_generation, payload)
+            )
+        )
+        task.signals.failed.connect(
+            lambda message, current_generation=generation: self._candidate_data_failed(
+                current_generation, message
+            )
+        )
+        task.signals.finished.connect(
+            lambda current_generation=generation, current_task=task: (
+                self._candidate_data_finished(current_generation, current_task)
+            )
+        )
+        self.thread_pool.start(task)
+
+    def _candidate_data_succeeded(
+        self, generation: int, payload: _CandidateDataPayload
+    ) -> None:
+        if generation != self._candidate_generation:
+            return
+        result = self.issue_detail.result
+        if result is None or result.issue.issue_id != payload.issue_id:
+            return
+        self.candidate_table.set_result(
+            payload.variable_names,
+            payload.rows,
+            message=result.issue.message,
+            change_status=(
+                self._entry_for_issue_id(payload.issue_id).change_status
+                if self._entry_for_issue_id(payload.issue_id) is not None
+                else None
+            ),
+        )
+        self.candidate_status_label.setText(
+            f"{len(payload.rows):,} current SDTM candidate record(s) · "
+            "repeated matches preserved."
+        )
+
+    def _candidate_data_failed(self, generation: int, message: str) -> None:
+        if generation == self._candidate_generation:
+            self.candidate_status_label.setText(
+                f"Unable to load current SDTM records: {message}"
+            )
+
+    def _candidate_data_finished(
+        self, generation: int, task: _CandidateDataTask
+    ) -> None:
+        if (
+            generation == self._candidate_generation
+            and self._current_candidate_task is task
+        ):
+            self._current_candidate_task = None
 
     def _emit_filter_all_request(self) -> None:
         if self.current_summary is None:

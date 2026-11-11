@@ -75,13 +75,15 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 4. 用户选择 `Value Match`（默认）或 `Record Match`；该模式同时作用于两个 tab、结果视图和 Domain Excel 导出。
 5. 用户选择 `Rule ID`。
 6. 用户在页面顶部的 `Issue Check` 和 `Rule ID Check` 两个 tab 之间切换；report、domain、Rule ID、重新匹配和导出控件由两个 tab 共用。
-7. `Issue Check` 显示当前 Rule ID 的 issue 列表；用户点击单条 issue 查看候选 records、匹配差异和 SAS-style WHERE。
+7. `Rule ID Check` 显示当前 Rule ID 的 issue 列表；用户点击单条 issue 后切换到 `Issue Check`，上方显示该 issue 匹配到的当前 SDTM records，下方显示匹配差异和 SAS-style WHERE。
 8. `Rule ID Check` 显示汇总数量及该 Rule ID 的 issue 概览；用户可以点击 `Open All Matched Records in SAS Viewer` 查看当前 Rule ID 的全部候选 records。
 9. 用户可以导出当前 domain 下所有 Rule ID 实际匹配到的 records。
 
 如果 P21 report 中存在某个 domain，但当前 SAS Viewer 工作区没有对应数据集，界面显示当前数据不可用，不把它解释为 issue 已解决。
 
-两个 tab 只分离检查方式，不改变匹配、计数和不去重规则。从 `Rule ID Check` 点击某条 issue 时切回 `Issue Check` 并显示该 issue 的详情；只有用户明确打开单条或整组结果时才更新 SAS Viewer 的 `P21 Result View`。
+两个 tab 只分离检查方式，不改变匹配、计数和不去重规则。从 `Rule ID Check` 点击某条 issue 时切回 `Issue Check`，显示该 issue 的当前 SDTM records 和详情；只有用户明确打开单条或整组结果时才更新 SAS Viewer 的 `P21 Result View`。
+
+`Issue Check` 的 records 表格前置显示 `Record`、`Message`、`Change Status`，后面显示当前数据集的变量和值；每个 issue/candidate 对应关系单独保留，不去重。
 
 ### 5.1 Match Mode
 

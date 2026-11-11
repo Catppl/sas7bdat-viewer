@@ -741,6 +741,18 @@ class P21SnapshotTests(unittest.TestCase):
             registry.invalidate_changed_source("AE", "changed-source-fingerprint")
             self.assertFalse(snapshot.root.exists())
 
+    def test_snapshot_wildcard_contains_all_dataset_variables_for_issue_check(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_source(root)
+            selected = SnapshotBuilder.select_variables(source, ("*",))
+            self.assertEqual(
+                [variable.name for variable in selected],
+                [variable.name for variable in source.metadata.variables],
+            )
+
     def test_result_builder_preserves_repeated_source_rows(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

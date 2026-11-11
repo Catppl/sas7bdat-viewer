@@ -8,11 +8,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from p21_issue_explorer.models import (
     CandidateMatch,
     DomainExportRequest,
+    IssueChangeStatus,
     IssueMatchResult,
     IssueStatus,
     P21Issue,
     RuleOpenRequest,
     summarize_rule,
+)
+from p21_issue_explorer.ui.candidate_table import (
+    CandidateDatasetRow,
+    CandidateDatasetTableModel,
+    CandidateDatasetTableView,
 )
 from p21_issue_explorer.ui.issue_table import STATUS_COLORS, IssueTableModel
 from p21_issue_explorer.ui.rule_summary import RuleSummaryWidget
@@ -125,6 +131,62 @@ class UiModelTests(unittest.TestCase):
             )
         finally:
             widget.close()
+
+    def test_candidate_dataset_table_preserves_repeated_rows_and_dataset_columns(
+        self,
+    ) -> None:
+        model = CandidateDatasetTableModel()
+        model.set_result(
+            ("USUBJID", "AETERM"),
+            (
+                CandidateDatasetRow(
+                    8, IssueStatus.MATCHED_EXACT, ("SUBJ-001", "Headache")
+                ),
+                CandidateDatasetRow(8, IssueStatus.REVIEW, ("SUBJ-001", "Headache")),
+            ),
+            message="P21 message",
+            change_status=IssueChangeStatus.NEW,
+        )
+        self.assertEqual(model.rowCount(), 2)
+        self.assertEqual(model.columnCount(), 5)
+        self.assertEqual(
+            [
+                model.headerData(column, Qt.Orientation.Horizontal)
+                for column in range(model.columnCount())
+            ],
+            ["Record", "Message", "Change Status", "USUBJID", "AETERM"],
+        )
+        self.assertEqual(model.data(model.index(0, 0)), "8")
+        self.assertEqual(model.data(model.index(1, 0)), "8")
+        self.assertEqual(model.data(model.index(0, 3)), "SUBJ-001")
+        self.assertEqual(model.data(model.index(0, 2)), "NEW")
+
+    def test_candidate_dataset_table_scrolls_horizontally_with_many_variables(
+        self,
+    ) -> None:
+        table = CandidateDatasetTableView()
+        try:
+            table.set_result(
+                tuple(f"VAR{i:02d}" for i in range(39)),
+                (
+                    CandidateDatasetRow(
+                        1,
+                        IssueStatus.MATCHED_EXACT,
+                        tuple(f"value{i}" for i in range(39)),
+                    ),
+                ),
+                message="P21 message",
+                change_status=IssueChangeStatus.EXISTING,
+            )
+            table.resize(900, 240)
+            table.show()
+            self.application.processEvents()
+            self.assertEqual(
+                table.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            self.assertGreater(table.horizontalScrollBar().maximum(), 0)
+        finally:
+            table.close()
 
     def test_rule_summary_uses_compact_metric_layout(self) -> None:
         widget = RuleSummaryWidget()

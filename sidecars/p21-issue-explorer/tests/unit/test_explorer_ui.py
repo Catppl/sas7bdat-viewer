@@ -76,9 +76,41 @@ class ExplorerUiTests(unittest.TestCase):
             self.assertEqual(
                 page.rule_summary.value_labels["currentMatchCount"].text(), "2"
             )
-            self.assertEqual(page.issue_table.issue_model.rowCount(), 1)
-            index = page.issue_table.issue_model.index(0, 0)
-            brush = page.issue_table.issue_model.data(
+            self._wait_until(
+                lambda: page.candidate_table.candidate_model.rowCount() == 2
+            )
+            self.assertEqual(
+                page.candidate_table.candidate_model.headerData(
+                    0, Qt.Orientation.Horizontal
+                ),
+                "Record",
+            )
+            self.assertEqual(
+                page.candidate_table.candidate_model.headerData(
+                    1, Qt.Orientation.Horizontal
+                ),
+                "Message",
+            )
+            self.assertEqual(
+                page.candidate_table.candidate_model.headerData(
+                    2, Qt.Orientation.Horizontal
+                ),
+                "Change Status",
+            )
+            self.assertEqual(
+                page.candidate_table.candidate_model.headerData(
+                    3, Qt.Orientation.Horizontal
+                ),
+                "STUDYID",
+            )
+            self.assertEqual(
+                page.candidate_table.candidate_model.data(
+                    page.candidate_table.candidate_model.index(0, 0)
+                ),
+                "7",
+            )
+            index = page.candidate_table.candidate_model.index(0, 0)
+            brush = page.candidate_table.candidate_model.data(
                 index, Qt.ItemDataRole.BackgroundRole
             )
             self.assertEqual(
@@ -104,10 +136,8 @@ class ExplorerUiTests(unittest.TestCase):
 
             page.apply_report(self.report)
             self._select_rule(page, "SYNTH-MULTIPLE")
-            self.assertEqual(page.issue_table.issue_model.rowCount(), 1)
             self.assertEqual(page.rule_issue_table.issue_model.rowCount(), 1)
             for column in (1, 3, 4, 7):
-                self.assertTrue(page.issue_table.isColumnHidden(column))
                 self.assertTrue(page.rule_issue_table.isColumnHidden(column))
 
             index = page.rule_issue_table.issue_model.index(0, 0)
@@ -163,8 +193,8 @@ class ExplorerUiTests(unittest.TestCase):
             )
             self.assertIn("not used", page.issue_detail.where_diff_hint.text())
 
-            index = page.issue_table.issue_model.index(0, 0)
-            page.issue_table.clicked.emit(index)
+            index = page.rule_issue_table.issue_model.index(0, 0)
+            page.rule_issue_table.clicked.emit(index)
             self.application.processEvents()
             self.assertEqual(requests[-1].source_rows, (1,))
             self.assertIs(requests[-1].match_mode, MatchMode.RECORD)
@@ -194,8 +224,8 @@ class ExplorerUiTests(unittest.TestCase):
                     self.assertIs(result.status, status)
                     self.assertEqual(result.exact_count, exact_count)
                     self.assertEqual(result.review_count, review_count)
-                    index = page.issue_table.issue_model.index(0, 0)
-                    brush = page.issue_table.issue_model.data(
+                    index = page.rule_issue_table.issue_model.index(0, 0)
+                    brush = page.rule_issue_table.issue_model.data(
                         index, Qt.ItemDataRole.BackgroundRole
                     )
                     self.assertEqual(brush.color().name(), STATUS_COLORS[status].name())
@@ -211,8 +241,8 @@ class ExplorerUiTests(unittest.TestCase):
         try:
             page.apply_report(self.report)
             self._select_rule(page, "SYNTH-MULTIPLE")
-            index = page.issue_table.issue_model.index(0, 0)
-            page.issue_table.clicked.emit(index)
+            index = page.rule_issue_table.issue_model.index(0, 0)
+            page.rule_issue_table.clicked.emit(index)
             self.application.processEvents()
             self.assertEqual(len(issue_requests), 1)
             self.assertEqual(issue_requests[0].source_rows, (7, 8))
@@ -383,7 +413,7 @@ class ExplorerUiTests(unittest.TestCase):
             request = requests[0]
             self.assertEqual(request.domain, "AE")
             self.assertFalse(request.comparison_active)
-            self.assertEqual(page.issue_table.issue_model.columnCount(), 11)
+            self.assertEqual(page.rule_issue_table.issue_model.columnCount(), 11)
             expected_rule_ids = {
                 issue.rule_id for issue in self.report.issues if issue.dataset == "AE"
             }
@@ -402,7 +432,9 @@ class ExplorerUiTests(unittest.TestCase):
             page.close()
 
     def test_previous_report_adds_new_existing_removed_and_only_new_scope(self) -> None:
-        new_issue = next(issue for issue in self.report.issues if issue.dataset == "AE")
+        new_issue = next(
+            issue for issue in self.report.issues if issue.rule_id == "SYNTH-MULTIPLE"
+        )
         previous_only = replace(
             new_issue,
             issue_id="previous-only-issue",
@@ -436,7 +468,18 @@ class ExplorerUiTests(unittest.TestCase):
             self.assertEqual(page.comparison.removed_count, 1)
             self.assertTrue(page.only_new_checkbox.isEnabled())
             self.assertFalse(page.only_new_checkbox.isChecked())
-            self.assertEqual(page.issue_table.issue_model.columnCount(), 12)
+            self.assertEqual(page.rule_issue_table.issue_model.columnCount(), 12)
+
+            self._select_rule(page, new_issue.rule_id)
+            self._wait_until(
+                lambda: page.candidate_table.candidate_model.rowCount() == 2
+            )
+            self.assertEqual(
+                page.candidate_table.candidate_model.data(
+                    page.candidate_table.candidate_model.index(0, 2)
+                ),
+                "NEW",
+            )
 
             self._select_rule(page, "PREVIOUS-ONLY")
             result = page.current_results[0]
@@ -481,7 +524,9 @@ class ExplorerUiTests(unittest.TestCase):
             page.close()
 
     def test_only_new_export_keeps_all_comparison_rows(self) -> None:
-        new_issue = next(issue for issue in self.report.issues if issue.dataset == "AE")
+        new_issue = next(
+            issue for issue in self.report.issues if issue.rule_id == "SYNTH-MULTIPLE"
+        )
         previous_only = replace(
             new_issue,
             issue_id="previous-export-only",

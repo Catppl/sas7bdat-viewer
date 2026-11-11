@@ -116,6 +116,8 @@ class SnapshotBuilder:
     def select_variables(
         source: DatasetHandle, requested: tuple[str, ...] | list[str]
     ) -> tuple[VariableMetadata, ...]:
+        if any(str(name).strip() == "*" for name in requested):
+            return source.metadata.variables
         by_name = {item.name.casefold(): item for item in source.metadata.variables}
         names = [*requested, *STABLE_LOCATION_VARIABLES]
         selected: list[VariableMetadata] = []
