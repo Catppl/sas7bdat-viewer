@@ -18,6 +18,7 @@ class DatasetMetadata:
     name: str
     row_count: int
     variables: tuple[VariableMetadata, ...]
+    file_encoding: str | None = None
     pair_id_column: str | None = None
     side_order_column: str | None = None
     diff_columns_column: str | None = None

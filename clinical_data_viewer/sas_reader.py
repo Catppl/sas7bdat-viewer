@@ -76,12 +76,25 @@ class SasDatasetReader:
         self.xpt_reader_factory = xpt_reader_factory
 
     @staticmethod
-    def _read_options() -> dict[str, object]:
-        return {
+    def _read_options(encoding: str | None = None) -> dict[str, object]:
+        options: dict[str, object] = {
             "output_format": "dict",
             "disable_datetime_conversion": True,
             "user_missing": True,
         }
+        if encoding:
+            options["encoding"] = encoding
+        return options
+
+    @staticmethod
+    def _read_sas7bdat(pyreadstat, dataset_path: Path, **options):
+        try:
+            return pyreadstat.read_sas7bdat(str(dataset_path), **options)
+        except pyreadstat.ReadstatError as error:
+            if "invalid byte sequence" not in str(error).casefold():
+                raise
+            retry_options = {**options, "encoding": "UTF-8"}
+            return pyreadstat.read_sas7bdat(str(dataset_path), **retry_options)
 
     def load(
         self, source_path: Path, progress: ProgressCallback | None = None
@@ -101,6 +114,7 @@ class SasDatasetReader:
                 variables = reader.variables
                 reported_rows = reader.total_rows
         elif path.suffix.lower() == ".sas7bdat":
+            self._last_sas_encoding = None
             variables, reported_rows = self._read_sas_metadata(path)
         else:
             raise ValueError(f"Unsupported SAS dataset format: {path.suffix}")
@@ -163,6 +177,7 @@ class SasDatasetReader:
         database_path: Path,
         notify: ProgressCallback,
     ) -> DatasetHandle:
+        self._last_sas_encoding = None
         notify("Reading SAS metadata…")
         variables, reported_rows = self._read_sas_metadata(temporary_path)
         notify(f"Loading the first {self.sas_initial_chunk_size:,} rows…")
@@ -185,6 +200,7 @@ class SasDatasetReader:
             reported_rows,
             cached_rows,
             self.sas_initial_chunk_size,
+            file_encoding=getattr(self, "_last_sas_encoding", None),
         )
 
     def _load_initial_xpt(
@@ -232,6 +248,8 @@ class SasDatasetReader:
         reported_rows: int | None,
         cached_rows: int,
         requested_rows: int,
+        *,
+        file_encoding: str | None = None,
     ) -> DatasetHandle:
         total_rows = reported_rows if reported_rows is not None else cached_rows
         cache_complete = cached_rows < requested_rows or (
@@ -241,7 +259,7 @@ class SasDatasetReader:
             source_path,
             temporary_path,
             database_path,
-            DatasetMetadata(source_path.stem, total_rows, variables),
+            DatasetMetadata(source_path.stem, total_rows, variables, file_encoding),
             cached_rows,
             cache_complete,
             source_size_bytes=source_size_bytes,
@@ -261,21 +279,47 @@ class SasDatasetReader:
         total_hint = handle.metadata.row_count if handle.total_rows_known else None
         connection = sqlite3.connect(handle.database_path)
         try:
-            reader = pyreadstat.read_file_in_chunks(
-                pyreadstat.read_sas7bdat,
-                str(handle.temporary_path),
-                chunksize=self.cache_chunk_size,
-                offset=cached_rows,
-                **self._read_options(),
-            )
-            for chunk, _meta in reader:
-                chunk_length = self._mapping_length(chunk)
-                self._insert_rows(connection, names, self._mapping_rows(chunk, names))
-                cached_rows += chunk_length
-                self._commit_cache_progress(connection, cached_rows)
-                self._report_cache_progress(
-                    notify, report_cache, cached_rows, total_hint
+            try:
+                reader = pyreadstat.read_file_in_chunks(
+                    pyreadstat.read_sas7bdat,
+                    str(handle.temporary_path),
+                    chunksize=self.cache_chunk_size,
+                    offset=cached_rows,
+                    **self._read_options(handle.metadata.file_encoding),
                 )
+                for chunk, _meta in reader:
+                    chunk_length = self._mapping_length(chunk)
+                    self._insert_rows(connection, names, self._mapping_rows(chunk, names))
+                    cached_rows += chunk_length
+                    self._commit_cache_progress(connection, cached_rows)
+                    self._report_cache_progress(
+                        notify, report_cache, cached_rows, total_hint
+                    )
+            except pyreadstat.ReadstatError as error:
+                if "invalid byte sequence" not in str(error).casefold():
+                    raise
+                connection.execute("DELETE FROM dataset WHERE _source_row > ?", (handle.cached_row_count,))
+                connection.execute(
+                    "UPDATE cache_info SET cached_rows = ?, complete = 0",
+                    (handle.cached_row_count,),
+                )
+                connection.commit()
+                cached_rows = handle.cached_row_count
+                reader = pyreadstat.read_file_in_chunks(
+                    pyreadstat.read_sas7bdat,
+                    str(handle.temporary_path),
+                    chunksize=self.cache_chunk_size,
+                    offset=cached_rows,
+                    **self._read_options("UTF-8"),
+                )
+                for chunk, _meta in reader:
+                    chunk_length = self._mapping_length(chunk)
+                    self._insert_rows(connection, names, self._mapping_rows(chunk, names))
+                    cached_rows += chunk_length
+                    self._commit_cache_progress(connection, cached_rows)
+                    self._report_cache_progress(
+                        notify, report_cache, cached_rows, total_hint
+                    )
         finally:
             connection.close()
         return self._finish_cache(handle, cached_rows, report_cache)
@@ -352,8 +396,9 @@ class SasDatasetReader:
         self, dataset_path: Path
     ) -> tuple[tuple[VariableMetadata, ...], int | None]:
         pyreadstat = _import_pyreadstat()
-        _data, meta = pyreadstat.read_sas7bdat(
-            str(dataset_path),
+        _data, meta = self._read_sas7bdat(
+            pyreadstat,
+            dataset_path,
             metadataonly=True,
             **self._read_options(),
         )
@@ -380,14 +425,19 @@ class SasDatasetReader:
             raise ValueError("The dataset does not contain any variables.")
         raw_rows = getattr(meta, "number_rows", None)
         reported_rows = int(raw_rows) if raw_rows is not None else None
+        self._last_sas_encoding = getattr(meta, "file_encoding", None)
         return tuple(variables), reported_rows
 
     def _read_sas_first_chunk(self, dataset_path: Path) -> dict[str, object]:
         pyreadstat = _import_pyreadstat()
-        data, _meta = pyreadstat.read_sas7bdat(
-            str(dataset_path),
+        data, meta = self._read_sas7bdat(
+            pyreadstat,
+            dataset_path,
             row_limit=self.sas_initial_chunk_size,
-            **self._read_options(),
+            **self._read_options(getattr(self, "_last_sas_encoding", None)),
+        )
+        self._last_sas_encoding = getattr(meta, "file_encoding", None) or getattr(
+            self, "_last_sas_encoding", None
         )
         return data
 

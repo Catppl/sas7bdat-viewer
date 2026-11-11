@@ -21,6 +21,9 @@ from clinical_data_viewer.xpt_reader import XptSequentialReader
 
 
 class FakePyreadstat:
+    class ReadstatError(Exception):
+        pass
+
     def __init__(self, expected_source: Path) -> None:
         self.expected_source = expected_source.resolve()
         self.read_paths: list[Path] = []
@@ -219,6 +222,47 @@ class SasReaderTests(unittest.TestCase):
                     path == initial.temporary_path.resolve() for path in fake.read_paths
                 )
             )
+            manager.cleanup()
+
+    def test_sas7bdat_retries_invalid_byte_sequence_with_utf8(self) -> None:
+        class UnicodePyreadstat(FakePyreadstat):
+            def read_sas7bdat(self, dataset, **kwargs):
+                self.calls.append(("sas7bdat", kwargs))
+                self.read_paths.append(Path(dataset).resolve())
+                if kwargs.get("metadataonly"):
+                    if kwargs.get("encoding") != "UTF-8":
+                        raise self.ReadstatError(
+                            "Unable to convert string to the requested encoding (invalid byte sequence)"
+                        )
+                    return {}, SimpleNamespace(
+                        column_names=["TERM"],
+                        column_labels=["Japanese term"],
+                        readstat_variable_types={"TERM": "string"},
+                        variable_storage_width={"TERM": 40},
+                        original_variable_types={"TERM": "$40."},
+                        number_rows=1,
+                        file_encoding="UTF-8",
+                    )
+                if kwargs.get("row_limit"):
+                    return {"TERM": ["\u65e5\u672c\u8a9e"]}, SimpleNamespace(
+                        file_encoding="UTF-8"
+                    )
+                raise AssertionError("Unexpected direct data read")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "unicode.sas7bdat"
+            source.write_bytes(b"sas fixture placeholder")
+            manager = TempManager(root / "temp")
+            fake = UnicodePyreadstat(source)
+            with patch(
+                "clinical_data_viewer.sas_reader._import_pyreadstat", return_value=fake
+            ):
+                handle = SasDatasetReader(manager, chunk_size=2).load_initial(source)
+            self.assertEqual(handle.metadata.file_encoding, "UTF-8")
+            self.assertEqual(fake.calls[0][1].get("encoding"), None)
+            self.assertEqual(fake.calls[1][1].get("encoding"), "UTF-8")
+            self.assertEqual(handle.cached_row_count, 1)
             manager.cleanup()
 
     def test_default_chunk_sizes_are_format_specific(self) -> None:
