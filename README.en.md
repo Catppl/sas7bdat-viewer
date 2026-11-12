@@ -8,21 +8,25 @@ A compact, read-only Windows desktop viewer for clinical `.sas7bdat` and SAS Tra
 
 - [Features](#features)
 - [Mini File Manager workspace integration](#mini-file-manager-workspace-integration)
+- [Table Shell Gallery](#table-shell-gallery)
+- [Baseline Characteristics Builder module](#baseline-characteristics-builder-module)
+- [Change from Baseline module](#change-from-baseline-module)
+- [Shift Table Builder module](#shift-table-builder-module)
 - [User guide](#user-guide)
   - [Start the application](#start-the-application)
-  - [Table Shell Gallery](#table-shell-gallery)
+  - [SAS Unicode and ENCODING=ANY](#sas-unicode-and-encodingany)
   - [Common operations](#common-operations)
   - [Source files and temporary data](#source-files-and-temporary-data)
 - [PROC MEANS module](#proc-means-module)
   - [Statistics and precision](#statistics-and-precision)
   - [Configuration JSON and code generators](#configuration-json-and-code-generators)
 - [Categorical Table module](#categorical-table-module)
-- [Shift Table Builder module](#shift-table-builder-module)
 - [AE Table Builder module](#ae-table-builder-module)
 - [Listing Generator module](#listing-generator-module)
 - [Rule-based Table module](#rule-based-table-module)
 - [Dataset Compare module](#dataset-compare-module)
 - [Merge Datasets module](#merge-datasets-module)
+- [P21 Issue Explorer optional extension](#p21-issue-explorer-optional-extension)
 - [System testing and packaging](#system-testing-and-packaging)
   - [Test environment](#test-environment)
   - [Automated checks](#automated-checks)
@@ -40,13 +44,15 @@ A compact, read-only Windows desktop viewer for clinical `.sas7bdat` and SAS Tra
 | Datasets | Open multiple `.sas7bdat` / `.xpt` files in tabs; open files from the command line or Windows file association; browse first-level datasets through a searchable Folder Panel. |
 | File safety | Copy the source to a session temporary directory, read only the copy/cache, and clean temporary data on tab close and application exit. |
 | Large data | Show metadata and the first batch quickly, then continue caching in the background. Virtual paging avoids rendering the full dataset at once. |
+| Encoding compatibility | Use SAS metadata for normal reads; only after a decoding failure, retry UTF-8, Shift-JIS, and finally Latin-1 so that some SAS Unicode datasets marked `ENCODING=ANY` can still be opened. |
 | Variables | Collapsible Variables panel, search, metadata, column visibility, Select All, and variable-to-column navigation. |
 | Filtering | Hand-written SAS-like WHERE expressions, Excel-style column filters, filter history, column-to-column comparisons, missing-value conditions, SAS temporal literals, and common character functions. |
 | Navigation | Sortable columns, `Ctrl+F`/`F3` search, `Ctrl+G` row navigation, copy cells/rows/ranges, and horizontal/vertical scrolling. |
-| Analysis | PROC MEANS Simple, PROC MEANS Builder, PROC MEANS Table Builder (Vertical), Baseline Characteristics, Categorical Table, Rule-based Table, AE Table, row comparison, Dataset Compare, Merge Datasets, and temporary result tabs. |
+| Analysis | PROC MEANS Simple, PROC MEANS Builder, PROC MEANS Table Builder (Vertical), Baseline Characteristics, Change from Baseline, Shift Table, Categorical Table, Rule-based Table, AE Table, row comparison, Dataset Compare, Merge Datasets, and temporary result tabs. |
 | Listing | `Tools > Listing Generator` builds record-level QC listings with an optional ADSL LEFT merge, filter, derived columns, stable sort, normal Viewer result tab, and Jinja2 SAS/PROC REPORT code generation. |
 | Export | Background CSV export of the current filtered result, current visible columns, and current sort order. UTF-8 BOM is used; manual row highlights are recorded in an additional `HIGHLIGHT` column because CSV cannot store cell background colors. |
-| Code generation | SAS/R PROC MEANS generators and a SAS Listing generator, each based on a language-neutral JSON configuration. |
+| Code generation | JSON-backed Jinja2 SAS generators for the supported table modules, plus the PROC MEANS R generator. The Viewer previews or saves code and never executes it. |
+| P21 extension | The optional P21 package imports P21 Excel reports, matches issues to currently opened datasets, opens candidate records, compares latest/previous reports, and exports enriched Excel results. |
 
 The interface follows a compact Windows 11 / SAS Studio-style layout: menu bar, toolbar, dataset tabs, Variables panel, data table, WHERE editor, and status bar.
 
@@ -71,6 +77,32 @@ SASDataViewer.exe --workspace "C:\clinical\project\adam"
 
 The current release supports `--workspace`. It opens a new SASDataViewer window and shows the Folder Panel without automatically opening or favoriting datasets in that folder. See [`docs/workspace-folder-view-design.md`](docs/workspace-folder-view-design.md) for the detailed design.
 
+## Table Shell Gallery
+
+`Tools > Table Shell Gallery` opens a large standalone browser for the available table shells. Cards show shell thumbnails (or one shared placeholder when an image is not available); click a card to preview it, then confirm before opening its Builder. The current Gallery includes vertical PROC MEANS, Baseline Characteristics, Change from Baseline, Categorical, Rule-based, AE Table, and Shift from Baseline, but not Listing or the regular PROC MEANS Builder.
+
+## Baseline Characteristics Builder module
+
+`Tools > Baseline Characteristics Builder` is an independent mixed-item table-shell module with one editable `Overall (N=xx)` summary column. The user explicitly chooses Categorical or Continuous when adding an item, while physical character/numeric storage type always comes from dataset metadata. Character variables are categorical-only; numeric variables may use either role. The filtered source must contain exactly one row per nonmissing `USUBJID`.
+
+Categorical items count distinct participants, exclude missing levels, and support runtime raw-value or custom raw-value ordering. Continuous items have the fixed n, Mean, SD, Median, Q1/Q3, and Min/Max shell order with sample SD and QNTLDEF=5, plus per-statistic Auto/0–4 decimals. A run produces the clinical wide result, an authoritative long result, JSON v1, and raw cell mapping. Categorical drill-down offers numerator and denominator participants; continuous drill-down opens nonmissing source rows. Physical SAS sources support Jinja2 SAS generation; Merge sources do not. The packaged shell preview has no footnote.
+
+## Change from Baseline module
+
+Open `Tools > Change from Baseline Builder` or the matching Gallery card. This module uses an existing numeric change variable in the dataset; it does not derive baseline inside the Viewer. Select an Item, optional Treatment, and one or more Row Variables, then configure independent Dataset and Postbaseline WHERE expressions. Row Variables support user-defined sorting, and Item labels are maintained centrally as `value=label` pairs.
+
+Statistics are selectable and display in the fixed n, Mean, SD, Median, Q1, Q3, Min, Max order. Every statistic except n can use its own 0–4 decimal setting. When Treatment expands across columns, Total can be enabled or disabled and is recomputed independently. Missing change values do not contribute, missing subjects are excluded, and missing treatment values block the run. Duplicate change records produce a warning and are never silently reduced to maximum, first, or last.
+
+Run creates a clinical wide result, an authoritative long result, and `change_from_baseline_config.json` v1. Double-click a statistic cell to open contributing records or distinct subjects. Physical SAS7BDAT sources support Jinja2 SAS generation; Merge Results are limited to the Python reference engine. The Viewer previews or saves generated SAS and never executes it.
+
+## Shift Table Builder module
+
+Open `Tools > Shift Table Builder` or the Gallery's `Shift from Baseline` card. Select the analysis dataset and the Subject, Parameter, Visit, Treatment, Baseline Grade, Post-baseline Grade, and Analysis Flag variables. Load and reorder the Parameter, Visit, Treatment, and Grade levels; their editable display labels and user-defined order drive the output. Parameter and Visit create vertical matrix sections, while v1 expands Treatment across columns only.
+
+Each cell is distinct-subject `n (%)`. Its denominator is the distinct subjects with both grades present in the current Parameter × Visit × Treatment universe. Row, column, grand, and optional overall Treatment totals are independently recomputed. A separate Population Dataset may supply treatment header N; if it is omitted, the Builder asks before using the analysis dataset. Missing grades are excluded with a visible summary. Duplicate Subject × Parameter × Visit × Treatment records produce a warning and are never silently reduced to maximum, first, or last.
+
+Run creates a temporary wide result, an authoritative long result, and `shift_table_config.json`. Double-click or right-click a result cell to drill down to analysis rows; double-click a treatment header to inspect Population N. `SAS Code Generator…` supports physical SAS7BDAT sources and renders `work.shift_table` plus `work.shift_table_long` from the same JSON contract through Jinja2; the Viewer does not execute SAS. The editable shell source is `docs/shift-table-shell.docx`, with packaged DOCX/PNG assets used by the Gallery.
+
 ## User guide
 
 ### Start the application
@@ -85,25 +117,15 @@ python -m pip install --trusted-host pypi.org --trusted-host files.pythonhosted.
 python -m clinical_data_viewer
 ```
 
-The project declares `requires-python >=3.11`; it does not pin a specific patch or upper Python version.
+The project declares `requires-python >=3.11`; it does not pin a specific patch or upper Python version. SASDataViewer does not depend on SAS and does not execute generated SAS programs.
 
-### Table Shell Gallery
+### SAS Unicode and ENCODING=ANY
 
-`Tools > Table Shell Gallery` opens a large standalone browser for the available table shells. Cards show shell thumbnails (or one shared placeholder when an image is not available); click a card to preview it, then confirm before opening its Builder. The current Gallery includes vertical PROC MEANS, Baseline Characteristics, Change from Baseline, Categorical, Rule-based, AE Table, and Shift from Baseline, but not Listing or the regular PROC MEANS Builder.
+For normal `.sas7bdat` files, the Viewer uses the encoding reported by file metadata. Only when pyreadstat cannot open a file because of a decoding error does the reader retry, in order, UTF-8, Shift-JIS, and Latin-1.
 
-### Baseline Characteristics Builder
+`ENCODING=ANY` tells SAS not to transcode but does not identify the actual character encoding. If one dataset contains mixed UTF-8, Shift-JIS, or other byte sequences, no single whole-file encoding can guarantee that every text column is decoded correctly. Shift-JIS is commonly relevant to MedDRA/J text. Latin-1 is the final byte-preserving fallback: ASCII English, numbers, and common symbols usually remain readable, but Japanese text may be garbled.
 
-`Tools > Baseline Characteristics Builder` is an independent mixed-item table-shell module with one editable `Overall (N=xx)` summary column. The user explicitly chooses Categorical or Continuous when adding an item, while physical character/numeric storage type always comes from dataset metadata. Character variables are categorical-only; numeric variables may use either role. The filtered source must contain exactly one row per nonmissing `USUBJID`.
-
-Categorical items count distinct participants, exclude missing levels, and support runtime raw-value or custom raw-value ordering. Continuous items have the fixed n, Mean, SD, Median, Q1/Q3, and Min/Max shell order with sample SD and QNTLDEF=5, plus per-statistic Auto/0–4 decimals. A run produces the clinical wide result, an authoritative long result, JSON v1, and raw cell mapping. Categorical drill-down offers numerator and denominator participants; continuous drill-down opens nonmissing source rows. Physical SAS sources support Jinja2 SAS generation; Merge sources do not. The packaged shell preview has no footnote.
-
-## Shift Table Builder module
-
-Open `Tools > Shift Table Builder` or the Gallery's `Shift from Baseline` card. Select the analysis dataset and the Subject, Parameter, Visit, Treatment, Baseline Grade, Post-baseline Grade, and Analysis Flag variables. Load and reorder the Parameter, Visit, Treatment, and Grade levels; their editable display labels and user-defined order drive the output. Parameter and Visit create vertical matrix sections, while v1 expands Treatment across columns only.
-
-Each cell is distinct-subject `n (%)`. Its denominator is the distinct subjects with both grades present in the current Parameter × Visit × Treatment universe. Row, column, grand, and optional overall Treatment totals are independently recomputed. A separate Population Dataset may supply treatment header N; if it is omitted, the Builder asks before using the analysis dataset. Missing grades are excluded with a visible summary. Duplicate Subject × Parameter × Visit × Treatment records produce a warning and are never silently reduced to maximum, first, or last.
-
-Run creates a temporary wide result, an authoritative long result, and `shift_table_config.json`. Double-click or right-click a result cell to drill down to analysis rows; double-click a treatment header to inspect Population N. `SAS Code Generator…` supports physical SAS7BDAT sources and renders `work.shift_table` plus `work.shift_table_long` from the same JSON contract through Jinja2; the Viewer does not execute SAS. The editable shell source is `docs/shift-table-shell.docx`, with packaged DOCX/PNG assets used by the Gallery.
+The fallback never changes a dataset that opens normally and never modifies the source file. Its purpose is to let the dataset open so metadata, English variables, and non-Japanese columns remain available. Japanese content should still be verified in the SAS Unicode environment that created the dataset. The first batch and all background cache chunks use the same retry strategy, preventing a file from opening initially and then failing during continued caching.
 
 ### Common operations
 
@@ -142,6 +164,7 @@ Run creates a temporary wide result, an authoritative long result, and `shift_ta
 | Row comparison | Select multiple row numbers with `Ctrl`, then right-click Compare | Highlights only different columns in the selected rows. |
 | Dataset Compare | `Tools > Compare Datasets` | Main/QC matching, difference output, warning rows, source-row navigation, filtering, sorting, and CSV export. |
 | Merge Datasets | `Tools > Merge Datasets` | Select Left/Right datasets and common BY variables, run four join types, detect incompatible or many-to-many keys, and create a lineage-preserving temporary result tab. |
+| P21 issue review | `Tools > P21 Issue Explorer` in the optional P21 package | Import a P21 report and match Domain/Rule issues against currently opened datasets. The base package does not show this entry. |
 | CSV export | `Export CSV` | Exports current filtered rows, visible columns, and current sort order in the background. |
 | Reload | `Reload` | Recreates the temporary copy from the original path and attempts to preserve WHERE and visible columns. |
 
@@ -165,7 +188,7 @@ Closing a dataset tab removes its temporary directory. Normal exit removes the s
 
 PROC MEANS is read-only and never writes back to SAS7BDAT. Simple analyzes one numeric variable. Builder supports multiple Analysis, BY, and CLASS variables and writes a temporary long-format SQLite result tab.
 
-`Tools > PROC MEANS Table Builder (Vertical)` is an independent clinical-table builder and does not change Simple or the existing Builder. Select multiple Analysis Variables, Group Variables such as Treatment/Visit, and statistics; use Up/Down to set statistic order. Each analysis variable becomes an Item, with centralized `variable = label` maintenance and per-variable Base Decimal Places. Q1/Q3 and Min/Max are displayed as combined rows. A separate Population Dataset and Population Treatment Variable are supported; without one, Run asks whether to calculate header N from the current analysis dataset. Missing population treatment values block the run and explain how to add a non-missing Population WHERE condition. The result is a temporary SQLite tab with `proc_means_vertical_config.json`; use `View > Open PROC MEANS Vertical Long Result` for the long result, or `SAS Code Generator…` for a readable runtime PROC MEANS program. Merged sources are not supported by this generator yet.
+`Tools > PROC MEANS Table Builder (Vertical)` is an independent clinical-table builder and does not change Simple or the existing Builder. Select multiple Analysis Variables, Group Variables such as Treatment/Visit, and statistics; use Up/Down to set statistic order. Each analysis variable becomes an Item, with centralized `variable = label` maintenance and per-variable Base Decimal Places. Q1/Q3, Min/Max, and 95% CI Mean are displayed as combined rows. A separate Population Dataset and Population Treatment Variable are supported; without one, Run asks whether to calculate header N from the current analysis dataset. The result is a temporary SQLite tab with `proc_means_vertical_config.json`; use `View > Open PROC MEANS Vertical Long Result` for the long result, or `SAS Code Generator…` for a readable runtime PROC MEANS program. Merged sources are not supported by this generator yet.
 
 ### Statistics and precision
 
@@ -291,6 +314,14 @@ The result is written only to session-temporary SQLite. Left and Right are never
 
 Merge Result keeps `kind="merge"`, but is accepted as an analysis source for PROC MEANS, Categorical Table, Rule-based Table, and another Merge. Other temporary result kinds are not automatically added to those source selectors. The optional `Sort by` editor accepts a result variable on Enter, defaults each new item to `ASC`, supports `DESC`, reordering, and removal. With no user sort, the output uses a stable source-row order; user sort values are followed by source-row tie-breakers.
 
+## P21 Issue Explorer optional extension
+
+P21 Issue Explorer is an optional side-car process, separate from the Viewer. `Tools > P21 Issue Explorer` is shown only in a package built with `scripts/build_windows.ps1 -IncludeP21` and only after the manifest and executable integrity checks pass. The base package neither loads nor exposes this entry.
+
+The Explorer imports a P21 Excel report, locates the `Issue Details` worksheet and headers, and presents issues, rule summaries, and candidate records by Domain and Rule ID. Authenticated local IPC requests read-only snapshots of currently opened Viewer datasets. Matching supports character, numeric, DTC, and missing values, plus report-record-based Record Match. Record Match is a reliable cross-check only when the P21 report and current dataset use the same data version and row order.
+
+Candidate records can be opened as a Viewer `P21 Result View` or exported to Excel with P21 Record, Message, Match Status, and current-data variables. When a report references `DM:variable`, the Result View and Excel export can add matching `DM_` columns by `USUBJID`; those display-only columns do not participate in issue matching. The extension also compares latest and previous reports. Data exchange uses session-temporary snapshots that follow the Viewer/side-car lifecycle.
+
 ## System testing and packaging
 
 ### Test environment
@@ -357,6 +388,14 @@ Recommended:
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1
 ```
+
+The default command builds the base package. To build both the base and optional P21 editions:
+
+```powershell
+.\scripts\build_windows.ps1 -IncludeP21
+```
+
+The base ZIP is created before the side-car is injected and contains no P21 manifest, so its Tools menu does not expose P21 Issue Explorer. The P21 build places the independently packaged side-car under `_internal\p21-sidecar`, writes a protocol/executable/SHA256 manifest, and produces `dist\SASDataViewer-P21-Windows-x64.zip`. The manifest contains no patient data or environment secrets.
 
 The script accepts any Python 3.11+ interpreter without hard-coding a patch version:
 
@@ -446,12 +485,13 @@ clinical_data_viewer/
   compare_engine/      streaming groups, weighted Hungarian matching, and variable comparison
   merge_datasets/      Merge configuration, join engine, source tracing, and temporary results
   workspace/           Folder Panel scanning, workspace favorites, and incremental SQLite persistence
+  integrations/p21/    P21 side-car host, snapshots, Result View, DM enrichment, and Excel export
   codegen/
     sas/               SAS generators, shared filter renderer, and Jinja2 templates for table modules
     r/                 PROC MEANS R generator and Jinja2 template
   ui/                  main window, dataset tabs, builders, Gallery, Shell Preview, and side panels
   assets/shells/       DOCX/PNG shell resources used by the Gallery
-  sas_reader.py        SAS7BDAT/XPT initial reads, background cache, and SQLite writes
+  sas_reader.py        SAS7BDAT/XPT initial reads, encoding fallback, background cache, and SQLite writes
   xpt_reader.py        sequential XPORT V5/V8 reader adapter
   data_store.py        paged SQLite data access shared by the Viewer and analysis modules
   sqlite_access.py     cross-platform SQLite URI and read-only connection handling
@@ -470,6 +510,8 @@ clinical_data_viewer/
   workers.py          QThreadPool/QRunnable background tasks
 assets/               source PNG and multi-size Windows ICO icon
 docs/                 designs, implementation playbooks, acceptance notes, shell DOCX files, and screenshots
+sidecars/
+  p21-issue-explorer/  optional P21 report import, matching, comparison, and standalone PyInstaller app
 tests/                engine, JSON, codegen, controller, workspace, UI, and packaging regression tests
 SASDataViewer.spec    Windows PyInstaller build configuration
 ```

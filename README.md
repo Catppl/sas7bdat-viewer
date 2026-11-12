@@ -8,8 +8,11 @@
 
 - [已实现功能](#已实现功能)
 - [Mini File Manager Workspace 集成](#mini-file-manager-workspace-集成)
+- [Table Shell Gallery](#table-shell-gallery)
+- [Baseline Characteristics Builder 模块](#baseline-characteristics-builder-模块)
+- [Change from Baseline 模块](#change-from-baseline-模块)
+- [Shift Table Builder 模块](#shift-table-builder-模块)
 - [PROC MEANS 模块](#proc-means-模块)
-  - [Table Shell Gallery](#table-shell-gallery)
   - [打开方式](#打开方式)
   - [计算范围](#计算范围)
   - [统计量](#统计量)
@@ -19,7 +22,6 @@
   - [Drill-down Query Tab](#drill-down-query-tab)
   - [PROC MEANS 限制](#proc-means-限制)
 - [Categorical Table 模块](#categorical-table-模块)
-- [Shift Table Builder 模块](#shift-table-builder-模块)
 - [AE Table Builder 模块](#ae-table-builder-模块)
 - [Listing Generator 模块](#listing-generator-模块)
 - [Rule-based Table 模块](#rule-based-table-模块)
@@ -31,8 +33,10 @@
   - [Compare Result](#compare-result)
   - [Compare Result 浏览和导出](#compare-result-浏览和导出)
   - [临时文件和安全限制](#临时文件和安全限制)
+- [P21 Issue Explorer 可选扩展](#p21-issue-explorer-可选扩展)
 - [用户使用说明](#用户使用说明)
   - [启动程序](#启动程序)
+  - [SAS Unicode 与 ENCODING=ANY](#sas-unicode-与-encodingany)
   - [常用操作](#常用操作)
   - [数据与临时文件](#数据与临时文件)
 - [Merge Datasets 模块](#merge-datasets-模块)
@@ -55,6 +59,7 @@
 - 关闭 Tab 清理对应副本；退出清理整个会话；启动时清理超过 24 小时且不属于仍在运行进程的异常退出遗留目录。
 - 大文件复制完成后立即显示首批数据：`.sas7bdat` 首批 5,000 行继续使用 pyreadstat；`.xpt` 首批 2,500 行使用顺序 XPORT reader。两种格式其余数据均按每批 20,000 行在后台写入本地缓存；缓存期间仍可浏览首批及随后到达的数据。
 - `.xpt` 原始文件超过 5 GB 时，数据表下方会显示英文 Submission warning。该提醒不阻止浏览；FDA 建议将超过 5 GB 的单个数据集拆分为不大于 5 GB 的文件后再提交。
+- `.sas7bdat` 首先按文件 metadata 自动解码；仅在读取发生编码错误时，依次尝试 UTF-8、Shift-JIS 和 Latin-1。该回退可打开部分由 SAS Unicode 生成且标记为 `ENCODING=ANY` 的数据集，并尽量保留英文列和可浏览性。
 - `QTableView + QAbstractTableModel` 虚拟行模型，每页默认 500 行、内存中只保留有限页面；可以直接滚动/跳到远端页面，不需要先加载前面的所有行。
 - 可折叠 Variables 面板、显示列勾选、Select All、变量定位、变量搜索，以及 Variable/Label/Type/Length/Format metadata。
 - 手写 SAS-like WHERE；支持列与常量或列与列比较，例如 `AESTDTC <= AEENDTC`。
@@ -69,6 +74,7 @@
 - 数值列右键提供 `PROC MEANS (Simple)`；`Tools > PROC MEANS Builder` 支持多 Analysis/BY/CLASS、NWAY missing group、long-format 临时结果 Tab、配置 JSON，以及 SAS / R Code Generator。`Tools > PROC MEANS Table Builder (Vertical)` 可按 Analysis Variable 生成临床纵向表：每个分析变量独立输出 n/Mean/SD/Median/Q1,Q3/Min,Max 统计行，Treatment/Visit 等分组横向展开，并支持 Population N、独立 Population Treatment、总 N、Item label 集中维护、Base Decimal Places、Long Result 和 SAS Code Generator。两种 Builder 均使用当前完整筛选结果。
 - `Tools > Categorical Table Builder` 可生成分类变量 treatment `n (%)` 临时结果 Tab，支持 Population N（独立 ADSL treatment/WHERE）、Non-missing N 和 Baseline + Postbaseline n1 三种分母、Total、单元格 drill-down、配置 JSON v1 和 SAS Code Generator。
 - `Tools > Baseline Characteristics Builder` 在单个 `Overall (N=xx)` 列中混排分类与连续项目。角色由用户通过 Add Categorical / Add Continuous 明确选择，存储类型来自变量元数据；字符变量只能作为分类项，数值变量可作为分类项或连续项。
+- `Tools > Change from Baseline Builder` 使用数据集中已有的 change variable 生成横向统计表，支持 Item/Row/Treatment、Dataset/Postbaseline WHERE、Total、统计量选择和小数位、长表、单元格 drill-down、配置 JSON 与 SAS Code Generator。
 - `Tools > Shift Table Builder` 按 Parameter、Visit 和 Treatment 生成 baseline grade 到 post-baseline grade 的受试者转移矩阵，支持 level 顺序/label、可选独立 Total、Population N、长表、cell/header drill-down、JSON v1 和 Jinja2 SAS Code Generator。
 - `Tools > Rule-based Table Builder` 可按多条 Item/Row Filter 生成 distinct `USUBJID` 的临床 `n (%)` 宽表，第一版支持 Population N、Non-missing N 和 Same-universe 三种独立分母，并可从 `View > Open Rule-based Long Result` 打开长表。
 - `Tools > AE Table Builder` 可按 SOC/PT 自动生成 Any AE、System Organ Class 和 Preferred Term 的 distinct `USUBJID` `n (%)` 宽表，同时保存长表、钻取结果和 `ae_table_config.json` v1。
@@ -77,6 +83,7 @@
 - 在行号区域用 `Ctrl+click` 可非连续选择 2–20 行，然后右键 Compare Selected Rows；程序比较所有变量，只在参与比较的行中用浅黄色标出有差异的单元格，并在右侧 Analysis > Row Comparison 列出各行值。
 - `Tools > Compare Datasets` 打开右侧比较面板；Main/QC 可从已打开 Tab 选择，也可 Browse 新的 `.sas7bdat` / `.xpt`。按 Group Variables 分组，以带权 Match Variables、数值 tolerance、Hungarian 全局一对一匹配、threshold 和 ambiguity margin 确定 observation 对应关系；Key Variables 只控制正式差异输出。结果写入会话临时 SQLite，以 Main/QC 相邻行的新 Tab 展示并高亮差异单元格，不生成 SAS 文件。
 - `Tools > Merge Datasets` 打开两数据集 Merge 面板；从已完成缓存的 Tab 选择 Left/Right，按一个或多个共同 BY Variables 执行 Left/Right/Inner/Full Join。运行前严格检查 BY 类型并检测 many-to-many，结果写入独立会话临时 SQLite，保留 `_MERGE_STATUS`、`_LEFT_SOURCE_ROW`、`_RIGHT_SOURCE_ROW` 来源追踪列，不应用输入 Tab 的 WHERE。
+- P21 扩展包提供独立的 `P21 Issue Explorer` side-car：导入 P21 Excel 报告后，可按 Domain/Rule ID 对当前已打开数据集进行 Record/Value matching，打开候选记录结果、比较新旧报告并导出带 P21 信息的 Excel；基础包不包含该入口。
 - Merge Result 保持 `kind="merge"`，但可继续作为 PROC MEANS、Categorical Table、Rule-based Table 和后续 Merge 的 analysis source；其他临时结果不会自动进入这些 source selector。
 - `Ctrl+F` 在当前筛选、排序结果的当前显示列中查找文本；`F3`/`Shift+F3` 查找下一个/上一个；`Ctrl+G` 按当前结果行号跳转。
 - Reload 从原始路径生成新副本，并尽量保留显示列、WHERE 输入和已应用筛选；大文件重新缓存完成后再应用 WHERE。
@@ -103,21 +110,23 @@ SASDataViewer.exe --workspace "C:\clinical\project\adam"
 
 当前版本已提供 `--workspace` 参数；该调用会打开一个新的 SASDataViewer 窗口并显示 Folder Panel，但不会自动打开或收藏目录中的数据集。详细设计见 [`docs/workspace-folder-view-design.md`](docs/workspace-folder-view-design.md)。
 
-## PROC MEANS 模块
-
-PROC MEANS 用于查看当前数据子集中的数值型变量统计结果。它只做只读分析，不修改原数据，也不会把结果写回 SAS7BDAT。当前提供 Simple 和 Builder 两种模式。
-
-`Tools > PROC MEANS Table Builder (Vertical)` 是独立的临床纵向表 Builder，不改变现有 Simple 或普通 Builder。可以选择多个 Analysis Variables、多个 Group Variables（例如 Treatment/Visit）和统计量，并通过 Up/Down 调整统计量顺序。每个分析变量形成一个 Item，Item label 可在 Builder 的集中配置框中按 `AVAL = Total Cholesterol (mmol/L)` 逐行维护；每个分析变量还可以单独设置 Base Decimal Places；`Q1`/`Q3` 与 `Min`/`Max` 会分别合并为一行。Population Dataset 可单独选择，Population Treatment Variable 可以与分析数据集的 Treatment Variable 不同；未选择 Population Dataset 时运行前会提示，确认后使用当前 Analysis Dataset 计算表头 N。Population 中发现缺失 treatment 会阻止运行，并提示在 Population WHERE 中补充非缺失条件。结果为临时 SQLite Tab，同时保存 `proc_means_vertical_config.json`，可从 `View > Open PROC MEANS Vertical Long Result` 打开长表；`SAS Code Generator…` 可生成可复用的纵向 PROC MEANS 程序，Merge Result 暂不支持 SAS 生成。
-
-### Table Shell Gallery
+## Table Shell Gallery
 
 `Tools > Table Shell Gallery` 会以独立的大窗口展示当前可用的 table shell。卡片使用 shell 缩略图（尚未提供图片时显示统一占位图）；点击卡片可先预览，确认后再进入对应 Builder。当前 Gallery 包含纵向 PROC MEANS、Baseline Characteristics、Change from Baseline、Categorical、Rule-based、AE Table 和 Shift from Baseline，不包含 Listing 或普通 PROC MEANS Builder。
 
-### Baseline Characteristics Builder
+## Baseline Characteristics Builder 模块
 
 `Tools > Baseline Characteristics Builder` 是独立的混合型 table-shell 模块。它要求筛选后的分析集每个非缺失 `USUBJID` 只有一行；缺失或重复 participant ID 会阻止运行。分类项按 distinct participant 计算 `n (%)`，缺失 level 不展示，支持 runtime raw-value 升序或自定义 raw-value 顺序；连续项固定输出 n、Mean、SD、Median、Q1/Q3、Min/Max，使用 sample SD 与 QNTLDEF=5。每项可设置显示 label，连续项还可设置 unit 以及各统计量的 Auto/0–4 小数。
 
 结果包含默认临床宽表、可从 `View > Open Baseline Characteristics Long Result` 打开的权威长表、`baseline_characteristics_config.json` v1 和 raw-value cell mapping。双击分类单元格可查看 numerator 或 denominator participants；双击连续单元格可查看该变量非缺失的 source rows。物理 SAS source 可以通过 Jinja2 生成 SAS；Merge source 只能运行 Python reference engine，SAS Code Generator 禁用。Shell Preview 与 Gallery 使用 `docs/baseline-characteristics-shell.docx` 的 packaged DOCX/PNG，shell 不显示 footnote。
+
+## Change from Baseline 模块
+
+从 `Tools > Change from Baseline Builder` 或 Gallery 的同名卡片打开。该模块直接使用数据集中已有的 numeric change variable，不在 Viewer 内重新推导 baseline。用户可选择 Item、可选 Treatment、一个或多个 Row Variables，并分别设置 Dataset WHERE 与 Postbaseline WHERE；Row Variables 支持排序，Item label 可集中按 `value=label` 维护。
+
+统计量可自由选择，按 n、Mean、SD、Median、Q1、Q3、Min、Max 的固定顺序显示；除 n 外可分别设置 0–4 位小数。Treatment 横向展开时可选择是否重算 Total；缺失 change 不参与统计，缺失 subject 被排除，缺失 treatment 会阻止运行。发现重复 change records 时会提醒但不擅自取最大值或第一条。
+
+Run 生成临床宽表、权威 long result 和 `change_from_baseline_config.json` v1。双击统计单元格可打开 contributing records 或 distinct subjects；物理 SAS7BDAT source 可通过 Jinja2 生成 SAS，Merge Result 只支持 Python reference engine。Viewer 只预览或保存生成的程序，不执行 SAS。
 
 ## Shift Table Builder 模块
 
@@ -126,6 +135,12 @@ PROC MEANS 用于查看当前数据子集中的数值型变量统计结果。它
 每个 cell 使用 distinct Subject `n (%)`。分母是当前 Parameter × Visit × Treatment 中 baseline/post grade 都非缺失的 distinct subjects；行 Total、列 Total、grand Total 和可选 Treatment Total 均独立重算，不能相加得到。Population Dataset 可独立选择并按 treatment 计算表头 N；未选择时会询问是否用分析数据集。缺失 grade 不作为 v1 的行/列，结果会显示排除摘要。Subject × Parameter × Visit × Treatment 有多条记录时会警告；确认继续后不会自动取最大值或第一条，因此同一 subject 可能进入多个 cell。
 
 Run 生成临时 wide result、权威 long result 和 `shift_table_config.json`。双击或右键结果 cell 可查看对应分析记录；双击 treatment header 可查看 Population N 来源。`SAS Code Generator…` 只支持物理 SAS7BDAT source，读取同一 JSON contract 并通过 Jinja2 生成 `work.shift_table` 与 `work.shift_table_long`；Viewer 不执行 SAS。可编辑 shell 源位于 `docs/shift-table-shell.docx`，Gallery 使用 packaged DOCX/PNG。
+
+## PROC MEANS 模块
+
+PROC MEANS 用于查看当前数据子集中的数值型变量统计结果。它只做只读分析，不修改原数据，也不会把结果写回 SAS7BDAT。当前提供 Simple、普通 Builder 和独立的 Vertical Table Builder。
+
+`Tools > PROC MEANS Table Builder (Vertical)` 是独立的临床纵向表 Builder，不改变现有 Simple 或普通 Builder。可以选择多个 Analysis Variables、多个 Group Variables（例如 Treatment/Visit）和统计量，并通过 Up/Down 调整统计量顺序。每个分析变量形成一个 Item，Item label 可在 Builder 的集中配置框中按 `AVAL = Total Cholesterol (mmol/L)` 逐行维护；每个分析变量还可以单独设置 Base Decimal Places；`Q1`/`Q3`、`Min`/`Max` 和 95% CI Mean 会分别合并为一行。Population Dataset 可单独选择，Population Treatment Variable 可以与分析数据集的 Treatment Variable 不同；未选择 Population Dataset 时运行前会提示，确认后使用当前 Analysis Dataset 计算表头 N。结果为临时 SQLite Tab，同时保存 `proc_means_vertical_config.json`，可从 `View > Open PROC MEANS Vertical Long Result` 打开长表；`SAS Code Generator…` 可生成可复用的纵向 PROC MEANS 程序，Merge Result 暂不支持 SAS 生成。
 
 ### 打开方式
 
@@ -489,6 +504,14 @@ Compare Result 复用普通 Dataset Tab 的以下能力：
 - 单个相同 group 默认最多允许 2,000 条 Main+QC 记录和 1,000,000 个候选组合；超过限制会指出具体 group 并停止，而不会让界面因超大 cost matrix 长时间无响应。
 - Dataset Compare 在 Qt 后台线程运行，不阻塞主界面。
 
+## P21 Issue Explorer 可选扩展
+
+P21 Issue Explorer 是与 Viewer 分离运行的可选 side-car。只有使用 `scripts/build_windows.ps1 -IncludeP21` 生成的扩展包，并且 manifest 与 executable 完整性检查通过时，`Tools > P21 Issue Explorer` 才会显示；基础包不会加载或显示该入口。
+
+Explorer 可导入 P21 Excel report，自动定位 `Issue Details` worksheet 及表头，并按 Domain 与 Rule ID 展示 issue、规则摘要和候选记录。它通过本机认证 IPC 向 Viewer 请求已打开数据集的只读 snapshot，支持 character、numeric、DTC 与 missing value 的 Value Match，以及依赖报告记录号的 Record Match。Record Match 只有在 P21 report 与当前数据集使用相同数据版本和行顺序时才可作为可靠参照。
+
+用户可把候选记录打开为 Viewer 中的 `P21 Result View`，也可导出包含 P21 Record、Message、Match Status 和当前数据变量的 Excel。报告中引用 `DM:变量名` 时，结果视图与 Excel 可按 `USUBJID` 补充对应的 `DM_` 列，但这些补充列不参与 issue matching。扩展还支持比较 latest/previous report；所有数据交换均使用会话临时 snapshot，关闭进程后按生命周期清理。
+
 ## 用户使用说明
 
 ### 启动程序
@@ -504,6 +527,18 @@ python -m clinical_data_viewer
 ```
 
 运行不依赖 SAS，也不会执行 SAS 程序。pyreadstat 对自定义 format catalog、特殊 missing、编码和某些日期显示方式可能与 SAS 本身不同；本工具定位为只读日常浏览器，不用于监管输出计算。
+
+### SAS Unicode 与 ENCODING=ANY
+
+Viewer 正常情况下完全沿用 `.sas7bdat` metadata 中的编码信息。只有 pyreadstat 因字符解码失败而无法打开文件时，才按以下顺序重试：
+
+1. UTF-8；
+2. Shift-JIS（常见于含 MedDRA/J 日文文本的数据）；
+3. Latin-1，作为最后的 byte-preserving 打开方式。
+
+这套回退不会改变能够正常读取的数据集，也不会修改源文件。`ENCODING=ANY` 只表示 SAS 不执行 transcoding，并没有告诉 Viewer 字符实际使用哪种编码；因此同一数据集中混合 UTF-8、Shift-JIS 或其他字节序列时，任何“整文件单一编码”都可能无法正确显示全部文本。
+
+使用 Latin-1 回退时，ASCII 英文、数字和常见符号通常仍可阅读，但日文可能显示为乱码。此模式的目标是让数据集先成功打开，以便查看 metadata、英文变量和非日文列；日文内容仍应回到产生该数据集的 SAS Unicode 环境核对。首批数据和后台分块缓存使用同一套重试策略，避免出现“能打开首屏、继续缓存后失败”的不一致。
 
 ### 常用操作
 
@@ -541,6 +576,7 @@ python -m clinical_data_viewer
 | 行比较 | 按住 `Ctrl` 选择多个行号 → 右键 Compare | 只高亮选中行中有差异的列。 |
 | 数据集比较 | `Tools > Compare Datasets` | 选择 Main/QC，生成临时 Compare Result Tab；支持筛选、排序、源行跳转和 CSV。 |
 | 数据集合并 | `Tools > Merge Datasets` | 选择 Left/Right、共同 BY 和四种 Join，检测类型/重复 key，生成带状态与来源行的临时 Merge Result Tab。 |
+| P21 issue 检查 | P21 扩展包中的 `Tools > P21 Issue Explorer` | 导入 P21 report，按 Domain/Rule 匹配当前已打开的数据集；基础包不显示该入口。 |
 | 导出 CSV | `Export CSV` | 导出当前筛选结果、当前显示列和当前排序；使用 UTF-8 BOM。 |
 | 导出 Excel | `Export Excel` | 导出 `Export Info`（来源、已应用筛选、排序与保留列）、`Metadata`（全部变量并标明是否导出）、`Data`（全部筛选行与保留列）。保留高亮，SAS 日期/时间写为 Excel 日期/时间；预计数据超过 100 MB 时先确认。 |
 | 重新加载 | `Reload` | 从原始路径重新生成临时副本，并尽量保留 WHERE 和显示列。 |
@@ -843,12 +879,13 @@ clinical_data_viewer/
   compare_engine/      分组流式读取、加权成本、Hungarian 匹配与逐变量比较
   merge_datasets/      Merge 配置、join engine、来源追踪与临时结果
   workspace/           Folder Panel、非递归扫描、Workspace 收藏及 SQLite 增量保存
+  integrations/p21/    P21 side-car host、snapshot、Result View、DM enrichment 与 Excel export
   codegen/
     sas/               各表模块的 SAS Generator、共享 filter renderer 与 Jinja2 模板
     r/                 PROC MEANS R Generator 与 Jinja2 模板
   ui/                  主窗口、数据 Tab、各 Builder、Gallery、Shell Preview 与左右面板
   assets/shells/       Gallery 使用的 shell DOCX/PNG 资源
-  sas_reader.py        SAS7BDAT/XPT 首批读取、后台缓存与 SQLite 写入
+  sas_reader.py        SAS7BDAT/XPT 首批读取、编码回退、后台缓存与 SQLite 写入
   xpt_reader.py        XPORT V5/V8 顺序读取 adapter
   data_store.py        Viewer 与分析模块共用的分页 SQLite 数据访问
   sqlite_access.py     跨平台 SQLite URI/只读连接处理
@@ -867,6 +904,8 @@ clinical_data_viewer/
   workers.py          QThreadPool/QRunnable 后台任务
 assets/               应用原始 PNG 与多尺寸 Windows ICO 图标
 docs/                 设计文档、施工手册、验收说明、shell DOCX 与界面截图
+sidecars/
+  p21-issue-explorer/  可选 P21 report 导入、matching、比较及独立 PyInstaller 程序
 tests/                Engine、JSON、codegen、Controller、Workspace、UI 与打包回归测试
 SASDataViewer.spec    Windows PyInstaller 打包配置
 ```
