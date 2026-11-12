@@ -82,7 +82,7 @@ class SasDatasetReader:
             "disable_datetime_conversion": True,
             "user_missing": True,
         }
-        if encoding:
+        if encoding and encoding.casefold() != "any":
             options["encoding"] = encoding
         return options
 
@@ -90,11 +90,19 @@ class SasDatasetReader:
     def _read_sas7bdat(pyreadstat, dataset_path: Path, **options):
         try:
             return pyreadstat.read_sas7bdat(str(dataset_path), **options)
-        except pyreadstat.ReadstatError as error:
-            if "invalid byte sequence" not in str(error).casefold():
+        except (pyreadstat.ReadstatError, UnicodeDecodeError) as error:
+            if isinstance(error, pyreadstat.ReadstatError) and (
+                "invalid byte sequence" not in str(error).casefold()
+            ):
                 raise
-            retry_options = {**options, "encoding": "UTF-8"}
-            return pyreadstat.read_sas7bdat(str(dataset_path), **retry_options)
+            try:
+                return pyreadstat.read_sas7bdat(
+                    str(dataset_path), **{**options, "encoding": "UTF-8"}
+                )
+            except (pyreadstat.ReadstatError, UnicodeDecodeError):
+                return pyreadstat.read_sas7bdat(
+                    str(dataset_path), **{**options, "encoding": "SHIFT_JIS"}
+                )
 
     def load(
         self, source_path: Path, progress: ProgressCallback | None = None
@@ -278,48 +286,51 @@ class SasDatasetReader:
         cached_rows = handle.cached_row_count
         total_hint = handle.metadata.row_count if handle.total_rows_known else None
         connection = sqlite3.connect(handle.database_path)
+
+        def append_chunks(encoding: str | None) -> None:
+            nonlocal cached_rows
+            reader = pyreadstat.read_file_in_chunks(
+                pyreadstat.read_sas7bdat,
+                str(handle.temporary_path),
+                chunksize=self.cache_chunk_size,
+                offset=handle.cached_row_count,
+                **self._read_options(encoding),
+            )
+            for chunk, _meta in reader:
+                chunk_length = self._mapping_length(chunk)
+                self._insert_rows(connection, names, self._mapping_rows(chunk, names))
+                cached_rows += chunk_length
+                self._commit_cache_progress(connection, cached_rows)
+                self._report_cache_progress(notify, report_cache, cached_rows, total_hint)
+
         try:
-            try:
-                reader = pyreadstat.read_file_in_chunks(
-                    pyreadstat.read_sas7bdat,
-                    str(handle.temporary_path),
-                    chunksize=self.cache_chunk_size,
-                    offset=cached_rows,
-                    **self._read_options(handle.metadata.file_encoding),
-                )
-                for chunk, _meta in reader:
-                    chunk_length = self._mapping_length(chunk)
-                    self._insert_rows(connection, names, self._mapping_rows(chunk, names))
-                    cached_rows += chunk_length
-                    self._commit_cache_progress(connection, cached_rows)
-                    self._report_cache_progress(
-                        notify, report_cache, cached_rows, total_hint
+            source_encoding = handle.metadata.file_encoding
+            if source_encoding and source_encoding.casefold() == "any":
+                source_encoding = None
+            encodings = tuple(dict.fromkeys((source_encoding, "UTF-8", "SHIFT_JIS")))
+            for attempt, encoding in enumerate(encodings):
+                try:
+                    append_chunks(encoding)
+                    break
+                except (pyreadstat.ReadstatError, UnicodeDecodeError) as error:
+                    if isinstance(error, pyreadstat.ReadstatError) and (
+                        "invalid byte sequence" not in str(error).casefold()
+                    ):
+                        raise
+                    if attempt == len(encodings) - 1:
+                        raise
+                    # A failed attempt may already have committed earlier chunks.
+                    # Remove them before retrying from the original cache offset.
+                    cached_rows = handle.cached_row_count
+                    connection.execute(
+                        "DELETE FROM dataset WHERE _source_row > ?",
+                        (handle.cached_row_count,),
                     )
-            except pyreadstat.ReadstatError as error:
-                if "invalid byte sequence" not in str(error).casefold():
-                    raise
-                connection.execute("DELETE FROM dataset WHERE _source_row > ?", (handle.cached_row_count,))
-                connection.execute(
-                    "UPDATE cache_info SET cached_rows = ?, complete = 0",
-                    (handle.cached_row_count,),
-                )
-                connection.commit()
-                cached_rows = handle.cached_row_count
-                reader = pyreadstat.read_file_in_chunks(
-                    pyreadstat.read_sas7bdat,
-                    str(handle.temporary_path),
-                    chunksize=self.cache_chunk_size,
-                    offset=cached_rows,
-                    **self._read_options("UTF-8"),
-                )
-                for chunk, _meta in reader:
-                    chunk_length = self._mapping_length(chunk)
-                    self._insert_rows(connection, names, self._mapping_rows(chunk, names))
-                    cached_rows += chunk_length
-                    self._commit_cache_progress(connection, cached_rows)
-                    self._report_cache_progress(
-                        notify, report_cache, cached_rows, total_hint
+                    connection.execute(
+                        "UPDATE cache_info SET cached_rows = ?, complete = 0",
+                        (handle.cached_row_count,),
                     )
+                    connection.commit()
         finally:
             connection.close()
         return self._finish_cache(handle, cached_rows, report_cache)

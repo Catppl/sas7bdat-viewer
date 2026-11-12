@@ -230,7 +230,7 @@ class SasReaderTests(unittest.TestCase):
                 self.calls.append(("sas7bdat", kwargs))
                 self.read_paths.append(Path(dataset).resolve())
                 if kwargs.get("metadataonly"):
-                    if kwargs.get("encoding") != "UTF-8":
+                    if kwargs.get("encoding") != "SHIFT_JIS":
                         raise self.ReadstatError(
                             "Unable to convert string to the requested encoding (invalid byte sequence)"
                         )
@@ -241,11 +241,11 @@ class SasReaderTests(unittest.TestCase):
                         variable_storage_width={"TERM": 40},
                         original_variable_types={"TERM": "$40."},
                         number_rows=1,
-                        file_encoding="UTF-8",
+                        file_encoding="any",
                     )
                 if kwargs.get("row_limit"):
                     return {"TERM": ["\u65e5\u672c\u8a9e"]}, SimpleNamespace(
-                        file_encoding="UTF-8"
+                        file_encoding="any"
                     )
                 raise AssertionError("Unexpected direct data read")
 
@@ -259,9 +259,11 @@ class SasReaderTests(unittest.TestCase):
                 "clinical_data_viewer.sas_reader._import_pyreadstat", return_value=fake
             ):
                 handle = SasDatasetReader(manager, chunk_size=2).load_initial(source)
-            self.assertEqual(handle.metadata.file_encoding, "UTF-8")
+            self.assertEqual(handle.metadata.file_encoding, "any")
             self.assertEqual(fake.calls[0][1].get("encoding"), None)
             self.assertEqual(fake.calls[1][1].get("encoding"), "UTF-8")
+            self.assertEqual(fake.calls[2][1].get("encoding"), "SHIFT_JIS")
+            self.assertEqual(fake.calls[3][1].get("encoding"), None)
             self.assertEqual(handle.cached_row_count, 1)
             manager.cleanup()
 
