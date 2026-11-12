@@ -100,9 +100,14 @@ class SasDatasetReader:
                     str(dataset_path), **{**options, "encoding": "UTF-8"}
                 )
             except (pyreadstat.ReadstatError, UnicodeDecodeError):
-                return pyreadstat.read_sas7bdat(
-                    str(dataset_path), **{**options, "encoding": "SHIFT_JIS"}
-                )
+                try:
+                    return pyreadstat.read_sas7bdat(
+                        str(dataset_path), **{**options, "encoding": "SHIFT_JIS"}
+                    )
+                except (pyreadstat.ReadstatError, UnicodeDecodeError):
+                    return pyreadstat.read_sas7bdat(
+                        str(dataset_path), **{**options, "encoding": "LATIN1"}
+                    )
 
     def load(
         self, source_path: Path, progress: ProgressCallback | None = None
@@ -307,7 +312,9 @@ class SasDatasetReader:
             source_encoding = handle.metadata.file_encoding
             if source_encoding and source_encoding.casefold() == "any":
                 source_encoding = None
-            encodings = tuple(dict.fromkeys((source_encoding, "UTF-8", "SHIFT_JIS")))
+            encodings = tuple(
+                dict.fromkeys((source_encoding, "UTF-8", "SHIFT_JIS", "LATIN1"))
+            )
             for attempt, encoding in enumerate(encodings):
                 try:
                     append_chunks(encoding)

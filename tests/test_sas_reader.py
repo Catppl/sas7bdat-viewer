@@ -267,6 +267,47 @@ class SasReaderTests(unittest.TestCase):
             self.assertEqual(handle.cached_row_count, 1)
             manager.cleanup()
 
+    def test_sas7bdat_can_open_with_lossless_latin1_fallback(self) -> None:
+        class AnyEncodingPyreadstat(FakePyreadstat):
+            def read_sas7bdat(self, dataset, **kwargs):
+                self.calls.append(("sas7bdat", kwargs))
+                self.read_paths.append(Path(dataset).resolve())
+                encoding = kwargs.get("encoding")
+                if encoding != "LATIN1":
+                    raise self.ReadstatError(
+                        "Unable to convert string to the requested encoding (invalid byte sequence)"
+                    )
+                if kwargs.get("metadataonly"):
+                    return {}, SimpleNamespace(
+                        column_names=["PT_KANJI"],
+                        column_labels=["\u65e5\u672c\u8a9e"],
+                        readstat_variable_types={"PT_KANJI": "string"},
+                        variable_storage_width={"PT_KANJI": 40},
+                        original_variable_types={"PT_KANJI": "$40."},
+                        number_rows=1,
+                        file_encoding="any",
+                    )
+                if kwargs.get("row_limit"):
+                    return {"PT_KANJI": ["\u00e6\u2014\u00a5"]}, SimpleNamespace(
+                        file_encoding="any"
+                    )
+                raise AssertionError("Unexpected direct data read")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "meddra_any.sas7bdat"
+            source.write_bytes(b"sas fixture placeholder")
+            manager = TempManager(root / "temp")
+            fake = AnyEncodingPyreadstat(source)
+            with patch(
+                "clinical_data_viewer.sas_reader._import_pyreadstat", return_value=fake
+            ):
+                handle = SasDatasetReader(manager, chunk_size=2).load_initial(source)
+            self.assertEqual(handle.metadata.file_encoding, "any")
+            self.assertEqual(handle.cached_row_count, 1)
+            self.assertEqual(fake.calls[3][1].get("encoding"), "LATIN1")
+            manager.cleanup()
+
     def test_default_chunk_sizes_are_format_specific(self) -> None:
         reader = SasDatasetReader(
             TempManager(Path(tempfile.gettempdir()) / "reader-test")
