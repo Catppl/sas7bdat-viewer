@@ -31,6 +31,11 @@ SHELL_ASSETS = (
         "ae_soc_pt.png",
     ),
     (
+        "ae-soc-pt-worst-grade-shell.docx",
+        "ae_soc_pt_worst_grade.docx",
+        "ae_soc_pt_worst_grade.png",
+    ),
+    (
         "categorical-adsl-shell.docx",
         "categorical_adsl.docx",
         "categorical_adsl.png",

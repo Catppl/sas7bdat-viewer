@@ -31,6 +31,7 @@ class TableShell:
     preview_path: str | None = None
     tags: tuple[str, ...] = ()
     preview_paths: tuple[str, ...] = ()
+    preview_routes: tuple[str, ...] = ()
 
     @property
     def all_tags(self) -> tuple[str, ...]:
@@ -41,6 +42,11 @@ class TableShell:
         if self.preview_paths:
             return self.preview_paths
         return (self.preview_path,) if self.preview_path else ()
+
+    def route_for_page(self, index: int) -> str:
+        if index < len(self.preview_routes):
+            return self.preview_routes[index]
+        return self.key
 
 
 TABLE_SHELLS = (
@@ -95,6 +101,11 @@ TABLE_SHELLS = (
         "Safety",
         "clinical_data_viewer/assets/shells/ae_soc_pt.png",
         ("Categorical",),
+        (
+            "clinical_data_viewer/assets/shells/ae_soc_pt.png",
+            "clinical_data_viewer/assets/shells/ae_soc_pt_worst_grade.png",
+        ),
+        ("ae_table", "ae_table_worst_grade"),
     ),
     TableShell(
         "shift_table",
@@ -321,7 +332,7 @@ class _ShellPreviewDialog(QDialog):
         self._next_button.setEnabled(self._page_index < page_count - 1)
 
     def _open_builder(self) -> None:
-        self.builder_requested.emit(self.shell.key)
+        self.builder_requested.emit(self.shell.route_for_page(self._page_index))
         self.accept()
 
 

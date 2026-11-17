@@ -39,6 +39,14 @@ class AeTableBuilderSelection:
     percent_digits: int
     soc_missing_policy: str
     pt_missing_policy: str
+    layout: str = "soc_pt"
+    grade_variable: str = ""
+    grade_levels_text: str = ""
+    fatal_variable: str = ""
+    fatal_value_text: str = ""
+    fatal_label: str = "Fatal"
+    thresholds_text: str = ""
+    grade_missing_label: str = "Missing"
 
 
 class AeTableBuilder(QWidget):
@@ -76,6 +84,13 @@ class AeTableBuilder(QWidget):
         self.source_label = QLabel("Select a fully loaded source dataset.")
         self.source_label.setWordWrap(True)
         form.addRow(self.source_label)
+        self.layout_mode = ClickOnlyComboBox()
+        self.layout_mode.addItem("SOC / Preferred Term", "soc_pt")
+        self.layout_mode.addItem(
+            "SOC / Preferred Term / Worst Grade", "soc_pt_worst_grade"
+        )
+        self.layout_mode.currentIndexChanged.connect(self._sync_layout_mode)
+        form.addRow("Table layout", self.layout_mode)
         self.treatment = ClickOnlyComboBox()
         self.treatment.currentIndexChanged.connect(self._source_treatment_changed)
         form.addRow("Treatment variable", self.treatment)
@@ -119,6 +134,38 @@ class AeTableBuilder(QWidget):
         )
         f.addWidget(self.dataset_filter)
         layout.addWidget(filters)
+        self.grade_options = QGroupBox("Worst Grade")
+        gf = QFormLayout(self.grade_options)
+        self.grade_variable = ClickOnlyComboBox()
+        gf.addRow("Grade variable", self.grade_variable)
+        self.grade_levels = QPlainTextEdit()
+        self.grade_levels.setPlaceholderText(
+            "One ordered level per line, for example:\n"
+            "1=Grade = 1\n2=Grade = 2\n3=Grade = 3\n4=Grade = 4"
+        )
+        self.grade_levels.setPlainText(
+            "1=Grade = 1\n2=Grade = 2\n3=Grade = 3\n4=Grade = 4"
+        )
+        self.grade_levels.setMaximumHeight(108)
+        gf.addRow("Grade levels", self.grade_levels)
+        self.fatal_variable = ClickOnlyComboBox()
+        gf.addRow("Fatal variable", self.fatal_variable)
+        self.fatal_value = QLineEdit("FATAL")
+        gf.addRow("Fatal value", self.fatal_value)
+        self.fatal_label = QLineEdit("Fatal")
+        gf.addRow("Fatal label", self.fatal_label)
+        self.grade_thresholds = QPlainTextEdit()
+        self.grade_thresholds.setPlaceholderText(
+            "Rank=label, one threshold per line"
+        )
+        self.grade_thresholds.setPlainText(
+            "2=Grade ≥ 2\n3=Grade ≥ 3\n4=Grade ≥ 4"
+        )
+        self.grade_thresholds.setMaximumHeight(86)
+        gf.addRow("Threshold rows", self.grade_thresholds)
+        self.grade_missing_label = QLineEdit("Missing")
+        gf.addRow("Missing label", self.grade_missing_label)
+        layout.addWidget(self.grade_options)
         denom = QGroupBox("Denominator")
         df = QFormLayout(denom)
         self.denominator_type = ClickOnlyComboBox()
@@ -178,6 +225,7 @@ class AeTableBuilder(QWidget):
         buttons.addWidget(self.run_button, 1)
         outer.addLayout(buttons)
         self._sync_denominator()
+        self._sync_layout_mode()
         self.set_dataset(None, "")
 
     def set_source_datasets(self, datasets, selected=None) -> None:
@@ -199,6 +247,8 @@ class AeTableBuilder(QWidget):
                 "pt": self.pt.currentText(),
                 "soc_missing_policy": self.soc_missing_policy.currentData(),
                 "pt_missing_policy": self.pt_missing_policy.currentData(),
+                "grade": self.grade_variable.currentText(),
+                "fatal": self.fatal_variable.currentText(),
             }
             self._metadata = metadata
             if self._filter_text == self._source_filter_snapshot:
@@ -214,6 +264,12 @@ class AeTableBuilder(QWidget):
                 ),
                 ("soc", self.soc, ("AEBODSYS",)),
                 ("pt", self.pt, ("AEDECOD",)),
+                (
+                    "grade",
+                    self.grade_variable,
+                    ("AETOXGR", "AETOXGRN", "ATOXGR", "ATOXGRN"),
+                ),
+                ("fatal", self.fatal_variable, ("AEOUT",)),
             ):
                 combo.clear()
                 combo.addItems(names)
@@ -335,6 +391,16 @@ class AeTableBuilder(QWidget):
         self.population_treatment.setEnabled(population and not self._busy)
         self.population_where.setEnabled(population and not self._busy)
 
+    def _sync_layout_mode(self):
+        self.grade_options.setVisible(
+            self.layout_mode.currentData() == "soc_pt_worst_grade"
+        )
+
+    def set_layout_mode(self, mode: str) -> None:
+        index = self.layout_mode.findData(mode)
+        if index >= 0:
+            self.layout_mode.setCurrentIndex(index)
+
     def set_busy(self, busy: bool, message: str = ""):
         self._busy = busy
         self.source_selector.setEnabled(not busy)
@@ -379,6 +445,14 @@ class AeTableBuilder(QWidget):
             self.percent_digits.value(),
             self.soc_missing_policy.currentData(),
             self.pt_missing_policy.currentData(),
+            self.layout_mode.currentData(),
+            self.grade_variable.currentText(),
+            self.grade_levels.toPlainText().strip(),
+            self.fatal_variable.currentText(),
+            self.fatal_value.text().strip(),
+            self.fatal_label.text().strip() or "Fatal",
+            self.grade_thresholds.toPlainText().strip(),
+            self.grade_missing_label.text().strip() or "Missing",
         )
 
     def _run(self):

@@ -141,6 +141,8 @@ class AnalysisControllerHost(Protocol):
 
     def show_ae_table_builder(self) -> None: ...
 
+    def show_ae_worst_grade_builder(self) -> None: ...
+
 
 class AnalysisController(QObject):
     """Coordinate Analysis UI workflows.
@@ -619,6 +621,9 @@ class AnalysisController(QObject):
     def show_ae_table_builder(self) -> None:
         self.ae_table.show_ae_table_builder()
 
+    def show_ae_worst_grade_builder(self) -> None:
+        self.ae_table.show_ae_worst_grade_builder()
+
     def clear_ae_table_source(self) -> None:
         self.ae_table.clear_ae_table_source()
 
@@ -674,6 +679,7 @@ class AnalysisController(QObject):
             "categorical": "show_categorical_builder",
             "rule_based": "show_rule_based_builder",
             "ae_table": "show_ae_table_builder",
+            "ae_table_worst_grade": "show_ae_worst_grade_builder",
         }
         fallback_routes = {
             "proc_means_vertical": self.proc_means_vertical.show_builder,
@@ -681,6 +687,7 @@ class AnalysisController(QObject):
             "categorical": self.categorical.show_categorical_builder,
             "rule_based": self.rule_based.show_rule_based_builder,
             "ae_table": self.ae_table.show_ae_table_builder,
+            "ae_table_worst_grade": self.ae_table.show_ae_worst_grade_builder,
         }
         baseline = getattr(self, "baseline_characteristics", None)
         if baseline is not None:

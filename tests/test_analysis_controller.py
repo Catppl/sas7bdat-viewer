@@ -60,6 +60,7 @@ class AnalysisControllerTests(unittest.TestCase):
                 "show_categorical_builder",
                 "show_rule_based_builder",
                 "show_ae_table_builder",
+                "show_ae_worst_grade_builder",
                 "show_shift_table_builder",
             )
         }
@@ -81,6 +82,7 @@ class AnalysisControllerTests(unittest.TestCase):
             "categorical": "show_categorical_builder",
             "rule_based": "show_rule_based_builder",
             "ae_table": "show_ae_table_builder",
+            "ae_table_worst_grade": "show_ae_worst_grade_builder",
             "shift_table": "show_shift_table_builder",
         }
         for key, method_name in routes.items():

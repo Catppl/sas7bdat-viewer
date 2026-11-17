@@ -101,6 +101,33 @@ class TableShellGalleryTests(unittest.TestCase):
         gallery.close()
         self.application.processEvents()
 
+    def test_ae_second_shell_page_opens_worst_grade_layout(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton
+
+        from clinical_data_viewer.ui.table_shell_gallery import (
+            TableShellGalleryDialog,
+        )
+
+        gallery = TableShellGalleryDialog()
+        requests: list[str] = []
+        gallery.builder_requested.connect(requests.append)
+        card = next(card for card in gallery._cards if card.shell.key == "ae_table")
+        self.assertEqual(len(card.shell.all_preview_paths), 2)
+        QTest.mouseClick(card, Qt.LeftButton)
+        assert gallery._preview_dialog is not None
+        gallery._preview_dialog._next_button.click()
+        open_button = next(
+            button
+            for button in gallery._preview_dialog.findChildren(QPushButton)
+            if button.text() == "Open Builder"
+        )
+        open_button.click()
+        self.assertEqual(requests, ["ae_table_worst_grade"])
+        gallery.close()
+        self.application.processEvents()
+
     def test_card_click_opens_preview_and_preview_confirms_builder(self) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

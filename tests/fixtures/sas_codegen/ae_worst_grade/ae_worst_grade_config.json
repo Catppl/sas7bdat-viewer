@@ -1,0 +1,274 @@
+{
+  "type": "ae_soc_pt_worst_grade_table",
+  "version": 1,
+  "input": {
+    "kind": "sas",
+    "format": "sas7bdat",
+    "dataset": "ADAE",
+    "source_path": "/data/analysis/adam/adae.sas7bdat",
+    "source_directory": "/data/analysis/adam"
+  },
+  "variables": {
+    "USUBJID": {
+      "type": "character",
+      "label": "Unique Subject Identifier",
+      "length": 40,
+      "format": ""
+    },
+    "TRT01A": {
+      "type": "character",
+      "label": "Actual Treatment",
+      "length": 40,
+      "format": ""
+    },
+    "TRTEMFL": {
+      "type": "character",
+      "label": "Treatment-Emergent Flag",
+      "length": 1,
+      "format": ""
+    },
+    "AEBODSYS": {
+      "type": "character",
+      "label": "System Organ Class",
+      "length": 200,
+      "format": ""
+    },
+    "AEDECOD": {
+      "type": "character",
+      "label": "Preferred Term",
+      "length": 200,
+      "format": ""
+    },
+    "AETOXGR": {
+      "type": "character",
+      "label": "Toxicity Grade",
+      "length": 8,
+      "format": ""
+    },
+    "AEOUT": {
+      "type": "character",
+      "label": "Outcome",
+      "length": 40,
+      "format": ""
+    }
+  },
+  "dataset_filter": {
+    "language": "sas_like",
+    "text": "TRTEMFL = \"Y\"",
+    "ast": {
+      "type": "comparison",
+      "operator": "=",
+      "operand": {
+        "type": "literal",
+        "value_type": "character",
+        "value": "Y"
+      },
+      "prefix": false,
+      "variable": "TRTEMFL"
+    }
+  },
+  "hierarchy": {
+    "type": "soc_pt_worst_grade",
+    "soc_variable": "AEBODSYS",
+    "pt_variable": "AEDECOD",
+    "missing": {
+      "label": "Uncoded",
+      "policy": "exclude",
+      "soc_policy": "exclude",
+      "pt_policy": "exclude"
+    }
+  },
+  "count": {
+    "type": "distinct",
+    "variable": "USUBJID"
+  },
+  "treatment": {
+    "variable": "TRT01A",
+    "missing_policy": "error",
+    "level_order": "resolved",
+    "resolved_levels": [
+      {
+        "value": "Placebo",
+        "label": "Placebo"
+      },
+      {
+        "value": "Drug A",
+        "label": "Drug A"
+      },
+      {
+        "value": "Drug B",
+        "label": "Drug B"
+      }
+    ]
+  },
+  "denominator": {
+    "type": "population",
+    "population": {
+      "input": {
+        "kind": "sas",
+        "format": "sas7bdat",
+        "dataset": "ADSL",
+        "source_path": "/data/analysis/adam/adsl.sas7bdat",
+        "source_directory": "/data/analysis/adam"
+      },
+      "variables": {
+        "USUBJID": {
+          "type": "character",
+          "label": "Unique Subject Identifier",
+          "length": 40,
+          "format": ""
+        },
+        "TRT01A": {
+          "type": "character",
+          "label": "Actual Treatment",
+          "length": 40,
+          "format": ""
+        },
+        "SAFFL": {
+          "type": "character",
+          "label": "Safety Population Flag",
+          "length": 1,
+          "format": ""
+        }
+      },
+      "treatment_variable": "TRT01A",
+      "filter": {
+        "language": "sas_like",
+        "text": "SAFFL = \"Y\"",
+        "ast": {
+          "type": "comparison",
+          "operator": "=",
+          "operand": {
+            "type": "literal",
+            "value_type": "character",
+            "value": "Y"
+          },
+          "prefix": false,
+          "variable": "SAFFL"
+        }
+      }
+    }
+  },
+  "rows": {
+    "include_any_ae": true,
+    "any_ae_label": "Any TEAE",
+    "include_any_soc": true,
+    "any_soc_label": "Any system organ class",
+    "include_any_pt": true,
+    "any_pt_label": "Any preferred term",
+    "complete_grade_shell": true
+  },
+  "sort": {
+    "soc": {
+      "by": "total_frequency",
+      "direction": "desc",
+      "tie_breaker": "alphabetical"
+    },
+    "pt": {
+      "by": "total_frequency",
+      "direction": "desc",
+      "tie_breaker": "alphabetical"
+    }
+  },
+  "resolved_hierarchy": [],
+  "total": {
+    "enabled": true,
+    "method": "rederive_worst_then_distinct_subjects"
+  },
+  "calculation": {
+    "reference_engine": "python_ae_soc_pt_worst_grade_v1",
+    "numerator": "distinct_subjects",
+    "worst_scope": [
+      "overall",
+      "soc",
+      "pt"
+    ],
+    "exact_grade": "subject_scope_worst_grade",
+    "fatal_precedence": "highest",
+    "fatal_in_thresholds": true,
+    "missing_grade": "all_grade_values_missing_and_not_fatal",
+    "zero_rows": "complete_grade_shell",
+    "subject_missing": "exclude",
+    "treatment_missing": "error",
+    "total_method": "rederive_worst_then_distinct_subjects"
+  },
+  "display": {
+    "percent_digits": 1,
+    "rounding": "half_up",
+    "zero_denominator_display": "0 (—)",
+    "pt_indent_spaces": 4
+  },
+  "targets": {
+    "sas": {
+      "source_library": "analysis",
+      "source_member": "adae",
+      "output_dataset": "work.ae_soc_pt_worst_grade",
+      "long_output_dataset": "work.ae_soc_pt_worst_grade_long"
+    }
+  },
+  "grade": {
+    "variable": "AETOXGR",
+    "levels": [
+      {
+        "raw": "1",
+        "label": "Grade = 1",
+        "rank": 1,
+        "order": 1
+      },
+      {
+        "raw": "2",
+        "label": "Grade = 2",
+        "rank": 2,
+        "order": 2
+      },
+      {
+        "raw": "3",
+        "label": "Grade = 3",
+        "rank": 3,
+        "order": 3
+      },
+      {
+        "raw": "4",
+        "label": "Grade = 4",
+        "rank": 4,
+        "order": 4
+      }
+    ],
+    "fatal": {
+      "variable": "AEOUT",
+      "value": "FATAL",
+      "label": "Fatal",
+      "rank": 5,
+      "precedence": "highest"
+    },
+    "thresholds": [
+      {
+        "rank": 2,
+        "label": "Grade ≥ 2",
+        "order": 6
+      },
+      {
+        "rank": 3,
+        "label": "Grade ≥ 3",
+        "order": 7
+      },
+      {
+        "rank": 4,
+        "label": "Grade ≥ 4",
+        "order": 8
+      }
+    ],
+    "missing": {
+      "enabled": true,
+      "label": "Missing",
+      "definition": "all_grade_values_missing_and_not_fatal"
+    }
+  },
+  "drilldown": {
+    "enabled": true,
+    "method": "derived_subject_scope",
+    "records": "all_eligible_records_in_scope_for_contributing_subjects",
+    "subjects": "distinct_contributing_subjects",
+    "denominator": "population_contract"
+  }
+}

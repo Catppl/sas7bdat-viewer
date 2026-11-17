@@ -1,4 +1,5 @@
 from .ae_table_generator import SasAeTableGenerator
+from .ae_worst_grade_generator import SasAeWorstGradeGenerator
 from .baseline_characteristics_generator import SasBaselineCharacteristicsGenerator
 from .categorical_generator import SasCategoricalGenerator
 from .change_from_baseline_generator import SasChangeFromBaselineGenerator
@@ -10,6 +11,7 @@ from .shift_table_generator import SasShiftTableGenerator
 
 __all__ = [
     "SasAeTableGenerator",
+    "SasAeWorstGradeGenerator",
     "SasBaselineCharacteristicsGenerator",
     "SasCategoricalGenerator",
     "SasChangeFromBaselineGenerator",

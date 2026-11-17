@@ -2170,6 +2170,13 @@ class MainWindow(QMainWindow):
         self.analysis_dock.resize(compact_width, self.analysis_dock.height())
         self.analysis_dock.show()
 
+    def show_ae_worst_grade_builder(self) -> None:
+        self.analysis_controller.show_ae_worst_grade_builder()
+        compact_width = 260
+        self.analysis_dock.setMinimumWidth(compact_width)
+        self.analysis_dock.resize(compact_width, self.analysis_dock.height())
+        self.analysis_dock.show()
+
     def show_change_from_baseline_builder(self) -> None:
         self.analysis_controller.show_change_from_baseline_builder()
         self.analysis_dock.setMinimumWidth(310)

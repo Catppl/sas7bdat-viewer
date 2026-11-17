@@ -11,12 +11,30 @@ from ...ae_table import (
     AeTableDenominator,
     AeTableEngine,
     AeTableLongResultBuilder,
+    AeWorstGradeConfig,
+    AeWorstGradeEngine,
+    AeWorstGradeLongResultBuilder,
+    WorstGradeLevel,
+    WorstGradeThreshold,
     build_ae_table_configuration,
+    build_ae_worst_grade_configuration,
 )
 from ...ae_table.drilldown import build_cell_filter as build_ae_cell_filter
 from ...ae_table.drilldown import lookup_cell as lookup_ae_cell
+from ...ae_table.worst_grade_drilldown import (
+    AeWorstGradeQueryBuilder,
+)
+from ...ae_table.worst_grade_drilldown import (
+    build_source_filter as build_ae_worst_grade_filter,
+)
+from ...ae_table.worst_grade_drilldown import (
+    contributing_subjects as ae_worst_grade_subjects,
+)
+from ...ae_table.worst_grade_drilldown import (
+    lookup_cell as lookup_ae_worst_grade_cell,
+)
 from ...categorical.drilldown import CategoricalQueryBuilder
-from ...codegen.sas import SasAeTableGenerator
+from ...codegen.sas import SasAeTableGenerator, SasAeWorstGradeGenerator
 from ...dataset_utils import is_analysis_dataset
 from ...domain import DatasetHandle
 from ...filter_engine import FilterEngine
@@ -31,7 +49,7 @@ from ._base import AnalysisModuleController
 class AeTableResultContext:
     source: DatasetHandle
     population: DatasetHandle | None
-    config: AeTableConfig
+    config: AeTableConfig | AeWorstGradeConfig
 
 
 class AeTableController(AnalysisModuleController):
@@ -44,8 +62,14 @@ class AeTableController(AnalysisModuleController):
         self._settings = settings
         self._ae_table_engine = AeTableEngine(temp_manager)
         self._ae_table_long_result_builder = AeTableLongResultBuilder(temp_manager)
+        self._ae_worst_grade_engine = AeWorstGradeEngine(temp_manager)
+        self._ae_worst_grade_long_result_builder = AeWorstGradeLongResultBuilder(
+            temp_manager
+        )
         self._ae_table_query_builder = CategoricalQueryBuilder(temp_manager)
+        self._ae_worst_grade_query_builder = AeWorstGradeQueryBuilder(temp_manager)
         self._sas_ae_table_generator = SasAeTableGenerator()
+        self._sas_ae_worst_grade_generator = SasAeWorstGradeGenerator()
         self._ae_table_source: DatasetTab | None = None
         self._ae_table_input_tabs: set[DatasetTab] = set()
         self._ae_table_results: dict[DatasetTab, AeTableResultContext] = {}
@@ -111,11 +135,15 @@ class AeTableController(AnalysisModuleController):
     def select_ae_table_adsl(self, tab: DatasetTab) -> None:
         self._panel.ae_table_builder.select_adsl(tab)
 
-    def show_ae_table_builder(self) -> None:
+    def show_ae_table_builder(self, layout: str = "soc_pt") -> None:
         """Open AE Table Builder and let the user choose its source."""
         self.refresh_ae_table_sources()
         self.refresh_ae_table_adsl_sources()
+        self._panel.ae_table_builder.set_layout_mode(layout)
         self._panel.show_ae_table_tab()
+
+    def show_ae_worst_grade_builder(self) -> None:
+        self.show_ae_table_builder("soc_pt_worst_grade")
 
     def clear_ae_table_source(self) -> None:
         """Release AE Table Builder's fixed source only after Clear."""
@@ -137,7 +165,11 @@ class AeTableController(AnalysisModuleController):
 
     def _ae_table_context(
         self, selection: AeTableBuilderSelection
-    ) -> tuple[DatasetTab, DatasetTab | None, AeTableConfig] | None:
+    ) -> tuple[
+        DatasetTab,
+        DatasetTab | None,
+        AeTableConfig | AeWorstGradeConfig,
+    ] | None:
         tab = self.ae_table_source
         if tab is None or not is_analysis_dataset(tab.handle) or not tab.cache_complete:
             QMessageBox.warning(
@@ -188,6 +220,83 @@ class AeTableController(AnalysisModuleController):
                 soc_missing_policy=selection.soc_missing_policy,
                 pt_missing_policy=selection.pt_missing_policy,
             )
+            if selection.layout == "soc_pt_worst_grade":
+                fields = {
+                    variable.name.casefold(): variable
+                    for variable in tab.handle.metadata.variables
+                }
+
+                def typed_value(variable_name: str, text: str):
+                    variable = fields.get(variable_name.casefold())
+                    if variable is None:
+                        raise ValueError(
+                            f'Variable "{variable_name}" does not exist in the source dataset.'
+                        )
+                    if variable.kind == "character":
+                        return text
+                    try:
+                        number = float(text)
+                    except ValueError as error:
+                        raise ValueError(
+                            f'{variable.name} requires a numeric configured value, not "{text}".'
+                        ) from error
+                    return int(number) if number.is_integer() else number
+
+                grade_levels = []
+                for order, line in enumerate(
+                    selection.grade_levels_text.splitlines(), 1
+                ):
+                    if not line.strip():
+                        continue
+                    if "=" not in line:
+                        raise ValueError(
+                            "Each Grade level must use raw value=display label."
+                        )
+                    raw, label = line.split("=", 1)
+                    grade_levels.append(
+                        WorstGradeLevel(
+                            typed_value(selection.grade_variable, raw.strip()),
+                            label.strip(),
+                            len(grade_levels) + 1,
+                            order,
+                        )
+                    )
+                thresholds = []
+                for order, line in enumerate(
+                    selection.thresholds_text.splitlines(), 1
+                ):
+                    if not line.strip():
+                        continue
+                    if "=" not in line:
+                        raise ValueError(
+                            "Each threshold row must use Grade rank=display label."
+                        )
+                    rank, label = line.split("=", 1)
+                    try:
+                        rank_value = int(rank.strip())
+                    except ValueError as error:
+                        raise ValueError(
+                            f'Threshold rank "{rank.strip()}" must be an integer.'
+                        ) from error
+                    thresholds.append(
+                        WorstGradeThreshold(
+                            rank_value,
+                            label.strip(),
+                            len(grade_levels) + 1 + order,
+                        )
+                    )
+                config = AeWorstGradeConfig(
+                    base=config,
+                    grade_variable=selection.grade_variable,
+                    fatal_variable=selection.fatal_variable,
+                    fatal_value=typed_value(
+                        selection.fatal_variable, selection.fatal_value_text
+                    ),
+                    grade_levels=tuple(grade_levels),
+                    thresholds=tuple(thresholds),
+                    fatal_label=selection.fatal_label,
+                    missing_label=selection.grade_missing_label,
+                )
             config.validate(
                 tab.handle.metadata,
                 population_tab.handle.metadata
@@ -214,7 +323,13 @@ class AeTableController(AnalysisModuleController):
         self._ae_table_input_tabs = {source_tab}
         if population_tab:
             self._ae_table_input_tabs.add(population_tab)
-        builder.set_busy(True, "Calculating AE Table in the background…")
+        worst_grade = isinstance(config, AeWorstGradeConfig)
+        builder.set_busy(
+            True,
+            "Calculating AE Worst Grade Table in the background…"
+            if worst_grade
+            else "Calculating AE Table in the background…",
+        )
 
         def completed(handle: DatasetHandle) -> None:
             self._ae_table_input_tabs.clear()
@@ -234,7 +349,10 @@ class AeTableController(AnalysisModuleController):
             self._ae_table_results[result_tab] = AeTableResultContext(
                 source_handle, population_handle, config
             )
-            self._host.show_analysis_result_tab(result_tab, "AE Table Result")
+            self._host.show_analysis_result_tab(
+                result_tab,
+                "AE Worst Grade Table Result" if worst_grade else "AE Table Result",
+            )
 
         def failed(message: str, details: str) -> None:
             self._ae_table_input_tabs.clear()
@@ -243,8 +361,14 @@ class AeTableController(AnalysisModuleController):
 
         self._host.submit_analysis_task(
             builder,
-            lambda worker: self._ae_table_engine.run(
-                source_handle, config, population_handle, worker.report
+            lambda worker: (
+                self._ae_worst_grade_engine.run(
+                    source_handle, config, population_handle, worker.report
+                )
+                if isinstance(config, AeWorstGradeConfig)
+                else self._ae_table_engine.run(
+                    source_handle, config, population_handle, worker.report
+                )
             ),
             completed,
             failed,
@@ -273,7 +397,11 @@ class AeTableController(AnalysisModuleController):
             SasCodeDialog(
                 code,
                 str(source_handle.source_path),
-                f"{safe_name}_ae_soc_pt.sas",
+                (
+                    f"{safe_name}_ae_soc_pt_worst_grade.sas"
+                    if isinstance(config, AeWorstGradeConfig)
+                    else f"{safe_name}_ae_soc_pt.sas"
+                ),
                 self._parent_widget(),
             ).exec()
 
@@ -285,6 +413,11 @@ class AeTableController(AnalysisModuleController):
             )
 
         def generate(_worker: Worker) -> str:
+            if isinstance(config, AeWorstGradeConfig):
+                configuration = build_ae_worst_grade_configuration(
+                    source_handle, config, population_handle, ()
+                )
+                return self._sas_ae_worst_grade_generator.generate(configuration)
             configuration = build_ae_table_configuration(
                 source_handle, config, population_handle, ()
             )
@@ -300,7 +433,12 @@ class AeTableController(AnalysisModuleController):
         source_row = tab.model.source_row_id(view_row)
         if context is None or source_row is None or not display:
             return
-        cell = lookup_ae_cell(tab.handle, source_row, column_name)
+        worst_grade = isinstance(context.config, AeWorstGradeConfig)
+        cell = (
+            lookup_ae_worst_grade_cell(tab.handle, source_row, column_name)
+            if worst_grade
+            else lookup_ae_cell(tab.handle, source_row, column_name)
+        )
         if cell is None:
             return
         dialog, records, subjects, denominator = self._drilldown_dialog()
@@ -310,17 +448,39 @@ class AeTableController(AnalysisModuleController):
         if selected not in {records, subjects, denominator}:
             return
         is_denominator = selected is denominator
+        denominator_config = (
+            context.config.base.denominator
+            if worst_grade
+            else context.config.denominator
+        )
         target = (
             context.population
-            if is_denominator and context.config.denominator.type == "population"
+            if is_denominator and denominator_config.type == "population"
             else context.source
         )
         if target is None:
             return
         try:
-            where_sql, parameters = build_ae_cell_filter(
-                target.metadata, context.config, cell, denominator=is_denominator
-            )
+            if worst_grade:
+                where_sql, parameters = build_ae_worst_grade_filter(
+                    target.metadata,
+                    context.config,
+                    cell,
+                    denominator=is_denominator,
+                )
+                eligible_subjects = (
+                    None
+                    if is_denominator or cell.rule_type is None
+                    else ae_worst_grade_subjects(tab.handle, cell)
+                )
+            else:
+                where_sql, parameters = build_ae_cell_filter(
+                    target.metadata,
+                    context.config,
+                    cell,
+                    denominator=is_denominator,
+                )
+                eligible_subjects = None
         except (KeyError, ValueError, StopIteration) as error:
             QMessageBox.warning(
                 self._parent_widget(), "AE Table Drill-down", str(error)
@@ -337,16 +497,31 @@ class AeTableController(AnalysisModuleController):
 
         self._host.submit_analysis_task(
             tab,
-            lambda _worker: self._ae_table_query_builder.run(
-                target,
-                where_sql,
-                parameters,
-                title,
-                subject_id_variable=(
-                    context.config.subject_id_variable
-                    if selected is subjects or is_denominator
-                    else None
-                ),
+            lambda _worker: (
+                self._ae_worst_grade_query_builder.run(
+                    target,
+                    where_sql,
+                    parameters,
+                    title,
+                    eligible_subjects=eligible_subjects,
+                    subject_id_variable=(
+                        context.config.base.subject_id_variable
+                        if selected is subjects or is_denominator
+                        else None
+                    ),
+                )
+                if worst_grade
+                else self._ae_table_query_builder.run(
+                    target,
+                    where_sql,
+                    parameters,
+                    title,
+                    subject_id_variable=(
+                        context.config.subject_id_variable
+                        if selected is subjects or is_denominator
+                        else None
+                    ),
+                )
             ),
             lambda handle: self._host.show_analysis_result_tab(
                 self._host.create_analysis_result_tab(handle), title
@@ -361,7 +536,11 @@ class AeTableController(AnalysisModuleController):
         context = self._ae_table_results.get(tab) if tab is not None else None
         if tab is None or tab.handle.kind != "ae_table" or context is None:
             return
-        title = self._host.unique_analysis_tab_title("AE Table Long Result")
+        title = self._host.unique_analysis_tab_title(
+            "AE Worst Grade Long Result"
+            if isinstance(context.config, AeWorstGradeConfig)
+            else "AE Table Long Result"
+        )
 
         def completed(handle: DatasetHandle) -> None:
             if not self._host.is_open_dataset_tab(tab):
@@ -372,8 +551,14 @@ class AeTableController(AnalysisModuleController):
 
         self._host.submit_analysis_task(
             tab,
-            lambda _worker: self._ae_table_long_result_builder.run(
-                tab.handle, context.source
+            lambda _worker: (
+                self._ae_worst_grade_long_result_builder.run(
+                    tab.handle, context.source
+                )
+                if isinstance(context.config, AeWorstGradeConfig)
+                else self._ae_table_long_result_builder.run(
+                    tab.handle, context.source
+                )
             ),
             completed,
             lambda message, details: self._host.show_analysis_error(

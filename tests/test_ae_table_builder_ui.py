@@ -69,6 +69,52 @@ class AeTableBuilderUiTests(unittest.TestCase):
         builder.close()
         application.processEvents()
 
+    def test_worst_grade_layout_exposes_central_grade_configuration(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        from clinical_data_viewer.domain import DatasetMetadata, VariableMetadata
+        from clinical_data_viewer.ui.ae_table_builder import AeTableBuilder
+
+        application = QApplication.instance() or QApplication([])
+        builder = AeTableBuilder()
+        builder.set_dataset(
+            DatasetMetadata(
+                "ADAE",
+                1,
+                tuple(
+                    VariableMetadata(name)
+                    for name in (
+                        "USUBJID",
+                        "TRT01A",
+                        "AEBODSYS",
+                        "AEDECOD",
+                        "AETOXGR",
+                        "AEOUT",
+                    )
+                ),
+            ),
+            "ADAE.sas7bdat",
+        )
+        builder.set_layout_mode("soc_pt_worst_grade")
+        builder.show()
+        application.processEvents()
+
+        self.assertTrue(builder.grade_options.isVisible())
+        self.assertEqual(builder.grade_variable.currentText(), "AETOXGR")
+        self.assertEqual(builder.fatal_variable.currentText(), "AEOUT")
+        selection = builder._selection()
+        self.assertIsNotNone(selection)
+        assert selection is not None
+        self.assertEqual(selection.layout, "soc_pt_worst_grade")
+        self.assertIn("4=Grade = 4", selection.grade_levels_text)
+        self.assertIn("2=Grade ≥ 2", selection.thresholds_text)
+
+        builder.set_layout_mode("soc_pt")
+        self.assertFalse(builder.grade_options.isVisible())
+        builder.close()
+        application.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
