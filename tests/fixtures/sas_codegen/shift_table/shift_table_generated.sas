@@ -4,277 +4,175 @@
     Reference engine: python_shift_table_v1
 */
 
-/* 1. Prepare analysis source and centralized labels */
-data parm_ord;
-    length parm_label $200;
-    parm_raw = 'AST'; parm_ord = 1; parm_label = 'AST'; output;
-    parm_raw = 'ALT'; parm_ord = 2; parm_label = 'ALT'; output;
-run;
-
-data visit_ord;
-    length visit_label $200;
-    visit_raw = 'Week 4'; visit_ord = 1; visit_label = 'Week 4'; output;
-    visit_raw = 'Week 8'; visit_ord = 2; visit_label = 'Week 8'; output;
-run;
-
-data trt_ord;
-    length trt_label $200;
-    trt_raw = 'A'; trt_ord = 1; trt_label = 'Drug A'; output;
-    trt_raw = 'B'; trt_ord = 2; trt_label = 'Drug B'; output;
-run;
-
-data grade_ord;
-    length grade_label $200;
-    grade_raw = 0; grade_ord = 1; grade_label = '0'; output;
-    grade_raw = 1; grade_ord = 2; grade_label = '1'; output;
-    grade_raw = 2; grade_ord = 3; grade_label = '2'; output;
-run;
-
-/* 2. Calculate Population N */
+/* 1. Calculate Population N */
 proc sql noprint;
     select count(distinct USUBJID) into :n1 trimmed from adam.adsl where SAFFL = 'Y' and TRT01A = 'A';
     select count(distinct USUBJID) into :n2 trimmed from adam.adsl where SAFFL = 'Y' and TRT01A = 'B';
     select count(distinct USUBJID) into :nt trimmed from adam.adsl where SAFFL = 'Y' and TRT01A in ('A', 'B');
 quit;
-%let n1=&n1;
-%let n2=&n2;
-%let nt=&nt;
 
-data raw;
+/* 2. Prepare one analysis source with configured order variables */
+data adlb;
     set adam.adlb;
-    if SAFFL = 'Y' and ANL01FL = 'Y';
+    where SAFFL = 'Y' and ANL01FL = 'Y';
+    if missing(USUBJID) then delete;
+    if PARAMCD = 'AST' then parm_ord = 1;
+    else if PARAMCD = 'ALT' then parm_ord = 2;
+    else delete;
+    if AVISIT = 'Week 4' then visit_ord = 1;
+    else if AVISIT = 'Week 8' then visit_ord = 2;
+    else delete;
+    if TRTA = 'A' then trt_ord = 1;
+    else if TRTA = 'B' then trt_ord = 2;
+    else delete;
+    if BGRD = 0 then base_ord = 1;
+    else if BGRD = 1 then base_ord = 2;
+    else if BGRD = 2 then base_ord = 3;
+    else delete;
+    if PGRD = 0 then post_ord = 1;
+    else if PGRD = 1 then post_ord = 2;
+    else if PGRD = 2 then post_ord = 3;
+    else delete;
 run;
 
+/* 3. Calculate observed cells, margins, and denominators */
 proc sql;
-    create table src as
-    select a.*, p.parm_ord, p.parm_label, v.visit_ord, v.visit_label,
-           t.trt_ord, t.trt_label,
-           b.grade_ord as base_ord, b.grade_label as base_label,
-           g.grade_ord as post_ord, g.grade_label as post_label
-    from raw as a
-    inner join parm_ord as p on a.PARAMCD = p.parm_raw
-    inner join visit_ord as v on a.AVISIT = v.visit_raw
-    inner join trt_ord as t on a.TRTA = t.trt_raw
-    inner join grade_ord as b on a.BGRD = b.grade_raw
-    inner join grade_ord as g on a.PGRD = g.grade_raw;
-quit;
-
-/* 3. Calculate analyzable denominators and observed cells */
-proc sql;
-    create table parm_visit as
-    select distinct PARAMCD, parm_ord, parm_label,
-                    AVISIT, visit_ord, visit_label
-    from src;
-
-    create table denom as
-    select PARAMCD, AVISIT, TRTA,
-           count(distinct USUBJID) as denom
-    from src
-    group by PARAMCD, AVISIT, TRTA;
-
     create table cell_n as
-    select PARAMCD, AVISIT, TRTA,
-           BGRD, PGRD,
+    select PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord, base_ord, post_ord,
            count(distinct USUBJID) as subject_n
-    from src
-    group by PARAMCD, AVISIT, TRTA,
-             BGRD, PGRD;
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord, base_ord, post_ord;
 
     create table row_n as
-    select PARAMCD, AVISIT, TRTA,
-           BGRD, count(distinct USUBJID) as subject_n
-    from src
-    group by PARAMCD, AVISIT, TRTA, BGRD;
+    select PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord, base_ord,
+           count(distinct USUBJID) as subject_n
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord, base_ord;
 
     create table col_n as
-    select PARAMCD, AVISIT, TRTA,
-           PGRD, count(distinct USUBJID) as subject_n
-    from src
-    group by PARAMCD, AVISIT, TRTA, PGRD;
-
-    create table grand_n as
-    select PARAMCD, AVISIT, TRTA,
+    select PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord, post_ord,
            count(distinct USUBJID) as subject_n
-    from src
-    group by PARAMCD, AVISIT, TRTA;
-quit;
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord, post_ord;
 
-/* 4. Build the complete treatment-by-grade matrix */
-proc sql;
-    create table detail as
-    select p.*, t.trt_ord, t.trt_label, t.trt_raw,
-           b.grade_ord as base_ord, b.grade_label as base_label, b.grade_raw as base_raw,
-           g.grade_ord as post_ord, g.grade_label as post_label, g.grade_raw as post_raw,
-           'detail' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n,
-           coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p
-    cross join trt_ord as t
-    cross join grade_ord as b
-    cross join grade_ord as g
-    left join cell_n as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and t.trt_raw = n.TRTA
-     and b.grade_raw = n.BGRD
-     and g.grade_raw = n.PGRD
-    left join denom as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT
-     and t.trt_raw = d.TRTA;
-
-    create table row_total as
-    select p.*, t.trt_ord, t.trt_label, t.trt_raw,
-           b.grade_ord as base_ord, b.grade_label as base_label, b.grade_raw as base_raw,
-           4 as post_ord, 'Total' as post_label length=200,
-           . as post_raw, 'row_total' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n,
-           coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p
-    cross join trt_ord as t
-    cross join grade_ord as b
-    left join row_n as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and t.trt_raw = n.TRTA
-     and b.grade_raw = n.BGRD
-    left join denom as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT
-     and t.trt_raw = d.TRTA;
-
-    create table column_total as
-    select p.*, t.trt_ord, t.trt_label, t.trt_raw,
-           4 as base_ord, 'Total' as base_label length=200,
-           . as base_raw, g.grade_ord as post_ord, g.grade_label as post_label,
-           g.grade_raw as post_raw, 'column_total' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n,
-           coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p
-    cross join trt_ord as t
-    cross join grade_ord as g
-    left join col_n as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and t.trt_raw = n.TRTA
-     and g.grade_raw = n.PGRD
-    left join denom as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT
-     and t.trt_raw = d.TRTA;
-
-    create table grand_total as
-    select p.*, t.trt_ord, t.trt_label, t.trt_raw,
-           4 as base_ord, 'Total' as base_label length=200,
-           . as base_raw, 4 as post_ord,
-           'Total' as post_label length=200, . as post_raw,
-           'grand_total' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n,
-           coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p
-    cross join trt_ord as t
-    left join grand_n as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and t.trt_raw = n.TRTA
-    left join denom as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT
-     and t.trt_raw = d.TRTA;
-quit;
-
-/* 5. Recalculate the optional Overall Total independently */
-proc sql;
-    create table den_all as
-    select PARAMCD, AVISIT,
-           count(distinct USUBJID) as denom
-    from src group by PARAMCD, AVISIT;
+    create table denom as
+    select PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord,
+           count(distinct USUBJID) as denominator_n
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, trt_ord;
 
     create table cell_all as
-    select PARAMCD, AVISIT,
-           BGRD, PGRD,
+    select PARAMCD, AVISIT, parm_ord, visit_ord, base_ord, post_ord,
            count(distinct USUBJID) as subject_n
-    from src group by PARAMCD, AVISIT,
-                      BGRD, PGRD;
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, base_ord, post_ord;
 
     create table row_all as
-    select PARAMCD, AVISIT, BGRD,
+    select PARAMCD, AVISIT, parm_ord, visit_ord, base_ord,
            count(distinct USUBJID) as subject_n
-    from src group by PARAMCD, AVISIT, BGRD;
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, base_ord;
 
     create table col_all as
-    select PARAMCD, AVISIT, PGRD,
+    select PARAMCD, AVISIT, parm_ord, visit_ord, post_ord,
            count(distinct USUBJID) as subject_n
-    from src group by PARAMCD, AVISIT, PGRD;
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord, post_ord;
 
-    create table total_detail as
-    select p.*, 3 as trt_ord, 'Total' as trt_label length=200,
-           '' as trt_raw, b.grade_ord as base_ord, b.grade_label as base_label,
-           b.grade_raw as base_raw, g.grade_ord as post_ord, g.grade_label as post_label,
-           g.grade_raw as post_raw, 'detail' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n, coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p cross join grade_ord as b cross join grade_ord as g
-    left join cell_all as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and b.grade_raw = n.BGRD
-     and g.grade_raw = n.PGRD
-    left join den_all as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT;
-
-    create table total_row as
-    select p.*, 3 as trt_ord, 'Total' as trt_label length=200,
-           '' as trt_raw, b.grade_ord as base_ord, b.grade_label as base_label,
-           b.grade_raw as base_raw, 4 as post_ord,
-           'Total' as post_label length=200, . as post_raw,
-           'row_total' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n, coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p cross join grade_ord as b
-    left join row_all as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and b.grade_raw = n.BGRD
-    left join den_all as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT;
-
-    create table total_column as
-    select p.*, 3 as trt_ord, 'Total' as trt_label length=200,
-           '' as trt_raw, 4 as base_ord,
-           'Total' as base_label length=200, . as base_raw,
-           g.grade_ord as post_ord, g.grade_label as post_label, g.grade_raw as post_raw,
-           'column_total' as cell_role length=20,
-           coalesce(n.subject_n, 0) as subject_n, coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p cross join grade_ord as g
-    left join col_all as n
-      on p.PARAMCD = n.PARAMCD
-     and p.AVISIT = n.AVISIT
-     and g.grade_raw = n.PGRD
-    left join den_all as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT;
-
-    create table total_grand as
-    select p.*, 3 as trt_ord, 'Total' as trt_label length=200,
-           '' as trt_raw, 4 as base_ord,
-           'Total' as base_label length=200, . as base_raw,
-           4 as post_ord, 'Total' as post_label length=200,
-           . as post_raw, 'grand_total' as cell_role length=20,
-           coalesce(d.denom, 0) as subject_n, coalesce(d.denom, 0) as denominator_n
-    from parm_visit as p left join den_all as d
-      on p.PARAMCD = d.PARAMCD
-     and p.AVISIT = d.AVISIT;
+    create table den_all as
+    select PARAMCD, AVISIT, parm_ord, visit_ord,
+           count(distinct USUBJID) as denominator_n
+    from adlb
+    group by PARAMCD, AVISIT, parm_ord, visit_ord;
 quit;
 
-/* 6. Apply display formatting once */
+/* 4. Normalize observed counts and build the complete display shell */
+data shift_cnt;
+    set cell_n
+        row_n(in=row)
+        col_n(in=col)
+        denom(in=grand rename=(denominator_n=subject_n))
+        cell_all(in=all_cell)
+        row_all(in=all_row)
+        col_all(in=all_col)
+        den_all(in=all_grand rename=(denominator_n=subject_n))
+    ;
+    if row then post_ord = 4;
+    else if col then base_ord = 4;
+    else if grand then do;
+        base_ord = 4;
+        post_ord = 4;
+    end;
+    if all_cell or all_row or all_col or all_grand then trt_ord = 3;
+    if all_row then post_ord = 4;
+    else if all_col then base_ord = 4;
+    else if all_grand then do;
+        base_ord = 4;
+        post_ord = 4;
+    end;
+    keep PARAMCD AVISIT parm_ord visit_ord trt_ord base_ord post_ord subject_n;
+run;
+
+proc sort data=adlb(keep=PARAMCD AVISIT parm_ord visit_ord)
+          out=parm_visit nodupkey;
+    by parm_ord visit_ord;
+run;
+
+data shift_shell;
+    set parm_visit;
+    do trt_ord = 1 to 3;
+        do base_ord = 1 to 4;
+            do post_ord = 1 to 4;
+                output;
+            end;
+        end;
+    end;
+run;
+
+/* 5. Join the shell once and apply labels and display formatting */
+proc sql;
+    create table work.shift_table_long as
+    select s.*, coalesce(n.subject_n, 0) as subject_n,
+           case when s.trt_ord = 3 then coalesce(a.denominator_n, 0)
+                else coalesce(d.denominator_n, 0) end as denominator_n
+    from shift_shell as s
+    left join shift_cnt as n
+      on s.parm_ord = n.parm_ord and s.visit_ord = n.visit_ord
+     and s.trt_ord = n.trt_ord and s.base_ord = n.base_ord and s.post_ord = n.post_ord
+    left join denom as d
+      on s.parm_ord = d.parm_ord and s.visit_ord = d.visit_ord and s.trt_ord = d.trt_ord
+    left join den_all as a
+      on s.parm_ord = a.parm_ord and s.visit_ord = a.visit_ord
+    order by s.parm_ord, s.visit_ord, s.base_ord, s.trt_ord, s.post_ord;
+quit;
+
 data work.shift_table_long;
-    length display_value $40 column_name $32;
-    set detail row_total column_total grand_total
-        total_detail total_row total_column total_grand;
+    length parm_label visit_label trt_label base_label post_label $200
+           cell_role $20 display_value $40 column_name $32;
+    length trt_raw $200;
+    set work.shift_table_long;
+    if parm_ord = 1 then parm_label = 'AST';
+    else if parm_ord = 2 then parm_label = 'ALT';
+    if visit_ord = 1 then visit_label = 'Week 4';
+    else if visit_ord = 2 then visit_label = 'Week 8';
+    if trt_ord = 1 then do; trt_raw = 'A'; trt_label = 'Drug A'; end;
+    else if trt_ord = 2 then do; trt_raw = 'B'; trt_label = 'Drug B'; end;
+    else if trt_ord = 3 then do; trt_raw = ''; trt_label = 'Total'; end;
+    if base_ord = 1 then do; base_raw = 0; base_label = '0'; end;
+    else if base_ord = 2 then do; base_raw = 1; base_label = '1'; end;
+    else if base_ord = 3 then do; base_raw = 2; base_label = '2'; end;
+    else if base_ord = 4 then do; base_raw = .; base_label = 'Total'; end;
+    if post_ord = 1 then do; post_raw = 0; post_label = '0'; end;
+    else if post_ord = 2 then do; post_raw = 1; post_label = '1'; end;
+    else if post_ord = 3 then do; post_raw = 2; post_label = '2'; end;
+    else if post_ord = 4 then do; post_raw = .; post_label = 'Total'; end;
+    if base_ord = 4 and post_ord = 4 then cell_role = 'grand_total';
+    else if base_ord = 4 then cell_role = 'column_total';
+    else if post_ord = 4 then cell_role = 'row_total';
+    else cell_role = 'detail';
     if denominator_n > 0 then do;
         percent_value = round(100 * subject_n / denominator_n, 0.1);
-        display_value = cat(strip(put(subject_n, 8.)), ' (', strip(put(percent_value, 5.1)), ')');
+        display_value = strip(put(subject_n, best.)) || ' (' || strip(put(percent_value, 5.1)) || ')';
     end;
     else do;
         percent_value = .;
@@ -300,25 +198,22 @@ proc transpose data=work.shift_table_long out=_shift_wide(drop=_name_);
     var display_value;
 run;
 
-/* 7. Create the final review dataset */
+/* 6. Create the final review dataset */
 data work.shift_table;
-    set _shift_wide;
     length parameter visit baseline_grade $200;
+    set _shift_wide;
     parameter = parm_label;
     visit = visit_label;
     baseline_grade = base_label;
     keep parameter visit baseline_grade
-
          T1_G1
          T1_G2
          T1_G3
          T1_TOTAL
-
          T2_G1
          T2_G2
          T2_G3
          T2_TOTAL
-
          TOTAL_G1
          TOTAL_G2
          TOTAL_G3
@@ -327,17 +222,14 @@ data work.shift_table;
     label parameter = 'Parameter'
           visit = 'Visit'
           baseline_grade = 'Baseline Grade'
-
           T1_G1 = "Drug A (N=&n1) 0"
           T1_G2 = "Drug A (N=&n1) 1"
           T1_G3 = "Drug A (N=&n1) 2"
           T1_TOTAL = "Drug A (N=&n1) Total"
-
           T2_G1 = "Drug B (N=&n2) 0"
           T2_G2 = "Drug B (N=&n2) 1"
           T2_G3 = "Drug B (N=&n2) 2"
           T2_TOTAL = "Drug B (N=&n2) Total"
-
           TOTAL_G1 = "Total (N=&nt) 0"
           TOTAL_G2 = "Total (N=&nt) 1"
           TOTAL_G3 = "Total (N=&nt) 2"
@@ -345,10 +237,9 @@ data work.shift_table;
     ;
 run;
 
-/* 8. Remove intermediate datasets only */
+/* 7. Remove intermediate datasets only */
 proc datasets lib=work nolist;
-    delete parm_ord visit_ord trt_ord grade_ord raw src parm_visit denom cell_n
-           row_n col_n grand_n detail row_total column_total grand_total
-           den_all cell_all row_all col_all total_detail total_row total_column total_grand
-           _shift_wide;
+    delete adlb cell_n row_n col_n denom
+           cell_all row_all col_all den_all
+           shift_cnt parm_visit shift_shell _shift_wide;
 quit;

@@ -20,7 +20,7 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
 
         self.assertEqual(SasShiftTableGenerator().generate(configuration), expected)
 
-    def test_generator_uses_jinja_and_emits_readable_distinct_subject_program(
+    def test_generator_uses_one_source_and_distinct_subject_counts(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -35,16 +35,29 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
             )
             code = SasShiftTableGenerator().generate(configuration)
             folded = code.casefold()
-            self.assertIn("data parm_ord;", folded)
-            self.assertIn("data visit_ord;", folded)
-            self.assertIn("data trt_ord;", folded)
-            self.assertIn("data grade_ord;", folded)
+            self.assertIn("data adlb;", folded)
+            self.assertNotIn("data parm_ord;", folded)
+            self.assertNotIn("data visit_ord;", folded)
+            self.assertNotIn("data trt_ord;", folded)
+            self.assertNotIn("data grade_ord;", folded)
+            self.assertNotIn("data raw;", folded)
+            self.assertNotIn("create table src as", folded)
             self.assertNotRegex(code, r"\n[ \t]*\n[ \t]*\n")
             self.assertLess(
-                code.index("/* 2. Calculate Population N */"),
-                code.index("data raw;"),
+                code.index("/* 1. Calculate Population N */"),
+                code.index("data adlb;"),
             )
-            self.assertIn("count(distinct usubjid)", folded)
+            self.assertIn("create table cell_n as", folded)
+            self.assertIn("count(distinct usubjid) as subject_n", folded)
+            self.assertIn("count(distinct usubjid) as denominator_n", folded)
+            self.assertNotIn("count(*) as subject_n", folded)
+            self.assertNotIn("count(*) as denominator_n", folded)
+            self.assertIn("data shift_cnt;", folded)
+            self.assertIn("data shift_shell;", folded)
+            self.assertEqual(folded.count("create table work.shift_table_long as"), 1)
+            self.assertNotIn("create table detail as", folded)
+            self.assertNotIn("create table total_detail as", folded)
+            self.assertIn("if denominator_n > 0 then do;", folded)
             self.assertIn("work.shift_table_long", folded)
             self.assertIn("work.shift_table", folded)
             self.assertIn("proc transpose", folded)
@@ -52,9 +65,9 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
                 "select count(distinct usubjid) into :n1 trimmed from adam.adsl where",
                 folded,
             )
-            self.assertIn("%let n1=&n1;", folded)
+            self.assertNotIn("%let n1=&n1;", folded)
             self.assertIn(
-                "cat(strip(put(subject_n, 8.)), ' (', strip(put(percent_value, 5.1)), ')')",
+                "strip(put(subject_n, best.)) || ' (' || strip(put(percent_value, 5.1)) || ')'",
                 folded,
             )
             self.assertNotIn("libname ", folded)
@@ -74,14 +87,43 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
                 source, make_config(source, population), population=population
             )
             code = SasShiftTableGenerator().generate(configuration)
+            self.assertLess(code.index("PARAMCD = 'AST'"), code.index("PARAMCD = 'ALT'"))
             self.assertLess(
-                code.index("parm_raw = 'AST'"), code.index("parm_raw = 'ALT'")
-            )
-            self.assertLess(
-                code.index("visit_raw = 'Week 4'"), code.index("visit_raw = 'Week 8'")
+                code.index("AVISIT = 'Week 4'"), code.index("AVISIT = 'Week 8'")
             )
             self.assertIn("Total (N=&nt)", code)
-            self.assertIn("total_detail", code)
+            self.assertIn("do trt_ord = 1 to 3;", code)
+            self.assertIn("do base_ord = 1 to 4;", code)
+            self.assertNotIn("total_detail", code)
+
+    def test_generator_omits_overall_total_tables_and_columns_when_disabled(
+        self,
+    ) -> None:
+        fixture_dir = Path(__file__).parent / "fixtures" / "sas_codegen" / "shift_table"
+        configuration = json.loads(
+            (fixture_dir / "shift_table_config.json").read_text()
+        )
+        configuration["calculation"]["include_overall_total"] = False
+
+        code = SasShiftTableGenerator().generate(configuration)
+        folded = code.casefold()
+
+        self.assertIn("do trt_ord = 1 to 2;", folded)
+        self.assertNotIn("create table den_all as", folded)
+        self.assertNotIn("total_all", folded)
+        self.assertNotIn("into :nt", folded)
+
+    def test_generator_uses_safe_source_work_name_for_work_library(self) -> None:
+        fixture_dir = Path(__file__).parent / "fixtures" / "sas_codegen" / "shift_table"
+        configuration = json.loads(
+            (fixture_dir / "shift_table_config.json").read_text()
+        )
+        configuration["targets"]["sas"]["source_library"] = "work"
+
+        code = SasShiftTableGenerator().generate(configuration)
+
+        self.assertIn("data adlb_src;", code)
+        self.assertIn("set work.adlb;", code)
 
     def test_generator_rejects_wrong_contract_and_merge_source(self) -> None:
         generator = SasShiftTableGenerator()

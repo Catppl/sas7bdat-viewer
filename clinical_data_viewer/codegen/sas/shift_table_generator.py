@@ -257,12 +257,22 @@ class SasShiftTableGenerator:
         long_reference = _reference(
             sas_targets.get("long_output_dataset"), "long_output_dataset"
         )
+        source_member = str(sas_targets.get("source_member"))
+        source_work = source_member.casefold()
+        reserved_members = {
+            output_reference.split(".", 1)[1].casefold(),
+            long_reference.split(".", 1)[1].casefold(),
+        }
+        source_is_work = source_reference.split(".", 1)[0].casefold() == "work"
+        if source_is_work or source_work in reserved_members:
+            source_work = f"{source_work[:28]}_src"
         include_total = calculation.get("include_overall_total")
         if not isinstance(include_total, bool):
             raise TypeError("include_overall_total must be boolean.")
         round_unit = "1" if digits == 0 else "0." + "0" * (digits - 1) + "1"
         return {
             "source_reference": source_reference,
+            "source_work": source_work,
             "population_reference": population_reference,
             "output_reference": output_reference,
             "long_reference": long_reference,
@@ -278,6 +288,8 @@ class SasShiftTableGenerator:
             "treatments": prepared_treatments,
             "grades": prepared_grades,
             "include_total": include_total,
+            "treatment_count": len(prepared_treatments),
+            "grade_count": len(prepared_grades),
             "total_treatment_order": len(prepared_treatments) + 1,
             "total_grade_order": len(prepared_grades) + 1,
             "percent_digits": digits,
