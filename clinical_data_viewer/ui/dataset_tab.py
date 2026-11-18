@@ -197,6 +197,7 @@ class DatasetTab(QWidget):
     change_from_baseline_drilldown_requested = Signal(int, str, str)
     shift_table_drilldown_requested = Signal(int, str, str)
     shift_table_header_drilldown_requested = Signal(str)
+    efficacy_continuous_drilldown_requested = Signal(int, str, str)
 
     def __init__(
         self,
@@ -303,9 +304,7 @@ class DatasetTab(QWidget):
         self.filter_header.setMinimumSectionSize(40)
         self.filter_header.setSortIndicatorShown(False)
         self.filter_header.sectionClicked.connect(self._header_clicked)
-        self.filter_header.sectionDoubleClicked.connect(
-            self._header_double_clicked
-        )
+        self.filter_header.sectionDoubleClicked.connect(self._header_double_clicked)
         self.filter_header.filter_requested.connect(self._request_column_filter)
         self.filter_header.setContextMenuPolicy(Qt.CustomContextMenu)
         self.filter_header.customContextMenuRequested.connect(
@@ -515,6 +514,12 @@ class DatasetTab(QWidget):
         if self.handle.kind == "shift_table":
             if column_name in metadata.shift_table_drilldown_columns:
                 self.shift_table_drilldown_requested.emit(
+                    index.row(), column_name, str(index.data(Qt.DisplayRole) or "")
+                )
+            return
+        if self.handle.kind == "efficacy_continuous":
+            if column_name in metadata.efficacy_continuous_drilldown_columns:
+                self.efficacy_continuous_drilldown_requested.emit(
                     index.row(), column_name, str(index.data(Qt.DisplayRole) or "")
                 )
             return

@@ -1,0 +1,112 @@
+{
+  "type": "efficacy_continuous",
+  "version": 1,
+  "scope": "two_group_unadjusted",
+  "input": {
+    "kind": "sas",
+    "format": "sas7bdat",
+    "dataset": "ADLB",
+    "source_path": "/data/analysis/adam/adlb.sas7bdat",
+    "source_directory": "/data/analysis/adam"
+  },
+  "variable_metadata": {
+    "USUBJID": {"type": "character", "label": "Unique Subject Identifier", "length": 40, "format": ""},
+    "SAFFL": {"type": "character", "label": "Safety Population Flag", "length": 1, "format": ""},
+    "PARAMCD": {"type": "character", "label": "Parameter Code", "length": 8, "format": ""},
+    "AVISIT": {"type": "character", "label": "Analysis Visit", "length": 40, "format": ""},
+    "TRTA": {"type": "character", "label": "Actual Treatment", "length": 40, "format": ""},
+    "CHG": {"type": "numeric", "label": "Change from Baseline", "length": 8, "format": ""}
+  },
+  "dataset_filter": {
+    "language": "sas_like",
+    "text": "SAFFL = \"Y\"",
+    "ast": {
+      "type": "comparison",
+      "operator": "=",
+      "operand": {"type": "literal", "value_type": "character", "value": "Y"},
+      "prefix": false,
+      "variable": "SAFFL"
+    }
+  },
+  "variables": {
+    "subject": "USUBJID",
+    "outcome": "CHG",
+    "treatment": "TRTA",
+    "contexts": ["PARAMCD", "AVISIT"]
+  },
+  "treatments": {
+    "control": {"raw": "Placebo", "label": "Placebo"},
+    "treatment": {"raw": "Drug A", "label": "Drug A"},
+    "difference": "treatment_minus_control",
+    "total": false
+  },
+  "population": {
+    "input": {
+      "kind": "sas",
+      "format": "sas7bdat",
+      "dataset": "ADSL",
+      "source_path": "/data/analysis/adam/adsl.sas7bdat",
+      "source_directory": "/data/analysis/adam"
+    },
+    "variable_metadata": {
+      "USUBJID": {"type": "character", "label": "Unique Subject Identifier", "length": 40, "format": ""},
+      "SAFFL": {"type": "character", "label": "Safety Population Flag", "length": 1, "format": ""},
+      "TRT01A": {"type": "character", "label": "Actual Treatment", "length": 40, "format": ""}
+    },
+    "subject_variable": "USUBJID",
+    "treatment_variable": "TRT01A",
+    "filter": {
+      "language": "sas_like",
+      "text": "SAFFL = \"Y\"",
+      "ast": {
+        "type": "comparison",
+        "operator": "=",
+        "operand": {"type": "literal", "value_type": "character", "value": "Y"},
+        "prefix": false,
+        "variable": "SAFFL"
+      }
+    }
+  },
+  "calculation": {
+    "reference_engine": "python_efficacy_continuous_unadjusted_v1",
+    "count": "distinct_subjects_with_nonmissing_outcome",
+    "record_uniqueness": "subject_context_treatment",
+    "duplicate_policy": "error",
+    "missing_outcome": "exclude",
+    "missing_context": "exclude_with_summary",
+    "missing_subject": "error",
+    "method": "welch",
+    "alternative": "two_sided",
+    "normality_diagnostic": "shapiro_wilk_informational",
+    "variance_diagnostic": "two_sided_f_informational",
+    "automatic_method_selection": false,
+    "adjusted_analysis": false,
+    "repeated_measures": false
+  },
+  "display": {
+    "item_label": "Change from Baseline",
+    "unit": "mg/dL",
+    "context_sort": "typed_raw_ascending",
+    "value_decimals": 1,
+    "p_value_decimals": 3,
+    "rounding": "half_up",
+    "median_ci": false
+  },
+  "drilldown": {
+    "enabled": true,
+    "group_cells": true,
+    "difference_cells": true,
+    "population_headers": true
+  },
+  "targets": {
+    "sas": {
+      "source_library": "analysis",
+      "source_member": "adlb",
+      "population_library": "analysis",
+      "population_member": "adsl",
+      "output_dataset": "work.eff_cont_result",
+      "long_output_dataset": "work.eff_cont_long",
+      "diagnostics_dataset": "work.eff_cont_diagnostics"
+    }
+  }
+}

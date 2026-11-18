@@ -299,9 +299,7 @@ class MainWindow(QMainWindow):
             self.show_baseline_characteristics_builder
         )
         self.shift_table_builder_action = QAction("Shift Table Builder", self)
-        self.shift_table_builder_action.triggered.connect(
-            self.show_shift_table_builder
-        )
+        self.shift_table_builder_action.triggered.connect(self.show_shift_table_builder)
         self.categorical_builder_action = QAction("Categorical Table Builder", self)
         self.categorical_builder_action.triggered.connect(self.show_categorical_builder)
         self.rule_based_builder_action = QAction("Rule-based Table Builder", self)
@@ -313,6 +311,12 @@ class MainWindow(QMainWindow):
         )
         self.change_from_baseline_builder_action.triggered.connect(
             self.show_change_from_baseline_builder
+        )
+        self.efficacy_continuous_builder_action = QAction(
+            "Efficacy Continuous Builder", self
+        )
+        self.efficacy_continuous_builder_action.triggered.connect(
+            self.show_efficacy_continuous_builder
         )
         self.listing_builder_action = QAction("Listing Generator", self)
         self.listing_builder_action.triggered.connect(self.show_listing_builder)
@@ -371,6 +375,7 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.rule_based_builder_action)
         tools_menu.addAction(self.ae_table_builder_action)
         tools_menu.addAction(self.change_from_baseline_builder_action)
+        tools_menu.addAction(self.efficacy_continuous_builder_action)
         tools_menu.addAction(self.listing_builder_action)
         tools_menu.addAction(self.compare_datasets_action)
         tools_menu.addAction(self.merge_datasets_action)
@@ -686,9 +691,7 @@ class MainWindow(QMainWindow):
         if not all(isinstance(item, str) for item in raw_dm_variables):
             raise TypeError("P21 DM variables must be an array of strings.")
         dm_variables = tuple(item.strip() for item in raw_dm_variables if item.strip())
-        dm_source = (
-            self._resolve_p21_dataset(dm_domain) if dm_domain.strip() else None
-        )
+        dm_source = self._resolve_p21_dataset(dm_domain) if dm_domain.strip() else None
         dm_plan = build_dm_plan(source, dm_source, dm_variables)
         colors: dict[int, str] = {}
         if isinstance(raw_styles, list):
@@ -790,9 +793,7 @@ class MainWindow(QMainWindow):
                 f"No open current dataset is available for domain {spec.domain}."
             )
         dm_source = (
-            self._resolve_p21_dataset(spec.dm_domain)
-            if spec.dm_domain
-            else None
+            self._resolve_p21_dataset(spec.dm_domain) if spec.dm_domain else None
         )
         if SnapshotBuilder.source_fingerprint(source) != spec.source_fingerprint:
             raise ValueError(
@@ -874,9 +875,7 @@ class MainWindow(QMainWindow):
         tab.set_source_row_highlights(colors)
         match_mode = str(payload.get("match_mode", "Value Match"))
         dm_notice = (
-            " | DM: " + "; ".join(spec.dm_diagnostics)
-            if spec.dm_diagnostics
-            else ""
+            " | DM: " + "; ".join(spec.dm_diagnostics) if spec.dm_diagnostics else ""
         )
         change_notice = (
             f" | Change Status: {spec.change_status_summary}"
@@ -1267,6 +1266,9 @@ class MainWindow(QMainWindow):
             self.analysis_controller.refresh_rule_based_sources(analysis_datasets)
             self.analysis_controller.refresh_ae_table_sources(analysis_datasets)
             self.analysis_controller.refresh_change_from_baseline_sources(
+                analysis_datasets
+            )
+            self.analysis_controller.refresh_efficacy_continuous_sources(
                 analysis_datasets
             )
             self.analysis_controller.refresh_categorical_adsl_sources(datasets)
@@ -1665,6 +1667,13 @@ class MainWindow(QMainWindow):
         tab.change_from_baseline_drilldown_requested.connect(
             lambda row, column, display, owner=tab: (
                 self.analysis_controller.drilldown_change_from_baseline(
+                    owner, row, column, display
+                )
+            )
+        )
+        tab.efficacy_continuous_drilldown_requested.connect(
+            lambda row, column, display, owner=tab: (
+                self.analysis_controller.drilldown_efficacy_continuous(
                     owner, row, column, display
                 )
             )
@@ -2187,6 +2196,13 @@ class MainWindow(QMainWindow):
     def show_change_from_baseline_builder(self) -> None:
         self.analysis_controller.show_change_from_baseline_builder()
         self.analysis_dock.setMinimumWidth(310)
+        self.analysis_dock.show()
+
+    def show_efficacy_continuous_builder(self) -> None:
+        self.analysis_controller.show_efficacy_continuous_builder()
+        compact_width = max(320, min(400, self.width() // 4))
+        self.analysis_dock.setMinimumWidth(compact_width)
+        self.analysis_dock.resize(compact_width, self.analysis_dock.height())
         self.analysis_dock.show()
 
     def show_listing_builder(self) -> None:

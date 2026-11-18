@@ -26,6 +26,7 @@ class TableShellGalleryTests(unittest.TestCase):
                 "proc_means_vertical",
                 "baseline_characteristics",
                 "change_from_baseline",
+                "efficacy_continuous",
                 "categorical",
                 "rule_based",
                 "ae_table",
@@ -65,6 +66,7 @@ class TableShellGalleryTests(unittest.TestCase):
                 "proc_means_vertical",
                 "baseline_characteristics",
                 "change_from_baseline",
+                "efficacy_continuous",
             ),
         )
         gallery.close()

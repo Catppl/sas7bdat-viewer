@@ -24,6 +24,7 @@ class AnalysisControllerTests(unittest.TestCase):
         from clinical_data_viewer.controllers.analysis import (
             AeTableController,
             CategoricalController,
+            EfficacyContinuousController,
             ListingController,
             ProcMeansController,
             RuleBasedController,
@@ -40,6 +41,7 @@ class AnalysisControllerTests(unittest.TestCase):
                     ProcMeansController,
                     CategoricalController,
                     ShiftTableController,
+                    EfficacyContinuousController,
                 )
             )
         )
@@ -63,6 +65,7 @@ class AnalysisControllerTests(unittest.TestCase):
                 "show_ae_worst_grade_builder",
                 "show_shift_table_builder",
                 "show_shift_table_two_way_builder",
+                "show_efficacy_continuous_builder",
             )
         }
         controller = AnalysisController.__new__(AnalysisController)
@@ -75,6 +78,7 @@ class AnalysisControllerTests(unittest.TestCase):
         controller.rule_based = Mock()
         controller.ae_table = Mock()
         controller.shift_table = Mock()
+        controller.efficacy_continuous = Mock()
 
         routes = {
             "proc_means_vertical": "show_proc_means_vertical_builder",
@@ -86,6 +90,7 @@ class AnalysisControllerTests(unittest.TestCase):
             "ae_table_worst_grade": "show_ae_worst_grade_builder",
             "shift_table": "show_shift_table_builder",
             "shift_table_two_way_overall": "show_shift_table_two_way_builder",
+            "efficacy_continuous": "show_efficacy_continuous_builder",
         }
         for key, method_name in routes.items():
             controller._open_table_shell_builder(key)

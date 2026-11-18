@@ -79,6 +79,14 @@ TABLE_SHELLS = (
         ("Continuous",),
     ),
     TableShell(
+        "efficacy_continuous",
+        "Efficacy Continuous",
+        "Two independent groups with an unadjusted mean difference",
+        "Efficacy",
+        "clinical_data_viewer/assets/shells/efficacy_continuous.png",
+        ("Continuous",),
+    ),
+    TableShell(
         "categorical",
         "Categorical Summary",
         "Frequency and percentage by category",

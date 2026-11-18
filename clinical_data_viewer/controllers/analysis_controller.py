@@ -27,6 +27,7 @@ from ..ui.baseline_characteristics_builder import (
 from ..ui.categorical_builder import CategoricalBuilderSelection
 from ..ui.change_from_baseline_builder import ChangeFromBaselineBuilderSelection
 from ..ui.dataset_tab import DatasetTab
+from ..ui.efficacy_continuous_builder import EfficacyContinuousBuilderSelection
 from ..ui.listing_builder import ListingBuilderSelection
 from ..ui.proc_means_builder import ProcMeansBuilderSelection
 from ..ui.proc_means_vertical_builder import ProcMeansVerticalBuilderSelection
@@ -39,6 +40,7 @@ from .analysis import (
     BaselineCharacteristicsController,
     CategoricalController,
     ChangeFromBaselineController,
+    EfficacyContinuousController,
     ListingController,
     ProcMeansController,
     ProcMeansVerticalController,
@@ -137,6 +139,8 @@ class AnalysisControllerHost(Protocol):
 
     def show_change_from_baseline_builder(self) -> None: ...
 
+    def show_efficacy_continuous_builder(self) -> None: ...
+
     def show_categorical_builder(self) -> None: ...
 
     def show_rule_based_builder(self) -> None: ...
@@ -183,6 +187,9 @@ class AnalysisController(QObject):
         self.shift_table = ShiftTableController(self, temp_manager, settings)
         self.categorical = CategoricalController(self, temp_manager, settings)
         self.change_from_baseline = ChangeFromBaselineController(
+            self, temp_manager, settings
+        )
+        self.efficacy_continuous = EfficacyContinuousController(
             self, temp_manager, settings
         )
         self._table_shell_gallery: TableShellGalleryDialog | None = None
@@ -323,6 +330,25 @@ class AnalysisController(QObject):
         )
         change_builder.cleared.connect(self.change_from_baseline.clear_source)
 
+        efficacy_builder = self._panel.efficacy_continuous_builder
+        efficacy_builder.run_requested.connect(self.efficacy_continuous.run)
+        efficacy_builder.sas_code_requested.connect(
+            self.efficacy_continuous.generate_sas_code
+        )
+        efficacy_builder.shell_preview_requested.connect(
+            self.efficacy_continuous.show_shell_preview
+        )
+        efficacy_builder.source_selected.connect(self.efficacy_continuous.select_source)
+        efficacy_builder.population_selected.connect(
+            self.efficacy_continuous.select_population
+        )
+        efficacy_builder.validation_error.connect(
+            lambda message: QMessageBox.warning(
+                self._parent_widget(), "Efficacy Continuous", message
+            )
+        )
+        efficacy_builder.cleared.connect(self.efficacy_continuous.clear_source)
+
     @property
     def listing_source(self) -> DatasetTab | None:
         return self.listing.listing_source
@@ -401,6 +427,8 @@ class AnalysisController(QObject):
             titles.append("Categorical")
         if self.change_from_baseline_source is tab:
             titles.append("Change from Baseline")
+        if self.efficacy_continuous.source is tab:
+            titles.append("Efficacy Continuous")
         return titles
 
     def _tab_activity_blocker(self, tab: object, action: str) -> TabCloseBlocker | None:
@@ -449,6 +477,11 @@ class AnalysisController(QObject):
                 "Change from Baseline Running",
                 f"This dataset is currently used by a Change from Baseline table. Wait for the calculation to finish before {action} it.",
             )
+        if self.efficacy_continuous.is_input_tab(tab):
+            return TabCloseBlocker(
+                "Efficacy Continuous Running",
+                f"Wait for Efficacy Continuous to finish before {action} this dataset.",
+            )
         return None
 
     def tab_close_blocker(self, tab: object) -> TabCloseBlocker | None:
@@ -475,6 +508,9 @@ class AnalysisController(QObject):
         categorical = getattr(self, "categorical", None)
         if categorical is not None:
             categorical.source_reload_started(tab)
+        efficacy = getattr(self, "efficacy_continuous", None)
+        if efficacy is not None:
+            efficacy.source_reload_started(tab)
 
     def source_reload_completed(self, tab: DatasetTab) -> None:
         """Notify the bound analysis module after a reload fully completes."""
@@ -491,6 +527,9 @@ class AnalysisController(QObject):
         categorical = getattr(self, "categorical", None)
         if categorical is not None:
             categorical.source_reload_completed(tab)
+        efficacy = getattr(self, "efficacy_continuous", None)
+        if efficacy is not None:
+            efficacy.source_reload_completed(tab)
 
     def source_reload_failed(self, tab: DatasetTab) -> None:
         """Notify the bound analysis module that a reload failed."""
@@ -507,6 +546,9 @@ class AnalysisController(QObject):
         categorical = getattr(self, "categorical", None)
         if categorical is not None:
             categorical.source_reload_failed(tab)
+        efficacy = getattr(self, "efficacy_continuous", None)
+        if efficacy is not None:
+            efficacy.source_reload_failed(tab)
 
     def take_result_release_paths(self, tab: object) -> tuple[Path, ...]:
         """Detach an analysis result and return source directories to release."""
@@ -537,6 +579,11 @@ class AnalysisController(QObject):
         paths = self.change_from_baseline.take_result_release_paths(tab)
         if paths is not None:
             return paths
+        efficacy = getattr(self, "efficacy_continuous", None)
+        if efficacy is not None:
+            paths = efficacy.take_result_release_paths(tab)
+            if paths is not None:
+                return paths
         return ()
 
     @property
@@ -606,6 +653,22 @@ class AnalysisController(QObject):
         self.change_from_baseline.drilldown_change_from_baseline(
             tab, view_row, column_name, display
         )
+
+    def refresh_efficacy_continuous_sources(self, datasets=None) -> None:
+        self.efficacy_continuous.refresh_sources(datasets)
+
+    def show_efficacy_continuous_builder(self) -> None:
+        self.efficacy_continuous.show_builder()
+
+    def run_efficacy_continuous(
+        self, selection: EfficacyContinuousBuilderSelection
+    ) -> None:
+        self.efficacy_continuous.run(selection)
+
+    def drilldown_efficacy_continuous(
+        self, tab, view_row: int, column_name: str, display: str
+    ) -> None:
+        self.efficacy_continuous.drilldown(tab, view_row, column_name, display)
 
     @property
     def ae_table_source(self) -> DatasetTab | None:
@@ -679,6 +742,7 @@ class AnalysisController(QObject):
             "shift_table": "show_shift_table_builder",
             "shift_table_two_way_overall": "show_shift_table_two_way_builder",
             "change_from_baseline": "show_change_from_baseline_builder",
+            "efficacy_continuous": "show_efficacy_continuous_builder",
             "categorical": "show_categorical_builder",
             "rule_based": "show_rule_based_builder",
             "ae_table": "show_ae_table_builder",
@@ -701,6 +765,9 @@ class AnalysisController(QObject):
             fallback_routes["shift_table_two_way_overall"] = (
                 shift_table.show_two_way_builder
             )
+        efficacy = getattr(self, "efficacy_continuous", None)
+        if efficacy is not None:
+            fallback_routes["efficacy_continuous"] = efficacy.show_builder
         host_route = getattr(host, host_routes.get(key, ""), None)
         route = host_route if callable(host_route) else fallback_routes.get(key)
         if route is not None:
@@ -752,9 +819,7 @@ class AnalysisController(QObject):
     ) -> None:
         self.shift_table.drilldown(tab, view_row, column_name, display)
 
-    def drilldown_shift_table_header(
-        self, tab: DatasetTab, column_name: str
-    ) -> None:
+    def drilldown_shift_table_header(self, tab: DatasetTab, column_name: str) -> None:
         self.shift_table.drilldown_header(tab, column_name)
 
     def refresh_baseline_characteristics_sources(self, datasets=None) -> None:

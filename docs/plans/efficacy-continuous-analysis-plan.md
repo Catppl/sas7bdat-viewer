@@ -1,7 +1,7 @@
 # Efficacy Continuous Analysis Shell 施工计划
 
 计划日期：2026-11-18
-计划状态：**待业务确认，未批准实施**
+计划状态：**第一阶段已完成实现与本地自动化测试，等待外部 SAS 软件验证；Adjusted/Repeated Measures 等后续阶段仍待业务确认**
 参考资料：
 
 - 用户提供的 `04-005-G: Efficacy Table – Continuous Data` shell 照片；
@@ -11,17 +11,81 @@
 
 ## 1. 审批边界
 
+### 1.1 第一阶段已冻结 contract（2026-11-18）
+
+第一阶段只实现 **Two-group Unadjusted Continuous Comparison**，用于两个独立治疗组的
+连续变量比较。以下定义优先于本文后续仍保留的原始候选方案和待确认问题：
+
+- 每次分析明确选择一个 Control/Reference raw treatment value 和一个
+  Treatment/Comparator raw treatment value；只分析这两个组；
+- Treatment Difference 固定为 `Treatment - Control`，不能依赖字符排序、formatted
+  value 或 `PROC TTEST` 的 class level 顺序；
+- 分析变量是用户直接选择的一个 numeric outcome。原始值、`AVAL`、`CHG` 或其他已派生变量
+  均由用户明确选择，Engine 不推导 change from baseline；
+- 可选择零个或多个 Context Variables，例如 `PARAMCD`、`AVISIT` 或 subgroup；每个 observed
+  context combination 独立形成一个比较 section，context variable 顺序按用户选择，level
+  默认按 typed raw value 升序；
+- 每个 `Subject + Context combination + Treatment` 必须只有一条进入分析的非缺失 outcome
+  record；发现重复时阻止运行，不自动选第一条、最后一条、最大值或平均值；
+- 小 `n` 是当前 Context × Treatment 下 outcome 非缺失的 distinct subjects；Header `N` 从
+  独立 Population Dataset 按 Treatment 计算 distinct subjects；
+- 不生成 Total treatment column；
+- missing outcome 从统计计算排除；selected universe 中 missing Subject 或 missing Treatment
+  阻止运行；missing Context 第一阶段排除并显示排除摘要；
+- Treatment 列的 descriptive rows 为 `n`、Mean、SD、SE、80% CI Mean、95% CI Mean、
+  Median、Q1/Q3、Min/Max；第一阶段不计算 Median CI；
+- Unadjusted Estimate 定义为 group arithmetic mean；Treatment Difference Estimate 定义为
+  两组 arithmetic mean difference；
+- 用户明确选择 `Welch t-test` 或 `Pooled Student t-test`，默认 Welch。两种方法都输出
+  Treatment Difference、SE、80% CI、95% CI 和 difference = 0 的双侧 p-value；
+- Shapiro-Wilk normality 和 equality-of-variance diagnostic 只用于审阅/提示，不自动改变
+  用户选择的检验方法；第一阶段不实现 Mann-Whitney U-test；
+- p-value 只显示在 Treatment Difference 列，两个 Treatment 列不显示 mean-vs-zero p-value；
+- value/difference decimals 与 p-value decimals 由 Builder 保存最终显示位数；Python/SAS
+  都使用该最终格式，SAS 不重新推导 base decimals；
+- Summary cell、Difference cell 和 Header N 都需要 drill-down。Difference drill-down 使用两个
+  Treatment 的完整当前 Context analysis universe；
+- Python reference result、JSON v1 和 Jinja2 SAS Generator 必须使用同一 contract；
+- 第一阶段不实现 Adjusted Analysis、ANCOVA/GLM covariates、LSMean、interaction、overall
+  p-value、MMRM/GEE、repeated measures、Median CI、U-test 或自动 method selection。
+
+第一阶段最终表形固定为：
+
+```text
+Item / Context
+Statistic                         Control (N=)   Treatment (N=)   Treatment Difference
+Summary statistics
+  n
+  Mean
+  SD
+  SE
+  80% CI (Mean)
+  95% CI (Mean)
+  Median
+  Q1, Q3
+  Min, Max
+Unadjusted analysis
+  n
+  Estimate
+  SE
+  80% CI
+  95% CI
+  p-value                                                    x.xxx
+```
+
+### 1.2 明确延期内容
+
+原 shell 中的 Adjusted analysis、interaction p-value、Overall p-value 和 Median CI 继续保留在
+后续设计章节中，但不是第一阶段验收内容，也不得生成占位结果让用户误以为已经实现。
+
 本文件只记录 shell 转录、推荐业务 contract、待确认问题、模块架构、文件清单、施工顺序和验收标准。
 
-在用户明确回答第 20 节中会改变统计意义的问题，并明确批准开始实施之前：
+以下限制现在仅适用于第一阶段之外的后续功能；未再次批准前：
 
-- 不创建 Python Engine、Result Store、Drilldown 或 Configuration JSON；
-- 不创建 Builder、Controller、菜单或 Gallery 路由；
-- 不创建或修改 SAS Generator；
-- 不制作 shell DOCX/PNG；
+- 不实现 Adjusted/Repeated Measures 等延期统计逻辑；
 - 不修改 PROC MEANS Vertical、Change from Baseline、Baseline Characteristics 或其他现有模块；
-- 不增加新的统计依赖；
-- 不提交或推送本功能代码。
+- 不增加第一阶段不需要的新统计依赖；
+- 未经用户明确要求，不提交或推送本功能代码。
 
 ## 2. Shell 可见内容转录
 

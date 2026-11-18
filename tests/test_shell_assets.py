@@ -55,6 +55,11 @@ SHELL_ASSETS = (
         "shift_table_two_way_overall.docx",
         "shift_table_two_way_overall.png",
     ),
+    (
+        "efficacy-continuous-shell.docx",
+        "efficacy_continuous.docx",
+        "efficacy_continuous.png",
+    ),
 )
 
 
@@ -97,6 +102,15 @@ class ShellAssetInventoryTests(unittest.TestCase):
 
         self.assertTrue(
             load_shift_table_two_way_shell_preview().startswith(b"\x89PNG\r\n\x1a\n")
+        )
+
+    def test_efficacy_continuous_preview_loader_reads_packaged_png(self) -> None:
+        from clinical_data_viewer.shell_assets import (
+            load_efficacy_continuous_shell_preview,
+        )
+
+        self.assertTrue(
+            load_efficacy_continuous_shell_preview().startswith(b"\x89PNG\r\n\x1a\n")
         )
 
 

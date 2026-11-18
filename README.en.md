@@ -79,11 +79,13 @@ The current release supports `--workspace`. It opens a new SASDataViewer window 
 
 ## Table Shell Gallery
 
-`Tools > Table Shell Gallery` opens a large standalone browser for the available table shells. Cards show shell thumbnails (or one shared placeholder when an image is not available); click a card to preview it, then confirm before opening its Builder. The current Gallery includes vertical PROC MEANS, Baseline Characteristics, Change from Baseline, Categorical, Rule-based, AE Table, and Shift from Baseline, but not Listing or the regular PROC MEANS Builder.
+`Tools > Table Shell Gallery` opens a large standalone browser for the available table shells. Cards show shell thumbnails (or one shared placeholder when an image is not available); click a card to preview it, then confirm before opening its Builder. The current Gallery includes vertical PROC MEANS, Baseline Characteristics, Change from Baseline, Efficacy Continuous, Categorical, Rule-based, AE Table, and Shift from Baseline, but not Listing or the regular PROC MEANS Builder.
 
-### Pending: Efficacy Continuous Analysis
+### Efficacy Continuous Analysis phase one
 
-Efficacy Continuous Analysis currently exists only as a planning draft. Its status is **pending business confirmation and not approved for implementation**; it is not an available feature and has not been added to the Table Shell Gallery. The reference shell combines descriptive statistics, unadjusted and adjusted models, 80% and 95% confidence intervals, treatment differences, interaction p-values, and an overall p-value. However, key statistical contracts remain unresolved, including the analysis endpoint, estimand, model type, difference direction, median confidence interval method, repeated-measures handling, interaction and overall tests, and model-failure behavior. No Builder, calculation engine, SAS Code Generator, or Gallery card will be implemented until those definitions are confirmed and approved. See the [Efficacy Continuous Analysis implementation plan](docs/plans/efficacy-continuous-analysis-plan.md) for the open questions.
+Phase one is implemented within a deliberately narrow contract and is available from the Gallery. It supports exactly two independent treatment groups, one directly selected numeric outcome, zero or more Context variables, and an unadjusted comparison. The user explicitly identifies the Control and Treatment raw values, and the difference is always **Treatment - Control**. The method is user-selected Welch (default) or pooled Student t-test. Shapiro-Wilk and variance diagnostics are informational only and never switch the selected method. Output includes n, Mean, SD, SE, 80% and 95% mean confidence intervals, Median, Q1/Q3, Min/Max, plus the unadjusted Estimate, SE, 80% and 95% confidence intervals, and a two-sided p-value. Header N comes from a separately selectable Population Dataset.
+
+Adjusted ANCOVA/GLM/LSMean models, interaction or overall tests, repeated measures including MMRM/GEE, median confidence intervals, Mann-Whitney U-tests, automatic method selection, and a Total treatment column remain explicitly outside phase one. See the [Efficacy Continuous Analysis implementation plan](docs/plans/efficacy-continuous-analysis-plan.md) for the exact contract and deferred scope.
 
 ## Baseline Characteristics Builder module
 

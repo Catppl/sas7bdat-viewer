@@ -76,6 +76,7 @@
 - `Tools > Baseline Characteristics Builder` 在单个 `Overall (N=xx)` 列中混排分类与连续项目。角色由用户通过 Add Categorical / Add Continuous 明确选择，存储类型来自变量元数据；字符变量只能作为分类项，数值变量可作为分类项或连续项。
 - `Tools > Change from Baseline Builder` 使用数据集中已有的 change variable 生成横向统计表，支持 Item/Row/Treatment、Dataset/Postbaseline WHERE、Total、统计量选择和小数位、长表、单元格 drill-down、配置 JSON 与 SAS Code Generator。
 - `Tools > Shift Table Builder` 按 Parameter、Visit 和 Treatment 生成 baseline grade 到 post-baseline grade 的受试者转移矩阵，支持 level 顺序/label、可选独立 Total、Population N、长表、cell/header drill-down、JSON v1 和 Jinja2 SAS Code Generator。
+- `Tools > Efficacy Continuous Builder` 实现已批准的第一期两独立组未调整连续型比较：描述性统计、Welch 或 Pooled t-test、Treatment − Control 差值、80%/95% CI、Population N、诊断结果、drill-down、JSON v1 和 Jinja2 SAS Code Generator。
 - `Tools > Rule-based Table Builder` 可按多条 Item/Row Filter 生成 distinct `USUBJID` 的临床 `n (%)` 宽表，第一版支持 Population N、Non-missing N 和 Same-universe 三种独立分母，并可从 `View > Open Rule-based Long Result` 打开长表。
 - `Tools > AE Table Builder` 可按 SOC/PT 自动生成 Any AE、System Organ Class 和 Preferred Term 的 distinct `USUBJID` `n (%)` 宽表，同时保存长表、钻取结果和 `ae_table_config.json` v1。
 - `Tools > Listing Generator` 可按“可选 ADSL LEFT merge → Data Filter → derived columns → Sort → PROC REPORT”生成记录级 QC Listing；Python reference result 作为普通临时 Tab 打开，SAS 代码由 Jinja2 模板生成。
@@ -112,11 +113,13 @@ SASDataViewer.exe --workspace "C:\clinical\project\adam"
 
 ## Table Shell Gallery
 
-`Tools > Table Shell Gallery` 会以独立的大窗口展示当前可用的 table shell。卡片使用 shell 缩略图（尚未提供图片时显示统一占位图）；点击卡片可先预览，确认后再进入对应 Builder。当前 Gallery 包含纵向 PROC MEANS、Baseline Characteristics、Change from Baseline、Categorical、Rule-based、AE Table 和 Shift from Baseline，不包含 Listing 或普通 PROC MEANS Builder。
+`Tools > Table Shell Gallery` 会以独立的大窗口展示当前可用的 table shell。卡片使用 shell 缩略图（尚未提供图片时显示统一占位图）；点击卡片可先预览，确认后再进入对应 Builder。当前 Gallery 包含纵向 PROC MEANS、Baseline Characteristics、Change from Baseline、Efficacy Continuous、Categorical、Rule-based、AE Table 和 Shift from Baseline，不包含 Listing 或普通 PROC MEANS Builder。
 
-### 待定：Efficacy Continuous Analysis
+### Efficacy Continuous Analysis 第一期
 
-Efficacy Continuous Analysis 目前仅有规划草案，状态为**待业务确认，未批准实施**，不属于当前可用功能，也尚未接入 Table Shell Gallery。参考 shell 同时包含描述性统计、Unadjusted/Adjusted model、80%/95% CI、Treatment Difference、interaction p-value 和 overall p-value，但 Analysis Endpoint、estimand、模型类型、差值方向、Median CI、重复测量、interaction/overall test 以及模型失败处理等关键统计 contract 尚未确定。在这些业务定义明确并完成审批前，不制作 Builder、计算引擎、SAS Code Generator 或 Gallery 卡片。详细待确认项见 [Efficacy Continuous Analysis 施工计划](docs/plans/efficacy-continuous-analysis-plan.md)。
+第一期已按明确边界实现并接入 Gallery：只支持两个独立治疗组、一个直接选择的数值型 outcome、零个或多个 Context，以及未调整的两样本比较。用户必须明确 Control 与 Treatment 原始值；差值固定为 **Treatment − Control**。方法由用户选择 Welch（默认）或 Pooled Student t-test；Shapiro-Wilk 与方差诊断只供审阅，绝不自动切换方法。结果包含 n、Mean、SD、SE、80%/95% CI Mean、Median、Q1/Q3、Min/Max，以及未调整 Estimate、SE、80%/95% CI 和双侧 p-value。Header N 从独立 Population Dataset 按治疗组计算。
+
+以下内容仍明确不在第一期：Adjusted/ANCOVA/GLM/LSMean、interaction/overall test、重复测量/MMRM/GEE、Median CI、Mann-Whitney U-test、自动方法选择和 Total treatment 列。详细 contract 与后续待确认项见 [Efficacy Continuous Analysis 施工计划](docs/plans/efficacy-continuous-analysis-plan.md)。
 
 ## Baseline Characteristics Builder 模块
 

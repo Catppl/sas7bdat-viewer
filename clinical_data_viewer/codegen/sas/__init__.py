@@ -3,6 +3,7 @@ from .ae_worst_grade_generator import SasAeWorstGradeGenerator
 from .baseline_characteristics_generator import SasBaselineCharacteristicsGenerator
 from .categorical_generator import SasCategoricalGenerator
 from .change_from_baseline_generator import SasChangeFromBaselineGenerator
+from .efficacy_continuous_generator import SasEfficacyContinuousGenerator
 from .generator import SasProcMeansGenerator
 from .listing_generator import SasListingGenerator
 from .proc_means_vertical_generator import SasProcMeansVerticalGenerator
@@ -15,6 +16,7 @@ __all__ = [
     "SasBaselineCharacteristicsGenerator",
     "SasCategoricalGenerator",
     "SasChangeFromBaselineGenerator",
+    "SasEfficacyContinuousGenerator",
     "SasListingGenerator",
     "SasProcMeansGenerator",
     "SasProcMeansVerticalGenerator",

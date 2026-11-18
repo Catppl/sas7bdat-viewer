@@ -10,6 +10,10 @@ from .change_from_baseline import (
     ChangeFromBaselineController,
     ChangeFromBaselineResultContext,
 )
+from .efficacy_continuous import (
+    EfficacyContinuousController,
+    EfficacyContinuousResultContext,
+)
 from .listing import ListingController, ListingResultContext
 from .proc_means import ProcMeansController, ProcMeansResultContext
 from .proc_means_vertical import (
@@ -28,6 +32,8 @@ __all__ = [
     "CategoricalResultContext",
     "ChangeFromBaselineController",
     "ChangeFromBaselineResultContext",
+    "EfficacyContinuousController",
+    "EfficacyContinuousResultContext",
     "ListingController",
     "ListingResultContext",
     "ProcMeansController",
