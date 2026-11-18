@@ -40,6 +40,9 @@
   Treatment Difference、SE、80% CI、95% CI 和 difference = 0 的双侧 p-value；
 - Shapiro-Wilk normality 和 equality-of-variance diagnostic 只用于审阅/提示，不自动改变
   用户选择的检验方法；第一阶段不实现 Mann-Whitney U-test；
+- 生成的 SAS 程序先运行 Shapiro-Wilk 诊断，再由 `PROC TTEST` 产生 Folded F 方差齐性
+  诊断和指定的两组 t-test；任一 Shapiro-Wilk `p <= 0.05` 或 Folded F `p <= 0.05`
+  时写入带 Context 的 SAS log `WARNING:`，但不终止程序，也不自动切换方法；
 - p-value 只显示在 Treatment Difference 列，两个 Treatment 列不显示 mean-vs-zero p-value；
 - value/difference decimals 与 p-value decimals 由 Builder 保存最终显示位数；Python/SAS
   都使用该最终格式，SAS 不重新推导 base decimals；

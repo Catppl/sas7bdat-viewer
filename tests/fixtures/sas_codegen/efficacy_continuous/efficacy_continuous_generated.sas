@@ -78,7 +78,21 @@ data eff_control eff_treatment;
     else if trt = 2 then output eff_treatment;
 run;
 
-/* The selected t-test method supplies the two-sided p-value. */
+/* Check normality before the two-sample t-test. */
+ods exclude all;
+ods output TestsForNormality=eff_normality;
+proc univariate data=adlb normaltest;
+    by PARAMCD AVISIT trt;
+    var CHG;
+run;
+ods exclude none;
+
+data _null_;
+    set eff_normality(where=(TestLab='Shapiro-Wilk'));
+    if pValue <= 0.05 then put "WARNING: Efficacy Continuous: non-normal distribution detected by Shapiro-Wilk." PARAMCD= AVISIT= trt= pValue=;
+run;
+
+/* PROC TTEST supplies the Folded F variance check and selected two-sided t-test. */
 ods exclude all;
 ods output TTests=eff_ttests Equality=eff_variance;
 proc ttest data=adlb sides=2 plots=none;
@@ -87,6 +101,11 @@ proc ttest data=adlb sides=2 plots=none;
     var CHG;
 run;
 ods exclude none;
+
+data _null_;
+    set eff_variance;
+    if Probf <= 0.05 then put "WARNING: Efficacy Continuous: unequal variances detected by the Folded F test." PARAMCD= AVISIT= Probf=;
+run;
 
 data eff_test;
     set eff_ttests;
@@ -124,15 +143,7 @@ data eff_pair;
     difference_u95 = difference + tinv(0.975, df) * difference_se;
 run;
 
-/* Normality and variance diagnostics are retained for review only. */
-ods exclude all;
-ods output TestsForNormality=eff_normality;
-proc univariate data=adlb normaltest;
-    by PARAMCD AVISIT trt;
-    var CHG;
-run;
-ods exclude none;
-
+/* Retain both diagnostics for review; neither one changes the selected method. */
 proc sql;
     create table work.eff_cont_diagnostics as
     select n.*,
