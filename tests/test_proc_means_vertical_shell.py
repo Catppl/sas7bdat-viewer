@@ -13,7 +13,9 @@ class ProcMeansVerticalShellAssetTests(unittest.TestCase):
             .joinpath("proc_means_vertical.docx")
             .read_bytes()
         )
-        source = (root / "docs" / "proc-means-vertical-shell.docx").read_bytes()
+        source = (
+            root / "docs" / "shells" / "proc-means-vertical-shell.docx"
+        ).read_bytes()
 
         self.assertEqual(packaged, source)
 

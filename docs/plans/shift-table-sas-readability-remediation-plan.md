@@ -2,7 +2,7 @@
 
 状态：待施工批准。本文件只冻结整改范围、业务 contract、目标程序结构和验收标准；当前步骤不修改 Shift Table generator、Jinja2 模板、生成 fixture 或测试代码。
 
-本文档是 `docs/sas-code-readability-improvement-plan.md` 中 Shift Table 建议的专项施工方案。两者冲突时，本文件仅在 Shift Table SAS 可读性整改范围内优先。
+本文档是 `docs/plans/sas-code-readability-improvement-plan.md` 中 Shift Table 建议的专项施工方案。两者冲突时，本文件仅在 Shift Table SAS 可读性整改范围内优先。
 
 ## 1. 目标
 
@@ -47,7 +47,7 @@
 - Result、long result、drilldown、Population header drilldown；
 - 最终输出数据集名、公开列名、列顺序和 label 语义；
 - README、打包配置和无关规划文档；
-- 当前未跟踪的 `docs/efficacy-categorical-analysis-plan.md`。
+- `docs/plans/efficacy-categorical-analysis-plan.md`。
 
 如果施工中发现必须越过上述边界，立即停止并单独列出原因，不自行扩大范围。
 

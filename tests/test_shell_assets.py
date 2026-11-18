@@ -60,7 +60,7 @@ class ShellAssetInventoryTests(unittest.TestCase):
 
         for source_name, packaged_docx_name, preview_name in SHELL_ASSETS:
             with self.subTest(shell=source_name):
-                source = (root / "docs" / source_name).read_bytes()
+                source = (root / "docs" / "shells" / source_name).read_bytes()
                 packaged_docx = packaged.joinpath(packaged_docx_name).read_bytes()
                 preview = packaged.joinpath(preview_name).read_bytes()
 

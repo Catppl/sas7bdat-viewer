@@ -13,7 +13,12 @@ class ChangeFromBaselineShellAssetTests(unittest.TestCase):
     def test_shell_source_and_preview_assets_exist(self) -> None:
         root = Path(__file__).parents[1]
         self.assertTrue(
-            (root / "docs" / "change-from-baseline-horizontal-shell.docx").is_file()
+            (
+                root
+                / "docs"
+                / "shells"
+                / "change-from-baseline-horizontal-shell.docx"
+            ).is_file()
         )
         self.assertTrue(
             (
@@ -38,7 +43,10 @@ class ChangeFromBaselineShellAssetTests(unittest.TestCase):
             .read_bytes()
         )
         source = (
-            root / "docs" / "change-from-baseline-horizontal-shell.docx"
+            root
+            / "docs"
+            / "shells"
+            / "change-from-baseline-horizontal-shell.docx"
         ).read_bytes()
         self.assertEqual(packaged, source)
 

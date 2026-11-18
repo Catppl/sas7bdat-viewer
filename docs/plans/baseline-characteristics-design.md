@@ -223,7 +223,7 @@ and neutral placeholders.
 
 | Artifact | Role |
 | --- | --- |
-| `docs/baseline-characteristics-shell.docx` | Only editable shell source |
+| `docs/shells/baseline-characteristics-shell.docx` | Only editable shell source |
 | `clinical_data_viewer/assets/shells/baseline_characteristics.docx` | Byte-identical packaged copy |
 | `clinical_data_viewer/assets/shells/baseline_characteristics.png` | Gallery and Builder preview rendered from the final source DOCX |
 

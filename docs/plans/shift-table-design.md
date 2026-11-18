@@ -898,14 +898,14 @@ Gallery 打开 Builder 必须路由到 `MainWindow.show_shift_table_builder()`�
 施工时创建：
 
 ```text
-docs/shift-table-shell.docx
+docs/shells/shift-table-shell.docx
 clinical_data_viewer/assets/shells/shift_table.docx
 clinical_data_viewer/assets/shells/shift_table.png
 ```
 
 要求：
 
-- `docs/shift-table-shell.docx` 是唯一可编辑源；
+- `docs/shells/shift-table-shell.docx` 是唯一可编辑源；
 - packaged DOCX 与源 DOCX byte-identical；
 - PNG 从最终 DOCX 渲染；
 - 黑白三线表，顶线、header line、底线完整且粗细一致；
@@ -935,7 +935,7 @@ clinical_data_viewer/controllers/analysis/shift_table.py
 clinical_data_viewer/codegen/sas/shift_table_generator.py
 clinical_data_viewer/codegen/sas/templates/shift_table.sas.j2
 
-docs/shift-table-shell.docx
+docs/shells/shift-table-shell.docx
 clinical_data_viewer/assets/shells/shift_table.docx
 clinical_data_viewer/assets/shells/shift_table.png
 

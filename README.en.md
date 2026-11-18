@@ -75,11 +75,15 @@ SASDataViewer.exe --workspace "C:\clinical\project\adam"
 - The `Folder Panel` will list first-level `.sas7bdat` and `.xpt` files without recursion and will not automatically open every dataset.
 - Path handling must cover spaces, non-ASCII characters, quotes, `#`, and UNC paths.
 
-The current release supports `--workspace`. It opens a new SASDataViewer window and shows the Folder Panel without automatically opening or favoriting datasets in that folder. See [`docs/workspace-folder-view-design.md`](docs/workspace-folder-view-design.md) for the detailed design.
+The current release supports `--workspace`. It opens a new SASDataViewer window and shows the Folder Panel without automatically opening or favoriting datasets in that folder. See [`docs/plans/workspace-folder-view-design.md`](docs/plans/workspace-folder-view-design.md) for the detailed design.
 
 ## Table Shell Gallery
 
 `Tools > Table Shell Gallery` opens a large standalone browser for the available table shells. Cards show shell thumbnails (or one shared placeholder when an image is not available); click a card to preview it, then confirm before opening its Builder. The current Gallery includes vertical PROC MEANS, Baseline Characteristics, Change from Baseline, Categorical, Rule-based, AE Table, and Shift from Baseline, but not Listing or the regular PROC MEANS Builder.
+
+### Pending: Efficacy Continuous Analysis
+
+Efficacy Continuous Analysis currently exists only as a planning draft. Its status is **pending business confirmation and not approved for implementation**; it is not an available feature and has not been added to the Table Shell Gallery. The reference shell combines descriptive statistics, unadjusted and adjusted models, 80% and 95% confidence intervals, treatment differences, interaction p-values, and an overall p-value. However, key statistical contracts remain unresolved, including the analysis endpoint, estimand, model type, difference direction, median confidence interval method, repeated-measures handling, interaction and overall tests, and model-failure behavior. No Builder, calculation engine, SAS Code Generator, or Gallery card will be implemented until those definitions are confirmed and approved. See the [Efficacy Continuous Analysis implementation plan](docs/plans/efficacy-continuous-analysis-plan.md) for the open questions.
 
 ## Baseline Characteristics Builder module
 
@@ -101,7 +105,7 @@ Open `Tools > Shift Table Builder` or the Gallery's `Shift from Baseline` card. 
 
 Each cell is distinct-subject `n (%)`. Its denominator is the distinct subjects with both grades present in the current Parameter × Visit × Treatment universe. Row, column, grand, and optional overall Treatment totals are independently recomputed. A separate Population Dataset may supply treatment header N; if it is omitted, the Builder asks before using the analysis dataset. Missing grades are excluded with a visible summary. Duplicate Subject × Parameter × Visit × Treatment records produce a warning and are never silently reduced to maximum, first, or last.
 
-Run creates a temporary wide result, an authoritative long result, and `shift_table_config.json`. Double-click or right-click a result cell to drill down to analysis rows; double-click a treatment header to inspect Population N. `SAS Code Generator…` supports physical SAS7BDAT sources and renders `work.shift_table` plus `work.shift_table_long` from the same JSON contract through Jinja2; the Viewer does not execute SAS. The editable shell source is `docs/shift-table-shell.docx`, with packaged DOCX/PNG assets used by the Gallery.
+Run creates a temporary wide result, an authoritative long result, and `shift_table_config.json`. Double-click or right-click a result cell to drill down to analysis rows; double-click a treatment header to inspect Population N. `SAS Code Generator…` supports physical SAS7BDAT sources and renders `work.shift_table` plus `work.shift_table_long` from the same JSON contract through Jinja2; the Viewer does not execute SAS. The editable shell source is `docs/shells/shift-table-shell.docx`, with packaged DOCX/PNG assets used by the Gallery.
 
 ## User guide
 

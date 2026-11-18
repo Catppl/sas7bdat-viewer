@@ -149,12 +149,12 @@ Shell 中的 `Drug A`、`Week 1`、`PARAMCD` 等示例值不得直接写死到 E
 ### 4.1 文件位置
 
 ```text
-docs/<module>-shell.docx
+docs/shells/<module>-shell.docx
 clinical_data_viewer/assets/shells/<module>.docx
 clinical_data_viewer/assets/shells/<module>.png
 ```
 
-`docs/<module>-shell.docx` 是唯一可手工编辑的 shell 来源。`assets/shells`
+`docs/shells/<module>-shell.docx` 是唯一可手工编辑的 shell 来源。`assets/shells`
 中的 DOCX 是随应用打包的同步副本，PNG 是从该 DOCX 渲染后供 Gallery 和
 Builder Preview 使用的资源。更新源 DOCX 后，必须同时覆盖 packaged DOCX 和 PNG；
 不得分别手工维护三份内容。
@@ -163,7 +163,7 @@ Builder Preview 使用的资源。更新源 DOCX 后，必须同时覆盖 packag
 的下划线命名。例如：
 
 ```text
-docs/proc-means-vertical-shell.docx
+docs/shells/proc-means-vertical-shell.docx
   -> clinical_data_viewer/assets/shells/proc_means_vertical.docx
   -> clinical_data_viewer/assets/shells/proc_means_vertical.png
 ```
@@ -222,8 +222,10 @@ clinical_data_viewer/
     └── <module>.png              # Gallery / Builder Preview
 
 docs/
-├── <module>-design.md
-└── <module>-shell.docx
+├── plans/
+│   └── <module>-design.md
+└── shells/
+    └── <module>-shell.docx
 
 tests/
 ├── test_<module>.py
@@ -242,10 +244,10 @@ tests/
 
 | 文件或产物 | 固定位置 | 说明与生命周期 |
 | --- | --- | --- |
-| 可编辑 Shell DOCX | `docs/<module>-shell.docx` | Shell 的唯一维护源；修改后必须重新渲染 PNG。 |
+| 可编辑 Shell DOCX | `docs/shells/<module>-shell.docx` | Shell 的唯一维护源；修改后必须重新渲染 PNG。 |
 | 打包 Shell DOCX | `clinical_data_viewer/assets/shells/<module>.docx` | 维护源的逐字节同步副本；由 package data 和 PyInstaller 收入应用。 |
 | Shell PNG | `clinical_data_viewer/assets/shells/<module>.png` | Gallery 和 Builder Preview 实际加载的图片；必须由最终 DOCX 渲染。 |
-| 需求、设计与审查记录 | `docs/<module>-design.md` 或明确命名的 `docs/*.md` | 记录已确认 contract、边界、延期项和实施计划，不放入业务模块目录。 |
+| 需求、设计与审查记录 | `docs/plans/<module>-design.md` 或 `docs/plans/` 下明确命名的 Markdown | 记录已确认 contract、边界、延期项和实施计划，不放入业务模块目录。 |
 | Domain models / validation | `clinical_data_viewer/<module>/models.py` | 保存 editable config、枚举和业务 validation；不放 UI 状态。 |
 | Python reference engine | `clinical_data_viewer/<module>/engine.py` | 实现已冻结的计算语义；不含 Qt UI 和 SAS 文本拼接。 |
 | Result store / long result | `clinical_data_viewer/<module>/result_store.py` | 创建临时 SQLite 结果、metadata 和 cell map；不写回 source dataset。 |

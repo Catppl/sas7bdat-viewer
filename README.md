@@ -108,17 +108,21 @@ SASDataViewer.exe --workspace "C:\clinical\project\adam"
 - 打开后由 `Folder Panel` 非递归列出该目录第一层的 `.sas7bdat` 和 `.xpt` 文件；不会自动打开所有数据集。
 - 路径传递必须覆盖空格、中文、引号、`#` 和 UNC 路径等情况。
 
-当前版本已提供 `--workspace` 参数；该调用会打开一个新的 SASDataViewer 窗口并显示 Folder Panel，但不会自动打开或收藏目录中的数据集。详细设计见 [`docs/workspace-folder-view-design.md`](docs/workspace-folder-view-design.md)。
+当前版本已提供 `--workspace` 参数；该调用会打开一个新的 SASDataViewer 窗口并显示 Folder Panel，但不会自动打开或收藏目录中的数据集。详细设计见 [`docs/plans/workspace-folder-view-design.md`](docs/plans/workspace-folder-view-design.md)。
 
 ## Table Shell Gallery
 
 `Tools > Table Shell Gallery` 会以独立的大窗口展示当前可用的 table shell。卡片使用 shell 缩略图（尚未提供图片时显示统一占位图）；点击卡片可先预览，确认后再进入对应 Builder。当前 Gallery 包含纵向 PROC MEANS、Baseline Characteristics、Change from Baseline、Categorical、Rule-based、AE Table 和 Shift from Baseline，不包含 Listing 或普通 PROC MEANS Builder。
 
+### 待定：Efficacy Continuous Analysis
+
+Efficacy Continuous Analysis 目前仅有规划草案，状态为**待业务确认，未批准实施**，不属于当前可用功能，也尚未接入 Table Shell Gallery。参考 shell 同时包含描述性统计、Unadjusted/Adjusted model、80%/95% CI、Treatment Difference、interaction p-value 和 overall p-value，但 Analysis Endpoint、estimand、模型类型、差值方向、Median CI、重复测量、interaction/overall test 以及模型失败处理等关键统计 contract 尚未确定。在这些业务定义明确并完成审批前，不制作 Builder、计算引擎、SAS Code Generator 或 Gallery 卡片。详细待确认项见 [Efficacy Continuous Analysis 施工计划](docs/plans/efficacy-continuous-analysis-plan.md)。
+
 ## Baseline Characteristics Builder 模块
 
 `Tools > Baseline Characteristics Builder` 是独立的混合型 table-shell 模块。它要求筛选后的分析集每个非缺失 `USUBJID` 只有一行；缺失或重复 participant ID 会阻止运行。分类项按 distinct participant 计算 `n (%)`，缺失 level 不展示，支持 runtime raw-value 升序或自定义 raw-value 顺序；连续项固定输出 n、Mean、SD、Median、Q1/Q3、Min/Max，使用 sample SD 与 QNTLDEF=5。每项可设置显示 label，连续项还可设置 unit 以及各统计量的 Auto/0–4 小数。
 
-结果包含默认临床宽表、可从 `View > Open Baseline Characteristics Long Result` 打开的权威长表、`baseline_characteristics_config.json` v1 和 raw-value cell mapping。双击分类单元格可查看 numerator 或 denominator participants；双击连续单元格可查看该变量非缺失的 source rows。物理 SAS source 可以通过 Jinja2 生成 SAS；Merge source 只能运行 Python reference engine，SAS Code Generator 禁用。Shell Preview 与 Gallery 使用 `docs/baseline-characteristics-shell.docx` 的 packaged DOCX/PNG，shell 不显示 footnote。
+结果包含默认临床宽表、可从 `View > Open Baseline Characteristics Long Result` 打开的权威长表、`baseline_characteristics_config.json` v1 和 raw-value cell mapping。双击分类单元格可查看 numerator 或 denominator participants；双击连续单元格可查看该变量非缺失的 source rows。物理 SAS source 可以通过 Jinja2 生成 SAS；Merge source 只能运行 Python reference engine，SAS Code Generator 禁用。Shell Preview 与 Gallery 使用 `docs/shells/baseline-characteristics-shell.docx` 的 packaged DOCX/PNG，shell 不显示 footnote。
 
 ## Change from Baseline 模块
 
@@ -134,7 +138,7 @@ Run 生成临床宽表、权威 long result 和 `change_from_baseline_config.jso
 
 每个 cell 使用 distinct Subject `n (%)`。分母是当前 Parameter × Visit × Treatment 中 baseline/post grade 都非缺失的 distinct subjects；行 Total、列 Total、grand Total 和可选 Treatment Total 均独立重算，不能相加得到。Population Dataset 可独立选择并按 treatment 计算表头 N；未选择时会询问是否用分析数据集。缺失 grade 不作为 v1 的行/列，结果会显示排除摘要。Subject × Parameter × Visit × Treatment 有多条记录时会警告；确认继续后不会自动取最大值或第一条，因此同一 subject 可能进入多个 cell。
 
-Run 生成临时 wide result、权威 long result 和 `shift_table_config.json`。双击或右键结果 cell 可查看对应分析记录；双击 treatment header 可查看 Population N 来源。`SAS Code Generator…` 只支持物理 SAS7BDAT source，读取同一 JSON contract 并通过 Jinja2 生成 `work.shift_table` 与 `work.shift_table_long`；Viewer 不执行 SAS。可编辑 shell 源位于 `docs/shift-table-shell.docx`，Gallery 使用 packaged DOCX/PNG。
+Run 生成临时 wide result、权威 long result 和 `shift_table_config.json`。双击或右键结果 cell 可查看对应分析记录；双击 treatment header 可查看 Population N 来源。`SAS Code Generator…` 只支持物理 SAS7BDAT source，读取同一 JSON contract 并通过 Jinja2 生成 `work.shift_table` 与 `work.shift_table_long`；Viewer 不执行 SAS。可编辑 shell 源位于 `docs/shells/shift-table-shell.docx`，Gallery 使用 packaged DOCX/PNG。
 
 ## PROC MEANS 模块
 

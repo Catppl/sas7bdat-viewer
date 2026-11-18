@@ -9,7 +9,7 @@
 横版 shell 的可维护源文件保留在：
 
 ```text
-docs/change-from-baseline-horizontal-shell.docx
+docs/shells/change-from-baseline-horizontal-shell.docx
 ```
 
 运行时预览只展示 PNG，不打开 DOCX：

@@ -780,7 +780,7 @@ clinical_data_viewer/assets/shells/ae_soc_pt.png
 新增：
 
 ```text
-docs/ae-soc-pt-worst-grade-shell.docx
+docs/shells/ae-soc-pt-worst-grade-shell.docx
 clinical_data_viewer/assets/shells/ae_soc_pt_worst_grade.docx
 clinical_data_viewer/assets/shells/ae_soc_pt_worst_grade.png
 ```
