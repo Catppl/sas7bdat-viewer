@@ -58,16 +58,22 @@ def build_shift_table_configuration(
 ) -> dict[str, object]:
     config.validate(source.metadata, population.metadata if population else None)
     population_source = population or source
-    population_treatment = (
-        config.population_treatment_variable or config.treatment_variable
-    )
-    return {
-        "type": "shift_table",
-        "version": 1,
-        "input": _input(source),
-        "variable_metadata": _variables(source),
-        "dataset_filter": _filter(source, config.filter_text),
-        "variables": {
+    if config.is_two_way:
+        variables = {
+            "subject": config.subject_variable,
+            "parameter": config.parameter_variable,
+            "visit": config.visit_variable,
+            "baseline_grade": config.baseline_grade_variable,
+            "increase_grade": config.increase_grade_variable,
+            "increase_flag": config.increase_flag_variable,
+            "increase_flag_value": config.increase_flag_value,
+            "decrease_grade": config.decrease_grade_variable,
+            "decrease_flag": config.decrease_flag_variable,
+            "decrease_flag_value": config.decrease_flag_value,
+        }
+        version = 2
+    else:
+        variables = {
             "subject": config.subject_variable,
             "parameter": config.parameter_variable,
             "visit": config.visit_variable,
@@ -76,34 +82,65 @@ def build_shift_table_configuration(
             "post_grade": config.post_grade_variable,
             "analysis_flag": config.analysis_flag_variable,
             "analysis_flag_value": config.analysis_flag_value,
-        },
+        }
+        version = 1
+    population_treatment = (
+        config.population_treatment_variable or config.treatment_variable
+    )
+    return {
+        "type": "shift_table",
+        "version": version,
+        "layout_mode": config.layout_mode,
+        "input": _input(source),
+        "variable_metadata": _variables(source),
+        "dataset_filter": _filter(source, config.filter_text),
+        "variables": variables,
         "ordering": {
             "parameters": _levels(config.parameters),
             "visits": _levels(config.visits),
-            "treatments": _levels(config.treatments),
+            "treatments": _levels(config.treatments) if not config.is_two_way else [],
             "grade_levels": _levels(config.grade_levels),
         },
         "population": {
             "input": _input(population_source),
             "variable_metadata": _variables(population_source),
             "subject_variable": config.population_subject_variable,
-            "treatment_variable": population_treatment,
+            "treatment_variable": population_treatment
+            if not config.is_two_way
+            else None,
             "filter": _filter(population_source, config.population_filter_text),
         },
         "calculation": {
-            "reference_engine": "python_shift_table_v1",
+            "reference_engine": (
+                "python_shift_table_two_way_overall_v1"
+                if config.is_two_way
+                else "python_shift_table_v1"
+            ),
             "count": "distinct_subjects",
-            "denominator": "parameter_visit_treatment_complete_grade_subjects",
+            "denominator": (
+                "direction_parameter_visit_baseline_row_subjects"
+                if config.is_two_way
+                else "parameter_visit_treatment_complete_grade_subjects"
+            ),
             "duplicate_policy": "warn_and_continue",
             "duplicates_confirmed": config.allow_duplicate_records,
-            "missing_grade_policy": "exclude_with_summary",
+            "missing_grade_policy": (
+                "retain_as_blank_level" if config.is_two_way else "exclude_with_summary"
+            ),
             "total_policy": "independent_distinct_subject",
-            "include_overall_total": config.include_overall_total,
+            "include_overall_total": (
+                False if config.is_two_way else config.include_overall_total
+            ),
         },
         "display": {
             "parameter_layout": "vertical_sections",
             "visit_layout": "vertical_sections",
-            "treatment_layout": "across_columns",
+            "treatment_layout": (
+                "overall_only" if config.is_two_way else "across_columns"
+            ),
+            "direction_layout": (
+                "increase_decrease_across_columns" if config.is_two_way else None
+            ),
             "percent_digits": config.percent_digits,
             "rounding": "half_up",
             "zero_denominator": "0 (-)",
@@ -113,6 +150,7 @@ def build_shift_table_configuration(
             "enabled": True,
             "analysis_cells": True,
             "population_headers": True,
+            "direction_aware": config.is_two_way,
         },
         "targets": {
             "sas": {

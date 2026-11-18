@@ -1,12 +1,19 @@
 # Shift Table Builder 设计与施工方案
 
-本文档依据已确认的 Shift from Baseline table shell 需求，以及
-`docs/table-shell-builder-codegen-gallery-execution-playbook.md` 编写。它是后续施工、测试和
-验收的业务 contract；实现不得在施工过程中自行改变本文件已经冻结的统计语义。
+本文档依据 Shift from Baseline table shell 需求，以及
+`docs/table-shell-builder-codegen-gallery-execution-playbook.md` 编写。
 
-## 1. 当前状态与施工边界
+计划状态：**业务逻辑尚未确认，未批准作为正式生产统计 contract**。
 
-- 当前阶段只完成设计与施工规划，尚未开始实现。
+本文档记录当前实现口径、候选业务规则、技术边界和待确认内容。Parameter/Visit universe、
+重复记录、Missing grade、cell/row/column/Total 分母、Treatment Total、Population N 和
+drill-down 规则仍须业务确认。下文出现的“contract”或“冻结”仅表示实现内部需要保持一致，
+不代表业务已经验收；明确批准前不得将 Shift Table 结果用于正式分析。
+
+## 1. 当前状态与边界
+
+- One-Way by Treatment 已实现；Two-Way Overall 已进入技术实现与测试阶段，但两种布局的
+  业务统计口径均尚未批准用于正式分析。
 - 新功能作为独立分析模块增加，不修改现有 PROC MEANS、PROC MEANS Vertical、
   Categorical、Rule-based、AE Table、Baseline Characteristics、Change from Baseline、
   Listing 或 Merge 的业务逻辑。
@@ -78,6 +85,36 @@ Post-baseline column = 2
 - 生成 footnote；
 - 生成 Missing grade 行或列；
 - 支持 Treatment Down Rows。
+
+### 3.1 Two-Way Overall 变体（当前实现口径，尚未业务验收）
+
+Two-Way Overall 是同一 Builder 中的隔离布局，不修改上述 One-Way by Treatment 结果。
+当前实现口径来自 2026-11-18 的逐项确认，但仍须在真实业务数据和 SAS 中验收：
+
+- 只生成 Overall，不选择或展开 Treatment；
+- Increase 和 Decrease 共用一个 Baseline Grade Variable；
+- Increase Grade、Increase Flag、Decrease Grade、Decrease Flag 均由用户分别选择；
+- Grade Variable 保存已经派生完成的 maximum grade，Viewer 不重新推导；
+- Increase 与 Decrease 分别应用自己的 Flag；同一受试者同时满足两个 Flag 时可以分别进入两个矩阵；
+- Variable 中的 missing grade 是真实空白值，不是字符 `NA`；空白作为矩阵的第一个有效 level 保留，行列 label 也保持空白；
+- 非空 grade levels 由用户加载、排序和维护 display label；
+- 每个方向独立计算 cell、Row Total、Column Total 和 Grand Total；
+- detail cell 的百分比分母是当前 Direction × Parameter × Visit × Baseline Grade 的 distinct-subject Row Total；
+- Total row 中各 grade 使用当前方向的 Grand Total，Total × Total 显示 100%；
+- Header N 是 Population Filter 下 Overall distinct subjects，仅用于表头，不参与 cell 百分比；
+- drill-down 必须同时保存 Direction、missing/raw grade 和 cell role；
+- JSON 使用 Shift Table v2，reference engine 为 `python_shift_table_two_way_overall_v1`；
+- SAS Code Generator 使用独立 Two-Way 模板，不能让 v2 分支改变原 v1 模板。
+
+输出列顺序固定为：
+
+```text
+Baseline Grade
+Maximum Grade for Increased Value: [blank], configured grades, Total
+Maximum Grade for Decreased Value: [blank], configured grades, Total
+```
+
+本节描述已进入代码的候选口径，不代表 Shift Table 已获正式业务批准。
 
 ## 4. Source 与变量 contract
 
@@ -899,13 +936,17 @@ Gallery 打开 Builder 必须路由到 `MainWindow.show_shift_table_builder()`�
 
 ```text
 docs/shells/shift-table-shell.docx
+docs/shells/shift-table-two-way-overall-shell.docx
 clinical_data_viewer/assets/shells/shift_table.docx
 clinical_data_viewer/assets/shells/shift_table.png
+clinical_data_viewer/assets/shells/shift_table_two_way_overall.docx
+clinical_data_viewer/assets/shells/shift_table_two_way_overall.png
 ```
 
 要求：
 
-- `docs/shells/shift-table-shell.docx` 是唯一可编辑源；
+- `docs/shells/shift-table-shell.docx` 和
+  `docs/shells/shift-table-two-way-overall-shell.docx` 分别是两个版式的可编辑源；
 - packaged DOCX 与源 DOCX byte-identical；
 - PNG 从最终 DOCX 渲染；
 - 黑白三线表，顶线、header line、底线完整且粗细一致；
@@ -934,10 +975,14 @@ clinical_data_viewer/ui/shift_table_builder.py
 clinical_data_viewer/controllers/analysis/shift_table.py
 clinical_data_viewer/codegen/sas/shift_table_generator.py
 clinical_data_viewer/codegen/sas/templates/shift_table.sas.j2
+clinical_data_viewer/codegen/sas/templates/shift_table_two_way.sas.j2
 
 docs/shells/shift-table-shell.docx
+docs/shells/shift-table-two-way-overall-shell.docx
 clinical_data_viewer/assets/shells/shift_table.docx
 clinical_data_viewer/assets/shells/shift_table.png
+clinical_data_viewer/assets/shells/shift_table_two_way_overall.docx
+clinical_data_viewer/assets/shells/shift_table_two_way_overall.png
 
 tests/test_shift_table.py
 tests/test_shift_table_configuration.py
@@ -945,6 +990,9 @@ tests/test_shift_table_builder.py
 tests/test_shift_table_sas_codegen.py
 tests/test_shift_table_drilldown.py
 tests/test_shift_table_shell.py
+tests/fixtures/sas_codegen/shift_table_two_way/
+    shift_table_two_way_config.json
+    shift_table_two_way_generated.sas
 ```
 
 增量接线：

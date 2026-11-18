@@ -6,6 +6,9 @@ from math import isfinite
 from ..domain import DatasetMetadata, VariableMetadata
 from ..filter_engine import CompiledFilter
 
+ONE_WAY = "one_way"
+TWO_WAY_OVERALL = "two_way_overall"
+
 
 @dataclass(frozen=True, slots=True)
 class OrderedLevel:
@@ -78,6 +81,17 @@ class ShiftTableConfig:
     )
     population_filter_text: str = ""
     allow_duplicate_records: bool = False
+    layout_mode: str = ONE_WAY
+    increase_grade_variable: str = ""
+    increase_flag_variable: str = ""
+    increase_flag_value: object = "Y"
+    decrease_grade_variable: str = ""
+    decrease_flag_variable: str = ""
+    decrease_flag_value: object = "Y"
+
+    @property
+    def is_two_way(self) -> bool:
+        return self.layout_mode == TWO_WAY_OVERALL
 
     def validate(
         self,
@@ -85,15 +99,31 @@ class ShiftTableConfig:
         population_metadata: DatasetMetadata | None = None,
     ) -> None:
         fields = {variable.name.casefold(): variable for variable in metadata.variables}
+        if self.layout_mode not in {ONE_WAY, TWO_WAY_OVERALL}:
+            raise ValueError(f"Unsupported Shift Table layout: {self.layout_mode}.")
         role_names = {
             "Subject Variable": self.subject_variable,
             "Parameter Variable": self.parameter_variable,
             "Visit Variable": self.visit_variable,
-            "Treatment Variable": self.treatment_variable,
             "Baseline Grade Variable": self.baseline_grade_variable,
-            "Post-baseline Grade Variable": self.post_grade_variable,
-            "Analysis Flag Variable": self.analysis_flag_variable,
         }
+        if self.is_two_way:
+            role_names.update(
+                {
+                    "Increase Grade Variable": self.increase_grade_variable,
+                    "Increase Analysis Flag Variable": self.increase_flag_variable,
+                    "Decrease Grade Variable": self.decrease_grade_variable,
+                    "Decrease Analysis Flag Variable": self.decrease_flag_variable,
+                }
+            )
+        else:
+            role_names.update(
+                {
+                    "Treatment Variable": self.treatment_variable,
+                    "Post-baseline Grade Variable": self.post_grade_variable,
+                    "Analysis Flag Variable": self.analysis_flag_variable,
+                }
+            )
         resolved: dict[str, VariableMetadata] = {}
         for label, name in role_names.items():
             variable = fields.get(name.strip().casefold())
@@ -105,23 +135,42 @@ class ShiftTableConfig:
         ):
             raise ValueError("Shift Table variable roles must use different variables.")
 
-        flag = resolved["Analysis Flag Variable"]
-        _typed_key(self.analysis_flag_value, flag)
         parameter = resolved["Parameter Variable"]
         visit = resolved["Visit Variable"]
-        treatment = resolved["Treatment Variable"]
         baseline = resolved["Baseline Grade Variable"]
-        post = resolved["Post-baseline Grade Variable"]
-        if baseline.kind != post.kind:
-            raise ValueError(
-                "Baseline Grade and Post-baseline Grade variables must have the same storage type."
-            )
         _validate_levels("Parameter levels", self.parameters, parameter)
         _validate_levels("Visit levels", self.visits, visit)
-        _validate_levels("Treatment levels", self.treatments, treatment)
         _validate_levels("Grade levels", self.grade_levels, baseline)
-        for level in self.grade_levels:
-            _typed_key(level.raw_value, post)
+        if self.is_two_way:
+            increase = resolved["Increase Grade Variable"]
+            decrease = resolved["Decrease Grade Variable"]
+            if len({baseline.kind, increase.kind, decrease.kind}) != 1:
+                raise ValueError(
+                    "Baseline, Increase, and Decrease Grade variables must have the same storage type."
+                )
+            _typed_key(
+                self.increase_flag_value,
+                resolved["Increase Analysis Flag Variable"],
+            )
+            _typed_key(
+                self.decrease_flag_value,
+                resolved["Decrease Analysis Flag Variable"],
+            )
+            for level in self.grade_levels:
+                _typed_key(level.raw_value, increase)
+                _typed_key(level.raw_value, decrease)
+        else:
+            flag = resolved["Analysis Flag Variable"]
+            _typed_key(self.analysis_flag_value, flag)
+            treatment = resolved["Treatment Variable"]
+            post = resolved["Post-baseline Grade Variable"]
+            if baseline.kind != post.kind:
+                raise ValueError(
+                    "Baseline Grade and Post-baseline Grade variables must have the same storage type."
+                )
+            _validate_levels("Treatment levels", self.treatments, treatment)
+            for level in self.grade_levels:
+                _typed_key(level.raw_value, post)
         if not 0 <= self.percent_digits <= 4:
             raise ValueError("Percent decimal places must be between 0 and 4.")
 
@@ -136,18 +185,19 @@ class ShiftTableConfig:
             raise ValueError(
                 f'Population Subject Variable "{self.population_subject_variable}" does not exist.'
             )
-        population_treatment_name = (
-            self.population_treatment_variable or self.treatment_variable
-        )
-        population_treatment = population_fields.get(
-            population_treatment_name.casefold()
-        )
-        if population_treatment is None:
-            raise ValueError(
-                f'Population Treatment Variable "{population_treatment_name}" does not exist.'
+        if not self.is_two_way:
+            population_treatment_name = (
+                self.population_treatment_variable or self.treatment_variable
             )
-        for level in self.treatments:
-            _typed_key(level.raw_value, population_treatment)
+            population_treatment = population_fields.get(
+                population_treatment_name.casefold()
+            )
+            if population_treatment is None:
+                raise ValueError(
+                    f'Population Treatment Variable "{population_treatment_name}" does not exist.'
+                )
+            for level in self.treatments:
+                _typed_key(level.raw_value, population_treatment)
 
 
-__all__ = ["OrderedLevel", "ShiftTableConfig"]
+__all__ = ["ONE_WAY", "TWO_WAY_OVERALL", "OrderedLevel", "ShiftTableConfig"]

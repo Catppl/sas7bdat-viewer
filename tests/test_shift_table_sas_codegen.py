@@ -7,16 +7,67 @@ from pathlib import Path
 
 from clinical_data_viewer.codegen.sas import SasShiftTableGenerator
 from clinical_data_viewer.shift_table import build_shift_table_configuration
-from tests.test_shift_table import make_analysis, make_config, make_population
+from tests.test_shift_table import (
+    make_analysis,
+    make_config,
+    make_population,
+    make_two_way_analysis,
+    make_two_way_config,
+)
 
 
 class ShiftTableSasCodegenTests(unittest.TestCase):
+    def test_two_way_overall_generator_uses_direction_flags_and_row_denominators(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_two_way_analysis(
+                root,
+                (("S1", "Y", "ALT", "Week 4", 0, 1, None, "Y", "Y"),),
+            )
+            population = make_population(root, (("S1", "Y", "A"),))
+            configuration = build_shift_table_configuration(
+                source,
+                make_two_way_config(source, population),
+                population=population,
+            )
+
+            code = SasShiftTableGenerator().generate(configuration)
+            folded = code.casefold()
+
+            self.assertEqual(configuration["version"], 2)
+            self.assertIn("shift table builder - two-way overall", folded)
+            self.assertIn("count(distinct usubjid) into :n trimmed", folded)
+            self.assertIn("if incfl ne 'y' then delete;", folded)
+            self.assertIn("if decfl ne 'y' then delete;", folded)
+            self.assertIn("if missing(bgrd) then base_ord = 1;", folded)
+            self.assertIn("if missing(igrd) then post_ord = 1;", folded)
+            self.assertIn("if missing(dgrd) then post_ord = 1;", folded)
+            self.assertIn("data row_den;", folded)
+            self.assertIn("left join row_den as d", folded)
+            self.assertIn("inc_blank", folded)
+            self.assertIn("dec_blank", folded)
+            self.assertNotIn("trta", folded)
+            self.assertNotIn("libname ", folded)
+
     def test_review_fixture_is_generated_from_json_contract(self) -> None:
         fixture_dir = Path(__file__).parent / "fixtures" / "sas_codegen" / "shift_table"
         configuration = json.loads(
             (fixture_dir / "shift_table_config.json").read_text()
         )
         expected = (fixture_dir / "shift_table_generated.sas").read_text()
+
+        self.assertEqual(SasShiftTableGenerator().generate(configuration), expected)
+
+    def test_two_way_review_fixture_is_generated_from_json_contract(self) -> None:
+        fixture_dir = (
+            Path(__file__).parent / "fixtures" / "sas_codegen" / "shift_table_two_way"
+        )
+        configuration = json.loads(
+            (fixture_dir / "shift_table_two_way_config.json").read_text()
+        )
+        expected = (fixture_dir / "shift_table_two_way_generated.sas").read_text()
 
         self.assertEqual(SasShiftTableGenerator().generate(configuration), expected)
 
@@ -87,7 +138,9 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
                 source, make_config(source, population), population=population
             )
             code = SasShiftTableGenerator().generate(configuration)
-            self.assertLess(code.index("PARAMCD = 'AST'"), code.index("PARAMCD = 'ALT'"))
+            self.assertLess(
+                code.index("PARAMCD = 'AST'"), code.index("PARAMCD = 'ALT'")
+            )
             self.assertLess(
                 code.index("AVISIT = 'Week 4'"), code.index("AVISIT = 'Week 8'")
             )

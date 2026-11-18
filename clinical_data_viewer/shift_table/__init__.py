@@ -3,10 +3,12 @@ from .configuration import (
     write_shift_table_configuration,
 )
 from .engine import DuplicateShiftRecordsError, ShiftTableEngine
-from .models import OrderedLevel, ShiftTableConfig
+from .models import ONE_WAY, TWO_WAY_OVERALL, OrderedLevel, ShiftTableConfig
 from .result_store import ShiftTableLongResultBuilder
 
 __all__ = [
+    "ONE_WAY",
+    "TWO_WAY_OVERALL",
     "DuplicateShiftRecordsError",
     "OrderedLevel",
     "ShiftTableConfig",

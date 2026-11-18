@@ -1,13 +1,17 @@
 # AE SOC/PT/Worst Grade Table 扩展设计与施工计划
 
-本文档依据用户确认的 `Treatment-emergent Adverse Events by System Organ Class,
+本文档依据 `Treatment-emergent Adverse Events by System Organ Class,
 Preferred Term and Worst Grade` shell，以及
 `docs/table-shell-builder-codegen-gallery-execution-playbook.md` 编写。
 
-它是后续施工、测试和验收的业务 contract。当前阶段只完成规划，尚未开始修改 AE Table
-Builder、Python Engine、SAS Code Generator、Gallery 或 shell 资源。
+计划状态：**业务逻辑尚未确认，未批准作为正式生产 contract**。
 
-## 1. 已批准的目标与边界
+本文档仅记录候选业务规则、技术边界和待确认内容。Worst Grade 推导范围、grade variable
+与 level mapping、Fatal、exact/threshold/Missing/零频行、分母及 drill-down universe 均须
+重新完成业务确认；现有 shell 或预览仅作为版式参考。明确批准前，不得将该扩展用于正式
+分析或把下文候选规则视为已验收 contract。
+
+## 1. 候选目标与边界（待业务确认）
 
 本需求不建立新的顶层 Builder，也不增加独立 Gallery 卡片。它在现有 **Adverse Events**
 模块中增加第二种布局：

@@ -20,6 +20,9 @@ class ShiftTableCell:
     post_grade: object | None
     cell_role: str
     is_overall: bool
+    direction: str | None = None
+    baseline_grade_missing: bool = False
+    post_grade_missing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +37,34 @@ def lookup_cell(
     with closing(
         sqlite3.connect(result.database_path.resolve().as_uri() + "?mode=ro", uri=True)
     ) as connection:
+        columns = {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(shift_table_cell_map)"
+            ).fetchall()
+        }
+        if "direction" in columns:
+            row = connection.execute(
+                "SELECT parameter_json, visit_json, direction, baseline_grade_json, "
+                "baseline_grade_missing, post_grade_json, post_grade_missing, "
+                "cell_role FROM shift_table_cell_map "
+                "WHERE result_row = ? AND column_name = ?",
+                (result_source_row, column_name),
+            ).fetchone()
+            if row is None:
+                return None
+            return ShiftTableCell(
+                json.loads(row[0]),
+                json.loads(row[1]),
+                None,
+                json.loads(row[3]) if row[3] is not None else None,
+                json.loads(row[5]) if row[5] is not None else None,
+                row[7],
+                True,
+                row[2],
+                bool(row[4]),
+                bool(row[6]),
+            )
         row = connection.execute(
             "SELECT parameter_json, visit_json, treatment_json, baseline_grade_json, "
             "post_grade_json, cell_role, is_overall FROM shift_table_cell_map "
@@ -116,13 +147,51 @@ def build_cell_filter(
     if config.compiled_filter.sql:
         clauses.append(f"({config.compiled_filter.sql})")
         parameters.extend(config.compiled_filter.parameters)
-    for name, value in (
-        (config.analysis_flag_variable, config.analysis_flag_value),
+    common_values = [
         (config.parameter_variable, cell.parameter),
         (config.visit_variable, cell.visit),
-    ):
+    ]
+    if config.is_two_way:
+        if cell.direction == "increase":
+            common_values.insert(
+                0, (config.increase_flag_variable, config.increase_flag_value)
+            )
+        elif cell.direction == "decrease":
+            common_values.insert(
+                0, (config.decrease_flag_variable, config.decrease_flag_value)
+            )
+        else:
+            raise ValueError("Two-Way Shift Table cell direction is missing.")
+    else:
+        common_values.insert(
+            0, (config.analysis_flag_variable, config.analysis_flag_value)
+        )
+    for name, value in common_values:
         clauses.append(f"{quote_identifier(fields[name.casefold()].name)} = ?")
         parameters.append(value)
+    subject = fields[config.subject_variable.casefold()]
+    clauses.append(_missing_sql(subject, missing=False))
+    baseline = fields[config.baseline_grade_variable.casefold()]
+    if config.is_two_way:
+        post_name = (
+            config.increase_grade_variable
+            if cell.direction == "increase"
+            else config.decrease_grade_variable
+        )
+        post = fields[post_name.casefold()]
+        if cell.cell_role in {"detail", "row_total"}:
+            if cell.baseline_grade_missing:
+                clauses.append(_missing_sql(baseline, missing=True))
+            else:
+                clauses.append(f"{quote_identifier(baseline.name)} = ?")
+                parameters.append(cell.baseline_grade)
+        if cell.cell_role in {"detail", "column_total"}:
+            if cell.post_grade_missing:
+                clauses.append(_missing_sql(post, missing=True))
+            else:
+                clauses.append(f"{quote_identifier(post.name)} = ?")
+                parameters.append(cell.post_grade)
+        return CompiledFilter(" AND ".join(clauses), tuple(parameters))
     treatment = fields[config.treatment_variable.casefold()]
     if cell.is_overall:
         placeholders = ", ".join("?" for _ in config.treatments)
@@ -131,8 +200,6 @@ def build_cell_filter(
     else:
         clauses.append(f"{quote_identifier(treatment.name)} = ?")
         parameters.append(cell.treatment)
-    subject = fields[config.subject_variable.casefold()]
-    baseline = fields[config.baseline_grade_variable.casefold()]
     post = fields[config.post_grade_variable.casefold()]
     clauses.append(_missing_sql(subject, missing=False))
     clauses.append(_missing_sql(baseline, missing=False))
@@ -155,20 +222,56 @@ def build_cell_where_text(
     clauses: list[str] = []
     if config.filter_text.strip():
         clauses.append(f"({config.filter_text.strip()})")
-    for name, value in (
-        (config.analysis_flag_variable, config.analysis_flag_value),
+    common_values = [
         (config.parameter_variable, cell.parameter),
         (config.visit_variable, cell.visit),
-    ):
+    ]
+    if config.is_two_way:
+        if cell.direction == "increase":
+            common_values.insert(
+                0, (config.increase_flag_variable, config.increase_flag_value)
+            )
+        elif cell.direction == "decrease":
+            common_values.insert(
+                0, (config.decrease_flag_variable, config.decrease_flag_value)
+            )
+        else:
+            raise ValueError("Two-Way Shift Table cell direction is missing.")
+    else:
+        common_values.insert(
+            0, (config.analysis_flag_variable, config.analysis_flag_value)
+        )
+    for name, value in common_values:
         variable = fields[name.casefold()]
         clauses.append(f"{variable.name} = {_literal(value, variable)}")
+    subject = fields[config.subject_variable.casefold()]
+    baseline = fields[config.baseline_grade_variable.casefold()]
+    clauses.append(f"not missing({subject.name})")
+    if config.is_two_way:
+        post_name = (
+            config.increase_grade_variable
+            if cell.direction == "increase"
+            else config.decrease_grade_variable
+        )
+        post = fields[post_name.casefold()]
+        if cell.cell_role in {"detail", "row_total"}:
+            clauses.append(
+                f"missing({baseline.name})"
+                if cell.baseline_grade_missing
+                else f"{baseline.name} = {_literal(cell.baseline_grade, baseline)}"
+            )
+        if cell.cell_role in {"detail", "column_total"}:
+            clauses.append(
+                f"missing({post.name})"
+                if cell.post_grade_missing
+                else f"{post.name} = {_literal(cell.post_grade, post)}"
+            )
+        return " and ".join(clauses)
     treatment = fields[config.treatment_variable.casefold()]
     if cell.is_overall:
         clauses.append(_in_sql(treatment, config.treatments))
     else:
         clauses.append(f"{treatment.name} = {_literal(cell.treatment, treatment)}")
-    subject = fields[config.subject_variable.casefold()]
-    baseline = fields[config.baseline_grade_variable.casefold()]
     post = fields[config.post_grade_variable.casefold()]
     clauses.extend(
         (
@@ -195,6 +298,10 @@ def build_header_filter(
     if config.population_filter.sql:
         clauses.append(f"({config.population_filter.sql})")
         parameters.extend(config.population_filter.parameters)
+    subject = fields[config.population_subject_variable.casefold()]
+    if config.is_two_way:
+        clauses.append(_missing_sql(subject, missing=False))
+        return CompiledFilter(" AND ".join(clauses), tuple(parameters))
     name = config.population_treatment_variable or config.treatment_variable
     treatment = fields[name.casefold()]
     if header.is_overall:
@@ -204,7 +311,6 @@ def build_header_filter(
     else:
         clauses.append(f"{quote_identifier(treatment.name)} = ?")
         parameters.append(header.treatment)
-    subject = fields[config.population_subject_variable.casefold()]
     clauses.append(_missing_sql(subject, missing=False))
     return CompiledFilter(" AND ".join(clauses), tuple(parameters))
 
@@ -218,13 +324,16 @@ def build_header_where_text(
     clauses: list[str] = []
     if config.population_filter_text.strip():
         clauses.append(f"({config.population_filter_text.strip()})")
+    subject = fields[config.population_subject_variable.casefold()]
+    if config.is_two_way:
+        clauses.append(f"not missing({subject.name})")
+        return " and ".join(clauses)
     name = config.population_treatment_variable or config.treatment_variable
     treatment = fields[name.casefold()]
     if header.is_overall:
         clauses.append(_in_sql(treatment, config.treatments))
     else:
         clauses.append(f"{treatment.name} = {_literal(header.treatment, treatment)}")
-    subject = fields[config.population_subject_variable.casefold()]
     clauses.append(f"not missing({subject.name})")
     return " and ".join(clauses)
 

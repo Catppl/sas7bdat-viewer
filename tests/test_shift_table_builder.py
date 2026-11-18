@@ -38,6 +38,9 @@ class ShiftTableBuilderTests(unittest.TestCase):
                     ("BTOXGR", "numeric"),
                     ("ATOXGR", "numeric"),
                     ("ANL01FL", "character"),
+                    ("ATOXGRH", "numeric"),
+                    ("ATOXGRL", "numeric"),
+                    ("ANL02FL", "character"),
                 )
             ),
         )
@@ -128,6 +131,34 @@ class ShiftTableBuilderTests(unittest.TestCase):
         self.assertEqual(len(preview_requests), 1)
         self.assertEqual(run_requests[0].parameters[0].raw_value, "AST")
         self.assertEqual(run_requests[0].grade_levels[-1].raw_value, 2)
+
+    def test_two_way_layout_uses_overall_direction_variables_without_treatments(
+        self,
+    ) -> None:
+        from clinical_data_viewer.shift_table import TWO_WAY_OVERALL
+        from clinical_data_viewer.ui.shift_table_builder import ShiftTableBuilder
+
+        builder = ShiftTableBuilder()
+        builder.set_dataset(self._analysis_metadata(), "adlb.sas7bdat")
+        builder.set_population_dataset(self._population_metadata(), "adsl.sas7bdat")
+        builder.layout_mode.setCurrentIndex(
+            builder.layout_mode.findData(TWO_WAY_OVERALL)
+        )
+        builder.set_level_values("parameters", ("ALT",))
+        builder.set_level_values("visits", ("Week 4",))
+        builder.set_level_values("grades", (0, 1, 2))
+
+        selection = builder.selection()
+
+        self.assertEqual(selection.layout_mode, TWO_WAY_OVERALL)
+        self.assertEqual(selection.increase_grade_variable, "ATOXGRH")
+        self.assertEqual(selection.decrease_grade_variable, "ATOXGRL")
+        self.assertEqual(selection.increase_flag_variable, "ANL01FL")
+        self.assertEqual(selection.decrease_flag_variable, "ANL02FL")
+        self.assertTrue(builder.treatment_variable.isHidden())
+        self.assertTrue(builder.treatment_levels.isHidden())
+        self.assertTrue(builder.population_treatment_variable.isHidden())
+        self.assertFalse(builder.increase_grade_variable.isHidden())
 
     def test_compact_scroll_area_and_click_only_controls_remain_usable(self) -> None:
         from PySide6.QtWidgets import QPushButton, QScrollArea

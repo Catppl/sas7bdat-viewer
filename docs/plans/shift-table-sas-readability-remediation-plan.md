@@ -1,6 +1,6 @@
 # Shift Table SAS Code Generator 可读性整改施工计划
 
-状态：待施工批准。本文件只冻结整改范围、业务 contract、目标程序结构和验收标准；当前步骤不修改 Shift Table generator、Jinja2 模板、生成 fixture 或测试代码。
+状态：SAS 可读性整改范围已记录，但 **Shift Table 业务逻辑尚未确认**。本文件中的“冻结业务 contract”仅指 Python、JSON、SAS 和 drill-down 对当前实现口径保持一致，不代表该口径已经获得业务批准。正式确认前，整改和测试结果不得被解释为 Shift Table 已通过业务验收。
 
 本文档是 `docs/plans/sas-code-readability-improvement-plan.md` 中 Shift Table 建议的专项施工方案。两者冲突时，本文件仅在 Shift Table SAS 可读性整改范围内优先。
 

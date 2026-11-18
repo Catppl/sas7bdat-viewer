@@ -2149,6 +2149,13 @@ class MainWindow(QMainWindow):
         self.analysis_dock.resize(compact_width, self.analysis_dock.height())
         self.analysis_dock.show()
 
+    def show_shift_table_two_way_builder(self) -> None:
+        self.analysis_controller.show_shift_table_two_way_builder()
+        compact_width = max(320, min(400, self.width() // 4))
+        self.analysis_dock.setMinimumWidth(compact_width)
+        self.analysis_dock.resize(compact_width, self.analysis_dock.height())
+        self.analysis_dock.show()
+
     def show_categorical_builder(self) -> None:
         self.analysis_controller.show_categorical_builder()
         compact_width = 210

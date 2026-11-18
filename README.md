@@ -134,11 +134,15 @@ Run 生成临床宽表、权威 long result 和 `change_from_baseline_config.jso
 
 ## Shift Table Builder 模块
 
+> **业务状态：尚未确认。** 当前 Builder、Shell、Python/SAS 输出和以下说明记录的是现有实现口径，不代表已经批准的正式统计 contract。在 Parameter/Visit universe、重复记录、Missing grade、cell/row/column/Total 分母、Treatment Total、Population N 和 drill-down 规则完成业务确认前，Shift Table 结果不得用于正式分析。待确认范围见 [Shift Table 设计与施工方案](docs/plans/shift-table-design.md)。
+
+Builder 现提供相互隔离的 `One-Way by Treatment` 和临时 `Two-Way Overall (Increase / Decrease)` 布局。Two-Way Overall 共用一个 Baseline Grade，分别选择预先派生好的 Increase/Decrease Grade 与对应 Flag，不按 Treatment 展开；空白 grade 作为空白行列保留，百分比使用各方向当前 Baseline Grade 的 distinct-subject Row Total。该布局已实现用于技术验证，但尚未完成业务验收或真实 SAS 验证。
+
 从 `Tools > Shift Table Builder` 或 Gallery 的 `Shift from Baseline` 卡片打开。选择分析数据集、Subject、Parameter、Visit、Treatment、Baseline Grade、Post-baseline Grade 和 Analysis Flag；再分别加载 Parameter、Visit、Treatment、Grade level，并用 Up/Down 维护实际出表顺序和 display label。Parameter 和 Visit 都按用户顺序纵向形成独立矩阵，Treatment 第一版只横向展开。
 
 每个 cell 使用 distinct Subject `n (%)`。分母是当前 Parameter × Visit × Treatment 中 baseline/post grade 都非缺失的 distinct subjects；行 Total、列 Total、grand Total 和可选 Treatment Total 均独立重算，不能相加得到。Population Dataset 可独立选择并按 treatment 计算表头 N；未选择时会询问是否用分析数据集。缺失 grade 不作为 v1 的行/列，结果会显示排除摘要。Subject × Parameter × Visit × Treatment 有多条记录时会警告；确认继续后不会自动取最大值或第一条，因此同一 subject 可能进入多个 cell。
 
-Run 生成临时 wide result、权威 long result 和 `shift_table_config.json`。双击或右键结果 cell 可查看对应分析记录；双击 treatment header 可查看 Population N 来源。`SAS Code Generator…` 只支持物理 SAS7BDAT source，读取同一 JSON contract 并通过 Jinja2 生成 `work.shift_table` 与 `work.shift_table_long`；Viewer 不执行 SAS。可编辑 shell 源位于 `docs/shells/shift-table-shell.docx`，Gallery 使用 packaged DOCX/PNG。
+Run 生成临时 wide result、权威 long result 和 `shift_table_config.json`。双击或右键结果 cell 可查看对应分析记录；双击 header 可查看 Population N 来源。`SAS Code Generator…` 只支持物理 SAS7BDAT source，读取同一 JSON contract 并通过 Jinja2 生成 `work.shift_table` 与 `work.shift_table_long`；Viewer 不执行 SAS。Gallery 的 Shift from Baseline 卡片包含 One-Way 与 Two-Way Overall 两张可翻页 shell；可编辑源分别位于 `docs/shells/shift-table-shell.docx` 和 `docs/shells/shift-table-two-way-overall-shell.docx`。
 
 ## PROC MEANS 模块
 
@@ -374,6 +378,10 @@ Item 可分别设置 context/group variables，例如 `PARAMCD + AVISIT`，以�
 支持 `Population N (ADSL)` 和 `Same-universe N` 两种分母，Population WHERE 与 AE Dataset Filter 独立；可选择 Total、Any AE 行和 0–4 位百分比。SOC/PT 按 Total 频数降序、同频时按字母序排列。Subject 计数变量固定为 `USUBJID`。缺失 SOC/PT 默认排除，也可以选择映射为 `Uncoded`；缺失 treatment 会阻止计算。
 
 成功运行后会生成宽表 `AE Table Result` Tab，并在同一临时目录保存 `dataset.sqlite`、`ae_table_config.json` v1 和权威 long result。JSON 中的 `sort` 是可复用的业务 contract：生成的 AE SAS code 会在每次运行时重新计算 SOC/PT 频数并按该规则排序；`resolved_hierarchy` 只记录本次 Python reference run 的行快照，用于审计、调试和验证，不是生成器的固定排序输入。Long Result 保存显式 `TRT_ORDER`，并按 `ROW_ORDER, TRT_ORDER` 展示，避免依赖 SQLite 插入顺序。可用 `View > Open AE Table Long Result` 打开长表；双击 Any AE、SOC 或 PT 的 `n (%)` 单元格可钻取 Numerator Records、Numerator Subjects 或 Denominator Subjects。AE 结果支持现有分页、WHERE、排序、变量选择、复制和 CSV 导出，Merge Result 可以作为 Python AE source；真实 SAS source 可在 Builder 中使用 `SAS Code Generator…`，Merge source 暂不支持 AE SAS code generation。
+
+### 待定：AE SOC/PT/Worst Grade（Toxicity Grade）
+
+标准 `Any AE → SOC → PT` 表的现有逻辑不受影响；增加 Worst Grade/Toxicity Grade 行的扩展布局目前标记为**业务逻辑尚未确认，未批准作为正式生产 contract**。Worst Grade 的推导范围、grade variable 与 level mapping、`AEOUT='FATAL'` 的 Fatal 规则、exact/threshold/Missing/零频行、分母和 drill-down universe 均需业务确认。现有 shell 或预览只能作为版式参考，不代表统计逻辑已经验收；确认前不得把该扩展结果用于正式分析。详细待确认范围见 [AE SOC/PT/Worst Grade 扩展计划](docs/plans/ae-worst-grade-table-implementation-plan.md)。
 
 ## Listing Generator 模块
 

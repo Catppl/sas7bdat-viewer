@@ -13,8 +13,13 @@ from ...codegen.sas import SasShiftTableGenerator
 from ...dataset_utils import is_analysis_dataset
 from ...domain import DatasetHandle, VariableMetadata
 from ...filter_engine import FilterEngine, quote_identifier
-from ...shell_assets import load_shift_table_shell_preview
+from ...shell_assets import (
+    load_shift_table_shell_preview,
+    load_shift_table_two_way_shell_preview,
+)
 from ...shift_table import (
+    ONE_WAY,
+    TWO_WAY_OVERALL,
     ShiftTableConfig,
     ShiftTableEngine,
     ShiftTableLongResultBuilder,
@@ -131,13 +136,23 @@ class ShiftTableController(AnalysisModuleController):
         self._population = tab
         self._set_population_dataset(tab)
 
-    def show_builder(self) -> None:
+    def show_builder(self, layout_mode: str = ONE_WAY) -> None:
         self.refresh_sources()
+        self._panel.shift_table_builder.set_layout_mode(layout_mode)
         self._panel.show_shift_table_tab()
 
+    def show_two_way_builder(self) -> None:
+        self.show_builder(TWO_WAY_OVERALL)
+
     def show_shell_preview(self) -> None:
+        two_way = (
+            self._panel.shift_table_builder.layout_mode.currentData() == TWO_WAY_OVERALL
+        )
         dialog = ShellPreviewDialog(
-            self._parent_widget(), load_shift_table_shell_preview()
+            self._parent_widget(),
+            load_shift_table_two_way_shell_preview()
+            if two_way
+            else load_shift_table_shell_preview(),
         )
         dialog.setWindowTitle("Shift from Baseline Shell Preview")
         dialog.exec()
@@ -224,7 +239,7 @@ class ShiftTableController(AnalysisModuleController):
             QMessageBox.warning(
                 self._parent_widget(),
                 "Shift Table",
-                "Baseline and post-baseline grade variables must have the same storage type.",
+                "All configured grade variables must have the same storage type.",
             )
             return
         values: set[object] = set()
@@ -281,26 +296,53 @@ class ShiftTableController(AnalysisModuleController):
                 population_handle.metadata.variables
             ).compile(selection.population_filter_text)
             config = ShiftTableConfig(
-                selection.subject_variable,
-                selection.parameter_variable,
-                selection.visit_variable,
-                selection.treatment_variable,
-                selection.baseline_grade_variable,
-                selection.post_grade_variable,
-                selection.analysis_flag_variable,
-                selection.analysis_flag_value,
-                selection.parameters,
-                selection.visits,
-                selection.treatments,
-                selection.grade_levels,
-                compiled,
-                selection.filter_text,
-                selection.include_overall_total,
-                selection.percent_digits,
-                population_subject,
-                population_treatment,
-                population_filter,
-                selection.population_filter_text,
+                subject_variable=selection.subject_variable,
+                parameter_variable=selection.parameter_variable,
+                visit_variable=selection.visit_variable,
+                treatment_variable=(
+                    selection.treatment_variable
+                    if selection.layout_mode == ONE_WAY
+                    else ""
+                ),
+                baseline_grade_variable=selection.baseline_grade_variable,
+                post_grade_variable=(
+                    selection.post_grade_variable
+                    if selection.layout_mode == ONE_WAY
+                    else ""
+                ),
+                analysis_flag_variable=(
+                    selection.analysis_flag_variable
+                    if selection.layout_mode == ONE_WAY
+                    else ""
+                ),
+                analysis_flag_value=selection.analysis_flag_value,
+                parameters=selection.parameters,
+                visits=selection.visits,
+                treatments=(
+                    selection.treatments if selection.layout_mode == ONE_WAY else ()
+                ),
+                grade_levels=selection.grade_levels,
+                compiled_filter=compiled,
+                filter_text=selection.filter_text,
+                include_overall_total=(
+                    selection.include_overall_total
+                    if selection.layout_mode == ONE_WAY
+                    else False
+                ),
+                percent_digits=selection.percent_digits,
+                population_subject_variable=population_subject,
+                population_treatment_variable=(
+                    population_treatment if selection.layout_mode == ONE_WAY else ""
+                ),
+                population_filter=population_filter,
+                population_filter_text=selection.population_filter_text,
+                layout_mode=selection.layout_mode,
+                increase_grade_variable=selection.increase_grade_variable,
+                increase_flag_variable=selection.increase_flag_variable,
+                increase_flag_value=selection.increase_flag_value,
+                decrease_grade_variable=selection.decrease_grade_variable,
+                decrease_flag_variable=selection.decrease_flag_variable,
+                decrease_flag_value=selection.decrease_flag_value,
             )
             config.validate(tab.handle.metadata, population_handle.metadata)
             missing_subjects = self._engine.missing_subject_count(
@@ -434,7 +476,9 @@ class ShiftTableController(AnalysisModuleController):
 
         self._host.submit_analysis_task(
             tab,
-            lambda _worker: self._long_result_builder.run(tab.handle, context.source),
+            lambda _worker: self._long_result_builder.run(
+                tab.handle, context.source, context.config
+            ),
             completed,
             lambda message, details: self._host.show_analysis_error(
                 "Shift Table Long Result Failed", message, details

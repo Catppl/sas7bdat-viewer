@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..domain import DatasetMetadata, VariableMetadata
-from ..shift_table import OrderedLevel
+from ..shift_table import ONE_WAY, TWO_WAY_OVERALL, OrderedLevel
 from .analysis_source_selector import AnalysisSourceSelector
 from .proc_means_builder import FilterTextEditor
 from .widgets import ClickOnlyComboBox, MouseOnlySpinBox
@@ -47,6 +47,13 @@ class ShiftTableBuilderSelection:
     population_subject_variable: str
     population_treatment_variable: str
     population_filter_text: str
+    layout_mode: str = ONE_WAY
+    increase_grade_variable: str = ""
+    increase_flag_variable: str = ""
+    increase_flag_value: object = "Y"
+    decrease_grade_variable: str = ""
+    decrease_flag_variable: str = ""
+    decrease_flag_value: object = "Y"
 
 
 class OrderedLevelsEditor(QGroupBox):
@@ -200,6 +207,13 @@ class ShiftTableBuilder(QWidget):
 
         variable_box = QGroupBox("Analysis Variables")
         form = QFormLayout(variable_box)
+        self.variable_form = form
+        self.layout_mode = ClickOnlyComboBox()
+        self.layout_mode.addItem("One-Way by Treatment", ONE_WAY)
+        self.layout_mode.addItem(
+            "Two-Way Overall (Increase / Decrease)", TWO_WAY_OVERALL
+        )
+        self.layout_mode.currentIndexChanged.connect(self._layout_changed)
         self.subject_variable = ClickOnlyComboBox()
         self.parameter_variable = ClickOnlyComboBox()
         self.visit_variable = ClickOnlyComboBox()
@@ -208,7 +222,14 @@ class ShiftTableBuilder(QWidget):
         self.post_grade_variable = ClickOnlyComboBox()
         self.analysis_flag_variable = ClickOnlyComboBox()
         self.analysis_flag_value = QLineEdit("Y")
+        self.increase_grade_variable = ClickOnlyComboBox()
+        self.increase_flag_variable = ClickOnlyComboBox()
+        self.increase_flag_value = QLineEdit("Y")
+        self.decrease_grade_variable = ClickOnlyComboBox()
+        self.decrease_flag_variable = ClickOnlyComboBox()
+        self.decrease_flag_value = QLineEdit("Y")
         for label, widget in (
+            ("Layout", self.layout_mode),
             ("Subject Variable", self.subject_variable),
             ("Parameter Variable", self.parameter_variable),
             ("Visit Variable", self.visit_variable),
@@ -217,6 +238,12 @@ class ShiftTableBuilder(QWidget):
             ("Post-baseline Grade Variable", self.post_grade_variable),
             ("Analysis Flag Variable", self.analysis_flag_variable),
             ("Analysis Flag Value", self.analysis_flag_value),
+            ("Increase Grade Variable", self.increase_grade_variable),
+            ("Increase Analysis Flag", self.increase_flag_variable),
+            ("Increase Flag Value", self.increase_flag_value),
+            ("Decrease Grade Variable", self.decrease_grade_variable),
+            ("Decrease Analysis Flag", self.decrease_flag_variable),
+            ("Decrease Flag Value", self.decrease_flag_value),
         ):
             form.addRow(label, widget)
         layout.addWidget(variable_box)
@@ -245,6 +272,7 @@ class ShiftTableBuilder(QWidget):
 
         display_box = QGroupBox("Display")
         display_form = QFormLayout(display_box)
+        self.display_form = display_form
         self.include_overall_total = QCheckBox("Include Overall Total")
         self.percent_digits = MouseOnlySpinBox()
         self.percent_digits.setRange(0, 4)
@@ -264,6 +292,7 @@ class ShiftTableBuilder(QWidget):
         layout.addWidget(self.population_label)
         population_box = QGroupBox("Population N")
         population_form = QFormLayout(population_box)
+        self.population_form = population_form
         self.population_subject_variable = ClickOnlyComboBox()
         self.population_treatment_variable = ClickOnlyComboBox()
         population_form.addRow(
@@ -307,6 +336,7 @@ class ShiftTableBuilder(QWidget):
         layout.addLayout(actions)
         self.set_dataset(None, "")
         self.set_population_dataset(None, "")
+        self._layout_changed()
 
     def set_source_datasets(self, datasets, selected=None) -> None:
         self.source_selector.set_sources(datasets, selected)
@@ -351,6 +381,10 @@ class ShiftTableBuilder(QWidget):
             "baseline_grade": self.baseline_grade_variable,
             "post_grade": self.post_grade_variable,
             "analysis_flag": self.analysis_flag_variable,
+            "increase_grade": self.increase_grade_variable,
+            "increase_flag": self.increase_flag_variable,
+            "decrease_grade": self.decrease_grade_variable,
+            "decrease_flag": self.decrease_flag_variable,
         }
         if self._metadata is not None:
             self._saved_analysis_variables.update(
@@ -381,6 +415,10 @@ class ShiftTableBuilder(QWidget):
                 "baseline_grade": ("BTOXGR", "BASEGR"),
                 "post_grade": ("ATOXGR", "TOXGR"),
                 "analysis_flag": ("ANL01FL", "ANLFL"),
+                "increase_grade": ("ATOXGRH", "ATOXGRHI", "ATOXGR"),
+                "increase_flag": ("ANL01FL", "ANLFL"),
+                "decrease_grade": ("ATOXGRL", "ATOXGRLO", "ATOXGR"),
+                "decrease_flag": ("ANL02FL", "ANLFL", "ANL01FL"),
             }
             for role, combo in variables_by_role.items():
                 saved = self._saved_analysis_variables.get(role, "")
@@ -445,9 +483,17 @@ class ShiftTableBuilder(QWidget):
 
     def _request_grade_levels(self) -> None:
         baseline = str(self.baseline_grade_variable.currentData() or "")
-        post = str(self.post_grade_variable.currentData() or "")
-        if baseline and post:
-            self.levels_requested.emit("grades", f"{baseline}\n{post}")
+        if self.layout_mode.currentData() == TWO_WAY_OVERALL:
+            increase = str(self.increase_grade_variable.currentData() or "")
+            decrease = str(self.decrease_grade_variable.currentData() or "")
+            if baseline and increase and decrease:
+                self.levels_requested.emit(
+                    "grades", f"{baseline}\n{increase}\n{decrease}"
+                )
+        else:
+            post = str(self.post_grade_variable.currentData() or "")
+            if baseline and post:
+                self.levels_requested.emit("grades", f"{baseline}\n{post}")
 
     def set_level_values(self, role: str, values: tuple[object, ...]) -> None:
         editors = {
@@ -472,10 +518,10 @@ class ShiftTableBuilder(QWidget):
             None,
         )
 
-    def _flag_value(self) -> object:
-        name = str(self.analysis_flag_variable.currentData() or "")
+    def _flag_value_for(self, combo: ClickOnlyComboBox, editor: QLineEdit) -> object:
+        name = str(combo.currentData() or "")
         variable = self._variable(name)
-        text = self.analysis_flag_value.text().strip()
+        text = editor.text().strip()
         if variable is not None and variable.kind == "numeric":
             try:
                 return float(text)
@@ -485,34 +531,59 @@ class ShiftTableBuilder(QWidget):
 
     def selection(self) -> ShiftTableBuilderSelection:
         return ShiftTableBuilderSelection(
-            str(self.subject_variable.currentData() or ""),
-            str(self.parameter_variable.currentData() or ""),
-            str(self.visit_variable.currentData() or ""),
-            str(self.treatment_variable.currentData() or ""),
-            str(self.baseline_grade_variable.currentData() or ""),
-            str(self.post_grade_variable.currentData() or ""),
-            str(self.analysis_flag_variable.currentData() or ""),
-            self._flag_value(),
-            self.parameter_levels.levels(),
-            self.visit_levels.levels(),
-            self.treatment_levels.levels(),
-            self.grade_levels.levels(),
-            self.filter_editor.toPlainText().strip(),
-            self.include_overall_total.isChecked(),
-            self.percent_digits.value(),
-            self.population_selector.selected_source(),
-            str(self.population_subject_variable.currentData() or ""),
-            str(self.population_treatment_variable.currentData() or ""),
-            self.population_filter_editor.toPlainText().strip(),
+            subject_variable=str(self.subject_variable.currentData() or ""),
+            parameter_variable=str(self.parameter_variable.currentData() or ""),
+            visit_variable=str(self.visit_variable.currentData() or ""),
+            treatment_variable=str(self.treatment_variable.currentData() or ""),
+            baseline_grade_variable=str(
+                self.baseline_grade_variable.currentData() or ""
+            ),
+            post_grade_variable=str(self.post_grade_variable.currentData() or ""),
+            analysis_flag_variable=str(self.analysis_flag_variable.currentData() or ""),
+            analysis_flag_value=self._flag_value_for(
+                self.analysis_flag_variable, self.analysis_flag_value
+            ),
+            parameters=self.parameter_levels.levels(),
+            visits=self.visit_levels.levels(),
+            treatments=self.treatment_levels.levels(),
+            grade_levels=self.grade_levels.levels(),
+            filter_text=self.filter_editor.toPlainText().strip(),
+            include_overall_total=self.include_overall_total.isChecked(),
+            percent_digits=self.percent_digits.value(),
+            population_dataset=self.population_selector.selected_source(),
+            population_subject_variable=str(
+                self.population_subject_variable.currentData() or ""
+            ),
+            population_treatment_variable=str(
+                self.population_treatment_variable.currentData() or ""
+            ),
+            population_filter_text=self.population_filter_editor.toPlainText().strip(),
+            layout_mode=str(self.layout_mode.currentData() or ONE_WAY),
+            increase_grade_variable=str(
+                self.increase_grade_variable.currentData() or ""
+            ),
+            increase_flag_variable=str(self.increase_flag_variable.currentData() or ""),
+            increase_flag_value=self._flag_value_for(
+                self.increase_flag_variable, self.increase_flag_value
+            ),
+            decrease_grade_variable=str(
+                self.decrease_grade_variable.currentData() or ""
+            ),
+            decrease_flag_variable=str(self.decrease_flag_variable.currentData() or ""),
+            decrease_flag_value=self._flag_value_for(
+                self.decrease_flag_variable, self.decrease_flag_value
+            ),
         )
 
     def _validate_selection(self, selection: ShiftTableBuilderSelection) -> bool:
-        for label, values in (
+        required = [
             ("Parameter", selection.parameters),
             ("Visit", selection.visits),
-            ("Treatment", selection.treatments),
             ("Grade", selection.grade_levels),
-        ):
+        ]
+        if selection.layout_mode == ONE_WAY:
+            required.insert(2, ("Treatment", selection.treatments))
+        for label, values in required:
             if not values:
                 self.validation_error.emit(
                     f"Load and select at least one {label} level."
@@ -534,6 +605,8 @@ class ShiftTableBuilder(QWidget):
         self.filter_editor.clear()
         self.population_filter_editor.clear()
         self.analysis_flag_value.setText("Y")
+        self.increase_flag_value.setText("Y")
+        self.decrease_flag_value.setText("Y")
         for editor in (
             self.parameter_levels,
             self.visit_levels,
@@ -542,6 +615,7 @@ class ShiftTableBuilder(QWidget):
         ):
             editor.set_values(())
         self.include_overall_total.setChecked(False)
+        self.layout_mode.setCurrentIndex(0)
         self.percent_digits.setValue(1)
         self._filter_initialized = False
         self._population_filter_initialized = False
@@ -550,6 +624,48 @@ class ShiftTableBuilder(QWidget):
         self.population_selector.set_selected(None)
         self.set_population_dataset(None, "")
         self.cleared.emit()
+
+    def set_layout_mode(self, layout_mode: str) -> None:
+        index = self.layout_mode.findData(layout_mode)
+        if index < 0:
+            raise ValueError(f"Unsupported Shift Table layout: {layout_mode}")
+        self.layout_mode.setCurrentIndex(index)
+
+    @staticmethod
+    def _set_form_field_visible(
+        form: QFormLayout, widget: QWidget, visible: bool
+    ) -> None:
+        widget.setVisible(visible)
+        label = form.labelForField(widget)
+        if label is not None:
+            label.setVisible(visible)
+
+    def _layout_changed(self) -> None:
+        two_way = self.layout_mode.currentData() == TWO_WAY_OVERALL
+        for widget in (
+            self.increase_grade_variable,
+            self.increase_flag_variable,
+            self.increase_flag_value,
+            self.decrease_grade_variable,
+            self.decrease_flag_variable,
+            self.decrease_flag_value,
+        ):
+            self._set_form_field_visible(self.variable_form, widget, two_way)
+        for widget in (
+            self.treatment_variable,
+            self.post_grade_variable,
+            self.analysis_flag_variable,
+            self.analysis_flag_value,
+        ):
+            self._set_form_field_visible(self.variable_form, widget, not two_way)
+        self.treatment_levels.setVisible(not two_way)
+        self._set_form_field_visible(
+            self.population_form, self.population_treatment_variable, not two_way
+        )
+        self._set_form_field_visible(
+            self.display_form, self.include_overall_total, not two_way
+        )
+        self._update_enabled()
 
     def set_busy(self, busy: bool, message: str = "") -> None:
         self._busy = busy

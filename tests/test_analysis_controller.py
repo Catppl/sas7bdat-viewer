@@ -62,6 +62,7 @@ class AnalysisControllerTests(unittest.TestCase):
                 "show_ae_table_builder",
                 "show_ae_worst_grade_builder",
                 "show_shift_table_builder",
+                "show_shift_table_two_way_builder",
             )
         }
         controller = AnalysisController.__new__(AnalysisController)
@@ -84,6 +85,7 @@ class AnalysisControllerTests(unittest.TestCase):
             "ae_table": "show_ae_table_builder",
             "ae_table_worst_grade": "show_ae_worst_grade_builder",
             "shift_table": "show_shift_table_builder",
+            "shift_table_two_way_overall": "show_shift_table_two_way_builder",
         }
         for key, method_name in routes.items():
             controller._open_table_shell_builder(key)

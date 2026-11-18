@@ -110,10 +110,15 @@ TABLE_SHELLS = (
     TableShell(
         "shift_table",
         "Shift from Baseline",
-        "Grade shifts from baseline by visit and treatment",
+        "One-way by treatment or two-way Overall grade shifts",
         "Safety",
         "clinical_data_viewer/assets/shells/shift_table.png",
         ("Categorical",),
+        (
+            "clinical_data_viewer/assets/shells/shift_table.png",
+            "clinical_data_viewer/assets/shells/shift_table_two_way_overall.png",
+        ),
+        ("shift_table", "shift_table_two_way_overall"),
     ),
 )
 

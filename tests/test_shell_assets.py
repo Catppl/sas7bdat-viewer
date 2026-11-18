@@ -50,6 +50,11 @@ SHELL_ASSETS = (
         "shift_table.docx",
         "shift_table.png",
     ),
+    (
+        "shift-table-two-way-overall-shell.docx",
+        "shift_table_two_way_overall.docx",
+        "shift_table_two_way_overall.png",
+    ),
 )
 
 
@@ -83,6 +88,15 @@ class ShellAssetInventoryTests(unittest.TestCase):
 
         self.assertTrue(
             load_shift_table_shell_preview().startswith(b"\x89PNG\r\n\x1a\n")
+        )
+
+    def test_shift_table_two_way_preview_loader_reads_packaged_png(self) -> None:
+        from clinical_data_viewer.shell_assets import (
+            load_shift_table_two_way_shell_preview,
+        )
+
+        self.assertTrue(
+            load_shift_table_two_way_shell_preview().startswith(b"\x89PNG\r\n\x1a\n")
         )
 
 

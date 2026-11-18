@@ -133,6 +133,8 @@ class AnalysisControllerHost(Protocol):
 
     def show_shift_table_builder(self) -> None: ...
 
+    def show_shift_table_two_way_builder(self) -> None: ...
+
     def show_change_from_baseline_builder(self) -> None: ...
 
     def show_categorical_builder(self) -> None: ...
@@ -675,6 +677,7 @@ class AnalysisController(QObject):
             "proc_means_vertical": "show_proc_means_vertical_builder",
             "baseline_characteristics": "show_baseline_characteristics_builder",
             "shift_table": "show_shift_table_builder",
+            "shift_table_two_way_overall": "show_shift_table_two_way_builder",
             "change_from_baseline": "show_change_from_baseline_builder",
             "categorical": "show_categorical_builder",
             "rule_based": "show_rule_based_builder",
@@ -695,6 +698,9 @@ class AnalysisController(QObject):
         shift_table = getattr(self, "shift_table", None)
         if shift_table is not None:
             fallback_routes["shift_table"] = shift_table.show_builder
+            fallback_routes["shift_table_two_way_overall"] = (
+                shift_table.show_two_way_builder
+            )
         host_route = getattr(host, host_routes.get(key, ""), None)
         route = host_route if callable(host_route) else fallback_routes.get(key)
         if route is not None:
@@ -725,6 +731,9 @@ class AnalysisController(QObject):
 
     def show_shift_table_builder(self) -> None:
         self.shift_table.show_builder()
+
+    def show_shift_table_two_way_builder(self) -> None:
+        self.shift_table.show_two_way_builder()
 
     def refresh_shift_table_sources(self, datasets=None) -> None:
         self.shift_table.refresh_sources(datasets)

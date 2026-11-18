@@ -1,0 +1,119 @@
+{
+  "type": "shift_table",
+  "version": 2,
+  "layout_mode": "two_way_overall",
+  "input": {
+    "kind": "sas",
+    "format": "sas7bdat",
+    "dataset": "ADLB2",
+    "source_path": "/data/analysis/adam/adlb2.sas7bdat",
+    "source_directory": "/data/analysis/adam"
+  },
+  "variable_metadata": {
+    "USUBJID": {"type": "character", "label": "", "length": null, "format": ""},
+    "SAFFL": {"type": "character", "label": "", "length": null, "format": ""},
+    "PARAMCD": {"type": "character", "label": "", "length": null, "format": ""},
+    "AVISIT": {"type": "character", "label": "", "length": null, "format": ""},
+    "BGRD": {"type": "numeric", "label": "", "length": null, "format": ""},
+    "IGRD": {"type": "numeric", "label": "", "length": null, "format": ""},
+    "DGRD": {"type": "numeric", "label": "", "length": null, "format": ""},
+    "INCFL": {"type": "character", "label": "", "length": null, "format": ""},
+    "DECFL": {"type": "character", "label": "", "length": null, "format": ""}
+  },
+  "dataset_filter": {
+    "language": "sas_like",
+    "text": "SAFFL = \"Y\"",
+    "ast": {
+      "type": "comparison",
+      "operator": "=",
+      "operand": {"type": "literal", "value_type": "character", "value": "Y"},
+      "prefix": false,
+      "variable": "SAFFL"
+    }
+  },
+  "variables": {
+    "subject": "USUBJID",
+    "parameter": "PARAMCD",
+    "visit": "AVISIT",
+    "baseline_grade": "BGRD",
+    "increase_grade": "IGRD",
+    "increase_flag": "INCFL",
+    "increase_flag_value": "Y",
+    "decrease_grade": "DGRD",
+    "decrease_flag": "DECFL",
+    "decrease_flag_value": "Y"
+  },
+  "ordering": {
+    "parameters": [{"raw": "ALT", "label": "ALT", "order": 1}],
+    "visits": [{"raw": "Week 4", "label": "Week 4", "order": 1}],
+    "treatments": [],
+    "grade_levels": [
+      {"raw": 0, "label": "0", "order": 1},
+      {"raw": 1, "label": "1", "order": 2},
+      {"raw": 2, "label": "2", "order": 3}
+    ]
+  },
+  "population": {
+    "input": {
+      "kind": "sas",
+      "format": "sas7bdat",
+      "dataset": "ADSL",
+      "source_path": "/data/analysis/adam/adsl.sas7bdat",
+      "source_directory": "/data/analysis/adam"
+    },
+    "variable_metadata": {
+      "USUBJID": {"type": "character", "label": "", "length": null, "format": ""},
+      "SAFFL": {"type": "character", "label": "", "length": null, "format": ""},
+      "TRT01A": {"type": "character", "label": "", "length": null, "format": ""}
+    },
+    "subject_variable": "USUBJID",
+    "treatment_variable": null,
+    "filter": {
+      "language": "sas_like",
+      "text": "SAFFL = \"Y\"",
+      "ast": {
+        "type": "comparison",
+        "operator": "=",
+        "operand": {"type": "literal", "value_type": "character", "value": "Y"},
+        "prefix": false,
+        "variable": "SAFFL"
+      }
+    }
+  },
+  "calculation": {
+    "reference_engine": "python_shift_table_two_way_overall_v1",
+    "count": "distinct_subjects",
+    "denominator": "direction_parameter_visit_baseline_row_subjects",
+    "duplicate_policy": "warn_and_continue",
+    "duplicates_confirmed": false,
+    "missing_grade_policy": "retain_as_blank_level",
+    "total_policy": "independent_distinct_subject",
+    "include_overall_total": false
+  },
+  "display": {
+    "parameter_layout": "vertical_sections",
+    "visit_layout": "vertical_sections",
+    "treatment_layout": "overall_only",
+    "direction_layout": "increase_decrease_across_columns",
+    "percent_digits": 1,
+    "rounding": "half_up",
+    "zero_denominator": "0 (-)",
+    "footnote": false
+  },
+  "drilldown": {
+    "enabled": true,
+    "analysis_cells": true,
+    "population_headers": true,
+    "direction_aware": true
+  },
+  "targets": {
+    "sas": {
+      "source_library": "adam",
+      "source_member": "adlb2",
+      "population_library": "adam",
+      "population_member": "adsl",
+      "output_dataset": "work.shift_table",
+      "long_output_dataset": "work.shift_table_long"
+    }
+  }
+}

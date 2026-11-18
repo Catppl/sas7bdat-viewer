@@ -82,12 +82,11 @@ class TableShellGalleryTests(unittest.TestCase):
         gallery = TableShellGalleryDialog()
         requests: list[str] = []
         gallery.builder_requested.connect(requests.append)
-        card = next(
-            card for card in gallery._cards if card.shell.key == "shift_table"
-        )
+        card = next(card for card in gallery._cards if card.shell.key == "shift_table")
         self.assertIn("Safety", card.shell.all_tags)
         self.assertIn("Categorical", card.shell.all_tags)
         self.assertFalse(card.preview.pixmap().isNull())
+        self.assertEqual(len(card.shell.all_preview_paths), 2)
 
         QTest.mouseClick(card, Qt.LeftButton)
         assert gallery._preview_dialog is not None
@@ -98,6 +97,32 @@ class TableShellGalleryTests(unittest.TestCase):
         )
         open_button.click()
         self.assertEqual(requests, ["shift_table"])
+        gallery.close()
+        self.application.processEvents()
+
+    def test_shift_second_shell_page_opens_two_way_overall_layout(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton
+
+        from clinical_data_viewer.ui.table_shell_gallery import (
+            TableShellGalleryDialog,
+        )
+
+        gallery = TableShellGalleryDialog()
+        requests: list[str] = []
+        gallery.builder_requested.connect(requests.append)
+        card = next(card for card in gallery._cards if card.shell.key == "shift_table")
+        QTest.mouseClick(card, Qt.LeftButton)
+        assert gallery._preview_dialog is not None
+        gallery._preview_dialog._next_button.click()
+        open_button = next(
+            button
+            for button in gallery._preview_dialog.findChildren(QPushButton)
+            if button.text() == "Open Builder"
+        )
+        open_button.click()
+        self.assertEqual(requests, ["shift_table_two_way_overall"])
         gallery.close()
         self.application.processEvents()
 
