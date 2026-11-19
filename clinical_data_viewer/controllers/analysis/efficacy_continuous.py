@@ -257,6 +257,10 @@ class EfficacyContinuousController(AnalysisModuleController):
                 ),
                 population_filter=population_filter,
                 population_filter_text=selection.population_filter_text,
+                include_summary=selection.include_summary,
+                summary_statistics=selection.summary_statistics,
+                include_analysis=selection.include_analysis,
+                analysis_statistics=selection.analysis_statistics,
             )
             config.validate(tab.handle.metadata, population_handle.metadata)
         except (TypeError, ValueError) as error:

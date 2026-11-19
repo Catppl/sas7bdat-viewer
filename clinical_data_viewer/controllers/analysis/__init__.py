@@ -10,6 +10,10 @@ from .change_from_baseline import (
     ChangeFromBaselineController,
     ChangeFromBaselineResultContext,
 )
+from .efficacy_categorical import (
+    EfficacyCategoricalController,
+    EfficacyCategoricalResultContext,
+)
 from .efficacy_continuous import (
     EfficacyContinuousController,
     EfficacyContinuousResultContext,
@@ -32,6 +36,8 @@ __all__ = [
     "CategoricalResultContext",
     "ChangeFromBaselineController",
     "ChangeFromBaselineResultContext",
+    "EfficacyCategoricalController",
+    "EfficacyCategoricalResultContext",
     "EfficacyContinuousController",
     "EfficacyContinuousResultContext",
     "ListingController",

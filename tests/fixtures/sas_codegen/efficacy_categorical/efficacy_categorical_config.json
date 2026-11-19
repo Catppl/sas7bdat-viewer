@@ -1,0 +1,143 @@
+{
+  "type": "efficacy_categorical_analysis",
+  "version": 1,
+  "scope": "two_group_categorical",
+  "input": {
+    "kind": "sas",
+    "format": "sas7bdat",
+    "dataset": "ADEFF",
+    "source_path": "/data/analysis/adeff.sas7bdat",
+    "source_directory": "/data/analysis"
+  },
+  "variable_metadata": {
+    "USUBJID": {"type": "character", "label": "Unique Subject Identifier", "length": 40, "format": ""},
+    "EFFFL": {"type": "character", "label": "Efficacy Population Flag", "length": 1, "format": ""},
+    "AVISIT": {"type": "character", "label": "Analysis Visit", "length": 40, "format": ""},
+    "TRTA": {"type": "character", "label": "Actual Treatment", "length": 40, "format": ""},
+    "STATUS": {"type": "character", "label": "Participant Status", "length": 40, "format": ""},
+    "REGION": {"type": "character", "label": "Region", "length": 40, "format": ""}
+  },
+  "dataset_filter": {
+    "language": "sas_like",
+    "text": "EFFFL = \"Y\"",
+    "ast": {
+      "type": "comparison",
+      "variable": "EFFFL",
+      "left": {"type": "variable", "name": "EFFFL"},
+      "operator": "=",
+      "prefix": false,
+      "operand": {"type": "literal", "value": "Y", "value_type": "character"}
+    }
+  },
+  "variables": {
+    "subject": "USUBJID",
+    "treatment": "TRTA"
+  },
+  "treatments": {
+    "control": {"raw": "Placebo", "label": "Placebo"},
+    "treatment": {"raw": "Drug A", "label": "Drug A"},
+    "difference": "treatment_minus_control",
+    "odds_ratio": "treatment_divided_by_control",
+    "total": false
+  },
+  "population": {
+    "input": {
+      "kind": "sas",
+      "format": "sas7bdat",
+      "dataset": "ADSL",
+      "source_path": "/data/analysis/adsl.sas7bdat",
+      "source_directory": "/data/analysis"
+    },
+    "variable_metadata": {
+      "USUBJID": {"type": "character", "label": "Unique Subject Identifier", "length": 40, "format": ""},
+      "EFFFL": {"type": "character", "label": "Efficacy Population Flag", "length": 1, "format": ""},
+      "TRT01A": {"type": "character", "label": "Actual Treatment", "length": 40, "format": ""}
+    },
+    "subject_variable": "USUBJID",
+    "treatment_variable": "TRT01A",
+    "filter": {
+      "language": "sas_like",
+      "text": "EFFFL = \"Y\"",
+      "ast": {
+        "type": "comparison",
+        "variable": "EFFFL",
+        "left": {"type": "variable", "name": "EFFFL"},
+        "operator": "=",
+        "prefix": false,
+        "operand": {"type": "literal", "value": "Y", "value_type": "character"}
+      }
+    }
+  },
+  "analysis_blocks": [
+    {
+      "id": "response",
+      "label": "Participant status",
+      "outcome": "STATUS",
+      "event_values": ["Responder"],
+      "contexts": ["AVISIT"],
+      "level_order": ["Responder", "Non-responder"],
+      "unstratified": true,
+      "stratified": {
+        "enabled": true,
+        "variables": ["REGION"],
+        "reference_values": ["North"]
+      },
+      "interaction": {
+        "enabled": false,
+        "variable": null,
+        "reference_value": null,
+        "test": "global_wald_chi_square"
+      },
+      "confidence_intervals": {
+        "ci80": true,
+        "ci95": true,
+        "method": "log_scale_wald"
+      }
+    }
+  ],
+  "calculation": {
+    "reference_engine": "python_efficacy_categorical_v1",
+    "record_uniqueness": "subject_context_treatment",
+    "same_value_duplicate_policy": "collapse",
+    "conflicting_duplicate_policy": "error",
+    "categorical_test": "chi_square",
+    "chi_square_correction": false,
+    "fisher_alternative": "two_sided",
+    "automatic_test_selection": false,
+    "expected_cell_warning_threshold": 5,
+    "risk_difference_scale": "percentage_points",
+    "risk_difference_ci": false,
+    "model": "binomial_glm_logit",
+    "strata_role": "categorical_fixed_effects",
+    "zero_cell_correction": false,
+    "multiplicity_adjustment": false
+  },
+  "display": {
+    "level_sort": "typed_raw_ascending_unless_custom",
+    "percent_denominator": "observed_n",
+    "percent_decimals": 1,
+    "effect_decimals": 1,
+    "p_value_decimals": 4,
+    "rounding": "half_up",
+    "not_estimable": "NE"
+  },
+  "drilldown": {
+    "enabled": true,
+    "population_headers": true,
+    "observed_denominators": true,
+    "level_numerators": true,
+    "event_universe": true,
+    "model_universe": true
+  },
+  "targets": {
+    "sas": {
+      "source_library": "analysis",
+      "source_member": "adeff",
+      "population_library": "analysis",
+      "population_member": "adsl",
+      "output_dataset": "work.eff_cat_result",
+      "long_output_dataset": "work.eff_cat_long",
+      "diagnostics_dataset": "work.eff_cat_diagnostics"
+    }
+  }
+}

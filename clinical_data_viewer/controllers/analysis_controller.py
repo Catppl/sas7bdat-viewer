@@ -27,6 +27,7 @@ from ..ui.baseline_characteristics_builder import (
 from ..ui.categorical_builder import CategoricalBuilderSelection
 from ..ui.change_from_baseline_builder import ChangeFromBaselineBuilderSelection
 from ..ui.dataset_tab import DatasetTab
+from ..ui.efficacy_categorical_builder import EfficacyCategoricalBuilderSelection
 from ..ui.efficacy_continuous_builder import EfficacyContinuousBuilderSelection
 from ..ui.listing_builder import ListingBuilderSelection
 from ..ui.proc_means_builder import ProcMeansBuilderSelection
@@ -40,6 +41,7 @@ from .analysis import (
     BaselineCharacteristicsController,
     CategoricalController,
     ChangeFromBaselineController,
+    EfficacyCategoricalController,
     EfficacyContinuousController,
     ListingController,
     ProcMeansController,
@@ -141,6 +143,8 @@ class AnalysisControllerHost(Protocol):
 
     def show_efficacy_continuous_builder(self) -> None: ...
 
+    def show_efficacy_categorical_builder(self) -> None: ...
+
     def show_categorical_builder(self) -> None: ...
 
     def show_rule_based_builder(self) -> None: ...
@@ -190,6 +194,9 @@ class AnalysisController(QObject):
             self, temp_manager, settings
         )
         self.efficacy_continuous = EfficacyContinuousController(
+            self, temp_manager, settings
+        )
+        self.efficacy_categorical = EfficacyCategoricalController(
             self, temp_manager, settings
         )
         self._table_shell_gallery: TableShellGalleryDialog | None = None
@@ -349,6 +356,31 @@ class AnalysisController(QObject):
         )
         efficacy_builder.cleared.connect(self.efficacy_continuous.clear_source)
 
+        efficacy_categorical_builder = self._panel.efficacy_categorical_builder
+        efficacy_categorical_builder.run_requested.connect(
+            self.efficacy_categorical.run
+        )
+        efficacy_categorical_builder.sas_code_requested.connect(
+            self.efficacy_categorical.generate_sas_code
+        )
+        efficacy_categorical_builder.shell_preview_requested.connect(
+            self.efficacy_categorical.show_shell_preview
+        )
+        efficacy_categorical_builder.source_selected.connect(
+            self.efficacy_categorical.select_source
+        )
+        efficacy_categorical_builder.population_selected.connect(
+            self.efficacy_categorical.select_population
+        )
+        efficacy_categorical_builder.validation_error.connect(
+            lambda message: QMessageBox.warning(
+                self._parent_widget(), "Efficacy Categorical", message
+            )
+        )
+        efficacy_categorical_builder.cleared.connect(
+            self.efficacy_categorical.clear_source
+        )
+
     @property
     def listing_source(self) -> DatasetTab | None:
         return self.listing.listing_source
@@ -429,6 +461,8 @@ class AnalysisController(QObject):
             titles.append("Change from Baseline")
         if self.efficacy_continuous.source is tab:
             titles.append("Efficacy Continuous")
+        if self.efficacy_categorical.source is tab:
+            titles.append("Efficacy Categorical")
         return titles
 
     def _tab_activity_blocker(self, tab: object, action: str) -> TabCloseBlocker | None:
@@ -482,6 +516,11 @@ class AnalysisController(QObject):
                 "Efficacy Continuous Running",
                 f"Wait for Efficacy Continuous to finish before {action} this dataset.",
             )
+        if self.efficacy_categorical.is_input_tab(tab):
+            return TabCloseBlocker(
+                "Efficacy Categorical Running",
+                f"Wait for Efficacy Categorical to finish before {action} this dataset.",
+            )
         return None
 
     def tab_close_blocker(self, tab: object) -> TabCloseBlocker | None:
@@ -511,6 +550,9 @@ class AnalysisController(QObject):
         efficacy = getattr(self, "efficacy_continuous", None)
         if efficacy is not None:
             efficacy.source_reload_started(tab)
+        efficacy_categorical = getattr(self, "efficacy_categorical", None)
+        if efficacy_categorical is not None:
+            efficacy_categorical.source_reload_started(tab)
 
     def source_reload_completed(self, tab: DatasetTab) -> None:
         """Notify the bound analysis module after a reload fully completes."""
@@ -530,6 +572,9 @@ class AnalysisController(QObject):
         efficacy = getattr(self, "efficacy_continuous", None)
         if efficacy is not None:
             efficacy.source_reload_completed(tab)
+        efficacy_categorical = getattr(self, "efficacy_categorical", None)
+        if efficacy_categorical is not None:
+            efficacy_categorical.source_reload_completed(tab)
 
     def source_reload_failed(self, tab: DatasetTab) -> None:
         """Notify the bound analysis module that a reload failed."""
@@ -549,6 +594,9 @@ class AnalysisController(QObject):
         efficacy = getattr(self, "efficacy_continuous", None)
         if efficacy is not None:
             efficacy.source_reload_failed(tab)
+        efficacy_categorical = getattr(self, "efficacy_categorical", None)
+        if efficacy_categorical is not None:
+            efficacy_categorical.source_reload_failed(tab)
 
     def take_result_release_paths(self, tab: object) -> tuple[Path, ...]:
         """Detach an analysis result and return source directories to release."""
@@ -582,6 +630,11 @@ class AnalysisController(QObject):
         efficacy = getattr(self, "efficacy_continuous", None)
         if efficacy is not None:
             paths = efficacy.take_result_release_paths(tab)
+            if paths is not None:
+                return paths
+        efficacy_categorical = getattr(self, "efficacy_categorical", None)
+        if efficacy_categorical is not None:
+            paths = efficacy_categorical.take_result_release_paths(tab)
             if paths is not None:
                 return paths
         return ()
@@ -670,6 +723,27 @@ class AnalysisController(QObject):
     ) -> None:
         self.efficacy_continuous.drilldown(tab, view_row, column_name, display)
 
+    def refresh_efficacy_categorical_sources(self, datasets=None) -> None:
+        self.efficacy_categorical.refresh_sources(datasets)
+
+    def show_efficacy_categorical_builder(self) -> None:
+        self.efficacy_categorical.show_builder()
+
+    def run_efficacy_categorical(
+        self, selection: EfficacyCategoricalBuilderSelection
+    ) -> None:
+        self.efficacy_categorical.run(selection)
+
+    def drilldown_efficacy_categorical(
+        self, tab, view_row: int, column_name: str, display: str
+    ) -> None:
+        self.efficacy_categorical.drilldown(tab, view_row, column_name, display)
+
+    def drilldown_efficacy_categorical_header(
+        self, tab: DatasetTab, column_name: str
+    ) -> None:
+        self.efficacy_categorical.drilldown_header(tab, column_name)
+
     @property
     def ae_table_source(self) -> DatasetTab | None:
         return self.ae_table.ae_table_source
@@ -743,6 +817,7 @@ class AnalysisController(QObject):
             "shift_table_two_way_overall": "show_shift_table_two_way_builder",
             "change_from_baseline": "show_change_from_baseline_builder",
             "efficacy_continuous": "show_efficacy_continuous_builder",
+            "efficacy_categorical": "show_efficacy_categorical_builder",
             "categorical": "show_categorical_builder",
             "rule_based": "show_rule_based_builder",
             "ae_table": "show_ae_table_builder",
@@ -768,6 +843,9 @@ class AnalysisController(QObject):
         efficacy = getattr(self, "efficacy_continuous", None)
         if efficacy is not None:
             fallback_routes["efficacy_continuous"] = efficacy.show_builder
+        efficacy_categorical = getattr(self, "efficacy_categorical", None)
+        if efficacy_categorical is not None:
+            fallback_routes["efficacy_categorical"] = efficacy_categorical.show_builder
         host_route = getattr(host, host_routes.get(key, ""), None)
         route = host_route if callable(host_route) else fallback_routes.get(key)
         if route is not None:

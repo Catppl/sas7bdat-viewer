@@ -15,7 +15,12 @@ from ..filter_engine import quote_identifier
 from ..statistics import qntldef5
 from ..temp_manager import TempManager
 from .configuration import write_efficacy_continuous_configuration
-from .models import POOLED, EfficacyContinuousConfig
+from .models import (
+    ANALYSIS_STATISTICS,
+    POOLED,
+    SUMMARY_STATISTICS,
+    EfficacyContinuousConfig,
+)
 from .result_store import EfficacyContinuousResultWriter, ResultRow
 
 ProgressCallback = Callable[[str], None]
@@ -313,46 +318,45 @@ class EfficacyContinuousEngine:
                 item = config.item_label.strip() or outcome.label or outcome.name
                 if config.unit.strip():
                     item = f"{item} ({config.unit.strip()})"
-                rows_to_write = (
-                    ("Summary statistics", "", "", ""),
-                    ("n", str(control_stats.n), str(treatment_stats.n), ""),
-                    (
+                summary_rows = {
+                    "n": ("n", str(control_stats.n), str(treatment_stats.n), ""),
+                    "mean": (
                         "Mean",
                         _round_text(control_stats.mean, config.value_decimals),
                         _round_text(treatment_stats.mean, config.value_decimals),
                         "",
                     ),
-                    (
+                    "sd": (
                         "SD",
                         _round_text(control_stats.sd, config.value_decimals),
                         _round_text(treatment_stats.sd, config.value_decimals),
                         "",
                     ),
-                    (
+                    "se": (
                         "SE",
                         _round_text(control_stats.se, config.value_decimals),
                         _round_text(treatment_stats.se, config.value_decimals),
                         "",
                     ),
-                    (
+                    "ci80_mean": (
                         "80% CI (Mean)",
                         _pair_text(control_stats.ci80, config.value_decimals),
                         _pair_text(treatment_stats.ci80, config.value_decimals),
                         "",
                     ),
-                    (
+                    "ci95_mean": (
                         "95% CI (Mean)",
                         _pair_text(control_stats.ci95, config.value_decimals),
                         _pair_text(treatment_stats.ci95, config.value_decimals),
                         "",
                     ),
-                    (
+                    "median": (
                         "Median",
                         _round_text(control_stats.median, config.value_decimals),
                         _round_text(treatment_stats.median, config.value_decimals),
                         "",
                     ),
-                    (
+                    "q1_q3": (
                         "Q1, Q3",
                         _pair_text(
                             (control_stats.q1, control_stats.q3)
@@ -370,7 +374,7 @@ class EfficacyContinuousEngine:
                         ),
                         "",
                     ),
-                    (
+                    "min_max": (
                         "Min, Max",
                         _pair_text(
                             (control_stats.minimum, control_stats.maximum)
@@ -388,39 +392,57 @@ class EfficacyContinuousEngine:
                         ),
                         "",
                     ),
-                    ("Unadjusted analysis", "", "", ""),
-                    ("n", str(control_stats.n), str(treatment_stats.n), ""),
-                    (
+                }
+                analysis_rows = {
+                    "n": ("n", str(control_stats.n), str(treatment_stats.n), ""),
+                    "estimate": (
                         "Estimate",
                         _round_text(control_stats.mean, config.value_decimals),
                         _round_text(treatment_stats.mean, config.value_decimals),
                         _round_text(difference.estimate, config.value_decimals),
                     ),
-                    (
+                    "se": (
                         "SE",
                         _round_text(control_stats.se, config.value_decimals),
                         _round_text(treatment_stats.se, config.value_decimals),
                         _round_text(difference.se, config.value_decimals),
                     ),
-                    (
+                    "ci80": (
                         "80% CI",
                         _pair_text(control_stats.ci80, config.value_decimals),
                         _pair_text(treatment_stats.ci80, config.value_decimals),
                         _pair_text(difference.ci80, config.value_decimals),
                     ),
-                    (
+                    "ci95": (
                         "95% CI",
                         _pair_text(control_stats.ci95, config.value_decimals),
                         _pair_text(treatment_stats.ci95, config.value_decimals),
                         _pair_text(difference.ci95, config.value_decimals),
                     ),
-                    (
+                    "p_value": (
                         "p-value",
                         "",
                         "",
                         _round_text(difference.p_value, config.p_value_decimals),
                     ),
-                )
+                }
+                rows_to_write: list[tuple[str, str, str, str]] = []
+                if config.include_summary:
+                    rows_to_write.append(("Summary statistics", "", "", ""))
+                    selected_summary = set(config.summary_statistics)
+                    rows_to_write.extend(
+                        summary_rows[key]
+                        for key in SUMMARY_STATISTICS
+                        if key in selected_summary
+                    )
+                if config.include_analysis:
+                    rows_to_write.append(("Unadjusted analysis", "", "", ""))
+                    selected_analysis = set(config.analysis_statistics)
+                    rows_to_write.extend(
+                        analysis_rows[key]
+                        for key in ANALYSIS_STATISTICS
+                        if key in selected_analysis
+                    )
                 for (
                     statistic,
                     control_value,
@@ -445,22 +467,23 @@ class EfficacyContinuousEngine:
                             else "difference",
                         )
                     )
-                writer.add_diagnostic(
-                    context_key,
-                    "control",
-                    control_stats.n,
-                    control_stats.shapiro_p,
-                    variance_p,
-                    config.method,
-                )
-                writer.add_diagnostic(
-                    context_key,
-                    "treatment",
-                    treatment_stats.n,
-                    treatment_stats.shapiro_p,
-                    variance_p,
-                    config.method,
-                )
+                if config.include_analysis:
+                    writer.add_diagnostic(
+                        context_key,
+                        "control",
+                        control_stats.n,
+                        control_stats.shapiro_p,
+                        variance_p,
+                        config.method,
+                    )
+                    writer.add_diagnostic(
+                        context_key,
+                        "treatment",
+                        treatment_stats.n,
+                        treatment_stats.shapiro_p,
+                        variance_p,
+                        config.method,
+                    )
             configuration_path = directory / "efficacy_continuous_config.json"
             write_efficacy_continuous_configuration(
                 configuration_path, source, config, population=population

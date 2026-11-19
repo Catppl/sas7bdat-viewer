@@ -77,6 +77,7 @@
 - `Tools > Change from Baseline Builder` 使用数据集中已有的 change variable 生成横向统计表，支持 Item/Row/Treatment、Dataset/Postbaseline WHERE、Total、统计量选择和小数位、长表、单元格 drill-down、配置 JSON 与 SAS Code Generator。
 - `Tools > Shift Table Builder` 按 Parameter、Visit 和 Treatment 生成 baseline grade 到 post-baseline grade 的受试者转移矩阵，支持 level 顺序/label、可选独立 Total、Population N、长表、cell/header drill-down、JSON v1 和 Jinja2 SAS Code Generator。
 - `Tools > Efficacy Continuous Builder` 实现已批准的第一期两独立组未调整连续型比较：描述性统计、Welch 或 Pooled t-test、Treatment − Control 差值、80%/95% CI、Population N、诊断结果、drill-down、JSON v1 和 Jinja2 SAS Code Generator。
+- `Tools > Efficacy Categorical Builder` 实现两组分类疗效比较：runtime level `n (%)`、显式 event、Treatment − Control 风险差、手选 Pearson Chi-square/Fisher、unstratified/stratified logistic odds 与 OR、可选 interaction、Population N、drill-down、JSON v1 和 Jinja2 SAS Code Generator。
 - `Tools > Rule-based Table Builder` 可按多条 Item/Row Filter 生成 distinct `USUBJID` 的临床 `n (%)` 宽表，第一版支持 Population N、Non-missing N 和 Same-universe 三种独立分母，并可从 `View > Open Rule-based Long Result` 打开长表。
 - `Tools > AE Table Builder` 可按 SOC/PT 自动生成 Any AE、System Organ Class 和 Preferred Term 的 distinct `USUBJID` `n (%)` 宽表，同时保存长表、钻取结果和 `ae_table_config.json` v1。
 - `Tools > Listing Generator` 可按“可选 ADSL LEFT merge → Data Filter → derived columns → Sort → PROC REPORT”生成记录级 QC Listing；Python reference result 作为普通临时 Tab 打开，SAS 代码由 Jinja2 模板生成。
@@ -113,13 +114,19 @@ SASDataViewer.exe --workspace "C:\clinical\project\adam"
 
 ## Table Shell Gallery
 
-`Tools > Table Shell Gallery` 会以独立的大窗口展示当前可用的 table shell。卡片使用 shell 缩略图（尚未提供图片时显示统一占位图）；点击卡片可先预览，确认后再进入对应 Builder。当前 Gallery 包含纵向 PROC MEANS、Baseline Characteristics、Change from Baseline、Efficacy Continuous、Categorical、Rule-based、AE Table 和 Shift from Baseline，不包含 Listing 或普通 PROC MEANS Builder。
+`Tools > Table Shell Gallery` 会以独立的大窗口展示当前可用的 table shell。卡片使用 shell 缩略图（尚未提供图片时显示统一占位图）；点击卡片可先预览，确认后再进入对应 Builder。当前 Gallery 包含纵向 PROC MEANS、Baseline Characteristics、Change from Baseline、Efficacy Continuous、Efficacy Categorical、Categorical、Rule-based、AE Table 和 Shift from Baseline，不包含 Listing 或普通 PROC MEANS Builder。
 
 ### Efficacy Continuous Analysis 第一期
 
-第一期已按明确边界实现并接入 Gallery：只支持两个独立治疗组、一个直接选择的数值型 outcome、零个或多个 Context，以及未调整的两样本比较。用户必须明确 Control 与 Treatment 原始值；差值固定为 **Treatment − Control**。方法由用户选择 Welch（默认）或 Pooled Student t-test；Shapiro-Wilk 与方差诊断只供审阅，绝不自动切换方法。结果包含 n、Mean、SD、SE、80%/95% CI Mean、Median、Q1/Q3、Min/Max，以及未调整 Estimate、SE、80%/95% CI 和双侧 p-value。Header N 从独立 Population Dataset 按治疗组计算。
+第一期已按明确边界实现并接入 Gallery：只支持两个独立治疗组、一个直接选择的数值型 outcome、零个或多个 Context，以及未调整的两样本比较。用户必须明确 Control 与 Treatment 原始值；差值固定为 **Treatment − Control**。方法由用户选择 Welch（默认）或 Pooled Student t-test；Shapiro-Wilk 与方差诊断只供审阅，绝不自动切换方法。`Summary statistics` 和 `Unadjusted analysis` 可分别启用，每个 section 也可按 shell 固定顺序选择需要显示的统计项；默认两部分和全部统计项均选中。Header N 从独立 Population Dataset 按治疗组计算。
 
 以下内容仍明确不在第一期：Adjusted/ANCOVA/GLM/LSMean、interaction/overall test、重复测量/MMRM/GEE、Median CI、Mann-Whitney U-test、自动方法选择和 Total treatment 列。详细 contract 与后续待确认项见 [Efficacy Continuous Analysis 施工计划](docs/plans/efficacy-continuous-analysis-plan.md)。
+
+### Efficacy Categorical Analysis 第一期
+
+从 `Tools > Efficacy Categorical Builder` 或 Gallery 卡片进入。每个有顺序的 Analysis Block 选择一个 categorical outcome variable，并显式选择一个或多个 raw event levels；其他非缺失 levels 合并为 non-event。Header N 必须来自独立 Population Dataset，level 百分比分母是当前 Context × Treatment 的 observed nonmissing n。两组方向固定为 Risk Difference = Treatment − Control，Odds Ratio = Treatment / Control，不生成 Total treatment 列。
+
+分类检验由用户手动选择无 Yates correction 的 Pearson Chi-square 或 two-sided Fisher Exact，程序不自动切换；选择 Chi-square 且 expected 2×2 cell 小于 5 时只记录 warning。Unstratified model 使用 participant-level binomial GLM/logit；Stratified model 将用户选择的 strata 作为 categorical fixed effects，组 odds 在显式 reference profile 下解释。80%/95% log-scale Wald CI 可分别选择，interaction 使用 treatment × categorical factor 的 global Wald chi-square。分离、不收敛或 rank deficiency 时描述性结果继续输出，受影响模型显示 `NE` 并保存 diagnostic，不自动加 0.5 或切换 Firth/exact logistic。运行结果保存 wide/long/cell map、配置 JSON v1，并支持 cell drilldown。SAS Generator 使用同一 JSON contract；真实 SAS、Windows/PyInstaller 和真实临床数据仍需独立验收。详细边界见 [Efficacy Categorical Analysis 施工计划](docs/plans/efficacy-categorical-analysis-plan.md)。
 
 ## Baseline Characteristics Builder 模块
 

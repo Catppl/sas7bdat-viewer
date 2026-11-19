@@ -3,10 +3,18 @@ from .configuration import (
     write_efficacy_continuous_configuration,
 )
 from .engine import EfficacyContinuousEngine
-from .models import POOLED, WELCH, EfficacyContinuousConfig
+from .models import (
+    ANALYSIS_STATISTICS,
+    POOLED,
+    SUMMARY_STATISTICS,
+    WELCH,
+    EfficacyContinuousConfig,
+)
 
 __all__ = [
+    "ANALYSIS_STATISTICS",
     "POOLED",
+    "SUMMARY_STATISTICS",
     "WELCH",
     "EfficacyContinuousConfig",
     "EfficacyContinuousEngine",

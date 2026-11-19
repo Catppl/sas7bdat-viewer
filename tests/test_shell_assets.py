@@ -60,6 +60,11 @@ SHELL_ASSETS = (
         "efficacy_continuous.docx",
         "efficacy_continuous.png",
     ),
+    (
+        "efficacy-categorical-analysis-shell.docx",
+        "efficacy_categorical.docx",
+        "efficacy_categorical.png",
+    ),
 )
 
 
@@ -111,6 +116,15 @@ class ShellAssetInventoryTests(unittest.TestCase):
 
         self.assertTrue(
             load_efficacy_continuous_shell_preview().startswith(b"\x89PNG\r\n\x1a\n")
+        )
+
+    def test_efficacy_categorical_preview_loader_reads_packaged_png(self) -> None:
+        from clinical_data_viewer.shell_assets import (
+            load_efficacy_categorical_shell_preview,
+        )
+
+        self.assertTrue(
+            load_efficacy_categorical_shell_preview().startswith(b"\x89PNG\r\n\x1a\n")
         )
 
 

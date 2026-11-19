@@ -22,6 +22,7 @@ from .ae_table_builder import AeTableBuilder
 from .baseline_characteristics_builder import BaselineCharacteristicsBuilder
 from .categorical_builder import CategoricalBuilder
 from .change_from_baseline_builder import ChangeFromBaselineBuilder
+from .efficacy_categorical_builder import EfficacyCategoricalBuilder
 from .efficacy_continuous_builder import EfficacyContinuousBuilder
 from .listing_builder import ListingBuilder
 from .proc_means_builder import ProcMeansBuilder
@@ -55,6 +56,7 @@ class AnalysisPanel(QWidget):
         self._create_ae_table_tab()
         self._create_change_from_baseline_tab()
         self._create_efficacy_continuous_tab()
+        self._create_efficacy_categorical_tab()
         self._create_listing_tab()
         self._create_comparison_tab()
 
@@ -130,6 +132,9 @@ class AnalysisPanel(QWidget):
     def _create_efficacy_continuous_tab(self) -> None:
         self.efficacy_continuous_builder = EfficacyContinuousBuilder()
 
+    def _create_efficacy_categorical_tab(self) -> None:
+        self.efficacy_categorical_builder = EfficacyCategoricalBuilder()
+
     def _create_listing_tab(self) -> None:
         self.listing_builder = ListingBuilder()
 
@@ -179,6 +184,12 @@ class AnalysisPanel(QWidget):
         self._activate(
             self.efficacy_continuous_builder,
             "Efficacy Continuous",
+        )
+
+    def show_efficacy_categorical_tab(self) -> None:
+        self._activate(
+            self.efficacy_categorical_builder,
+            "Efficacy Categorical",
         )
 
     def show_listing_tab(self) -> None:

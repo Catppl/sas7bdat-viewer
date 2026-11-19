@@ -34,6 +34,11 @@
   阻止运行；missing Context 第一阶段排除并显示排除摘要；
 - Treatment 列的 descriptive rows 为 `n`、Mean、SD、SE、80% CI Mean、95% CI Mean、
   Median、Q1/Q3、Min/Max；第一阶段不计算 Median CI；
+- `Summary statistics` 与 `Unadjusted analysis` 是两个可独立启用的输出 section，至少启用
+  一个；每个启用的 section 内可按 shell 固定顺序选择需要显示的统计项，默认两个 section
+  和全部统计项均选中；未选 section 和未选统计项不会进入 Python 或 SAS 最终结果；
+- 仅选择 `Summary statistics` 时，生成的 SAS 程序不运行正态性、方差齐性或 t-test；只要
+  启用 `Unadjusted analysis`，才运行这些诊断与检验；
 - Unadjusted Estimate 定义为 group arithmetic mean；Treatment Difference Estimate 定义为
   两组 arithmetic mean difference；
 - 用户明确选择 `Welch t-test` 或 `Pooled Student t-test`，默认 Welch。两种方法都输出

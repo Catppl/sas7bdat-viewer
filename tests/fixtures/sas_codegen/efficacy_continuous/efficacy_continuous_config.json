@@ -90,7 +90,17 @@
     "value_decimals": 1,
     "p_value_decimals": 3,
     "rounding": "half_up",
-    "median_ci": false
+    "median_ci": false,
+    "sections": {
+      "summary": {
+        "enabled": true,
+        "statistics": ["n", "mean", "sd", "se", "ci80_mean", "ci95_mean", "median", "q1_q3", "min_max"]
+      },
+      "unadjusted_analysis": {
+        "enabled": true,
+        "statistics": ["n", "estimate", "se", "ci80", "ci95", "p_value"]
+      }
+    }
   },
   "drilldown": {
     "enabled": true,

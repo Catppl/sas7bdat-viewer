@@ -68,6 +68,53 @@ class EfficacyContinuousSasCodegenTests(unittest.TestCase):
         self.assertIn("pooled_variance =", code)
         self.assertNotIn("if variance_p", code.casefold())
 
+    def test_summary_only_selection_omits_analysis_code_and_unselected_rows(
+        self,
+    ) -> None:
+        _directory, configuration = self.fixture()
+        sections = configuration["display"]["sections"]  # type: ignore[index]
+        sections["summary"] = {  # type: ignore[index]
+            "enabled": True,
+            "statistics": ["mean", "min_max"],
+        }
+        sections["unadjusted_analysis"] = {  # type: ignore[index]
+            "enabled": False,
+            "statistics": [],
+        }
+        code = SasEfficacyContinuousGenerator().generate(configuration)
+        self.assertIn("statistic = 'Summary statistics'", code)
+        self.assertIn("statistic = 'Mean'", code)
+        self.assertIn("statistic = 'Min, Max'", code)
+        self.assertNotIn("statistic = 'Median'", code)
+        self.assertNotIn("statistic = 'Unadjusted analysis'", code)
+        self.assertNotIn("proc ttest", code.casefold())
+        self.assertNotIn("proc univariate", code.casefold())
+
+    def test_analysis_only_selection_uses_only_requested_rows(self) -> None:
+        _directory, configuration = self.fixture()
+        sections = configuration["display"]["sections"]  # type: ignore[index]
+        sections["summary"] = {"enabled": False, "statistics": []}  # type: ignore[index]
+        sections["unadjusted_analysis"] = {  # type: ignore[index]
+            "enabled": True,
+            "statistics": ["estimate", "p_value"],
+        }
+        code = SasEfficacyContinuousGenerator().generate(configuration)
+        self.assertNotIn("statistic = 'Summary statistics'", code)
+        self.assertIn("statistic = 'Unadjusted analysis'", code)
+        self.assertIn("statistic = 'Estimate'", code)
+        self.assertIn("statistic = 'p-value'", code)
+        self.assertNotIn("statistic = '80% CI'", code)
+        self.assertIn("proc ttest", code.casefold())
+
+    def test_legacy_json_without_sections_keeps_all_rows(self) -> None:
+        _directory, configuration = self.fixture()
+        del configuration["display"]["sections"]  # type: ignore[index]
+        code = SasEfficacyContinuousGenerator().generate(configuration)
+        self.assertIn("statistic = 'Summary statistics'", code)
+        self.assertIn("statistic = 'Unadjusted analysis'", code)
+        self.assertIn("statistic = 'Median'", code)
+        self.assertIn("statistic = 'p-value'", code)
+
     def test_custom_template_is_supported(self) -> None:
         _directory, configuration = self.fixture()
         with tempfile.TemporaryDirectory() as temporary:

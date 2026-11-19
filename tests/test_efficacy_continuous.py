@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
@@ -193,6 +194,10 @@ class EfficacyContinuousTests(unittest.TestCase):
                 saved["treatments"]["difference"], "treatment_minus_control"
             )
             self.assertFalse(saved["calculation"]["automatic_method_selection"])
+            self.assertTrue(saved["display"]["sections"]["summary"]["enabled"])
+            self.assertTrue(
+                saved["display"]["sections"]["unadjusted_analysis"]["enabled"]
+            )
 
             difference_cell = lookup_cell(result, 13, "DIFFERENCE")
             self.assertIsNotNone(difference_cell)
@@ -204,6 +209,88 @@ class EfficacyContinuousTests(unittest.TestCase):
                 ).fetchone()[0]
             self.assertEqual(contributing, 8)
             self.assertIsNone(lookup_cell(result, 1, "DIFFERENCE"))
+
+    def test_selected_sections_and_rows_control_the_python_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_analysis(
+                root,
+                (
+                    ("C1", "Y", "ALT", "Week 4", "Placebo", 1.0),
+                    ("C2", "Y", "ALT", "Week 4", "Placebo", 2.0),
+                    ("T1", "Y", "ALT", "Week 4", "Drug A", 3.0),
+                    ("T2", "Y", "ALT", "Week 4", "Drug A", 4.0),
+                ),
+            )
+            population = make_population(
+                root,
+                (("C1", "Y", "Placebo"), ("T1", "Y", "Drug A")),
+            )
+            config = replace(
+                make_config(source, population),
+                include_summary=True,
+                summary_statistics=("mean", "min_max"),
+                include_analysis=False,
+                analysis_statistics=(),
+            )
+            result = EfficacyContinuousEngine(TempManager(root / "temp")).run(
+                source, config, population=population
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                statistics = [
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT STATISTIC FROM dataset ORDER BY _source_row"
+                    )
+                ]
+                diagnostics = connection.execute(
+                    "SELECT count(*) FROM efficacy_continuous_diagnostics"
+                ).fetchone()[0]
+            self.assertEqual(statistics, ["Summary statistics", "Mean", "Min, Max"])
+            self.assertEqual(diagnostics, 0)
+
+            analysis_config = replace(
+                make_config(source, population),
+                include_summary=False,
+                summary_statistics=(),
+                include_analysis=True,
+                analysis_statistics=("estimate", "p_value"),
+            )
+            analysis_result = EfficacyContinuousEngine(
+                TempManager(root / "analysis_temp")
+            ).run(source, analysis_config, population=population)
+            with closing(sqlite3.connect(analysis_result.database_path)) as connection:
+                analysis_statistics = [
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT STATISTIC FROM dataset ORDER BY _source_row"
+                    )
+                ]
+                analysis_diagnostics = connection.execute(
+                    "SELECT count(*) FROM efficacy_continuous_diagnostics"
+                ).fetchone()[0]
+            self.assertEqual(
+                analysis_statistics,
+                ["Unadjusted analysis", "Estimate", "p-value"],
+            )
+            self.assertEqual(analysis_diagnostics, 2)
+
+    def test_at_least_one_output_section_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_analysis(
+                root, (("C1", "Y", "ALT", "Week 4", "Placebo", 1.0),)
+            )
+            population = make_population(root, (("C1", "Y", "Placebo"),))
+            config = replace(
+                make_config(source, population),
+                include_summary=False,
+                summary_statistics=(),
+                include_analysis=False,
+                analysis_statistics=(),
+            )
+            with self.assertRaisesRegex(ValueError, "Select Summary Statistics"):
+                config.validate(source.metadata, population.metadata)
 
     def test_pooled_method_is_explicit_in_json(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

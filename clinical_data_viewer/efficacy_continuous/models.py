@@ -8,6 +8,18 @@ from ..filter_engine import CompiledFilter
 
 WELCH = "welch"
 POOLED = "pooled"
+SUMMARY_STATISTICS = (
+    "n",
+    "mean",
+    "sd",
+    "se",
+    "ci80_mean",
+    "ci95_mean",
+    "median",
+    "q1_q3",
+    "min_max",
+)
+ANALYSIS_STATISTICS = ("n", "estimate", "se", "ci80", "ci95", "p_value")
 
 
 def _typed_value(value: object, variable: VariableMetadata, label: str) -> object:
@@ -50,6 +62,10 @@ class EfficacyContinuousConfig:
         default_factory=lambda: CompiledFilter("", ())
     )
     population_filter_text: str = ""
+    include_summary: bool = True
+    summary_statistics: tuple[str, ...] = SUMMARY_STATISTICS
+    include_analysis: bool = True
+    analysis_statistics: tuple[str, ...] = ANALYSIS_STATISTICS
 
     def validate(
         self,
@@ -92,6 +108,43 @@ class EfficacyContinuousConfig:
             raise ValueError("Control and Treatment labels cannot be empty.")
         if self.method not in {WELCH, POOLED}:
             raise ValueError("Method must be Welch or Pooled Student t-test.")
+        if not isinstance(self.include_summary, bool) or not isinstance(
+            self.include_analysis, bool
+        ):
+            raise TypeError("Section selections must be boolean values.")
+        if not self.include_summary and not self.include_analysis:
+            raise ValueError(
+                "Select Summary Statistics, Unadjusted Analysis, or both."
+            )
+
+        def validate_statistics(
+            selected: tuple[str, ...],
+            allowed: tuple[str, ...],
+            enabled: bool,
+            label: str,
+        ) -> None:
+            if len(selected) != len(set(selected)):
+                raise ValueError(f"{label} contains duplicate display items.")
+            unsupported = [value for value in selected if value not in allowed]
+            if unsupported:
+                raise ValueError(
+                    f"Unsupported {label} display item: {unsupported[0]}."
+                )
+            if enabled and not selected:
+                raise ValueError(f"Select at least one {label} display item.")
+
+        validate_statistics(
+            self.summary_statistics,
+            SUMMARY_STATISTICS,
+            self.include_summary,
+            "Summary Statistics",
+        )
+        validate_statistics(
+            self.analysis_statistics,
+            ANALYSIS_STATISTICS,
+            self.include_analysis,
+            "Unadjusted Analysis",
+        )
         for value, label in (
             (self.value_decimals, "Value decimals"),
             (self.p_value_decimals, "P-value decimals"),
@@ -132,4 +185,10 @@ class EfficacyContinuousConfig:
         _typed_value(self.treatment_value, population_treatment, "Treatment value")
 
 
-__all__ = ["POOLED", "WELCH", "EfficacyContinuousConfig"]
+__all__ = [
+    "ANALYSIS_STATISTICS",
+    "POOLED",
+    "SUMMARY_STATISTICS",
+    "WELCH",
+    "EfficacyContinuousConfig",
+]

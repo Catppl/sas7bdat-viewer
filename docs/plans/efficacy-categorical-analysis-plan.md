@@ -1,28 +1,160 @@
 # Efficacy Categorical Data Analysis Shell 详细开发计划
 
 计划日期：2026-10-28
-计划状态：**待业务确认，未批准实施**
+最近业务确认：2026-11-19
+计划状态：**第一版业务 contract 与推荐统计方法已批准；实施已获授权并开始**
 参考资料：
 
 - `docs/table-shell-builder-codegen-gallery-execution-playbook.md`
 - 用户提供的 `Photo 1.jpg` 与 `Photo 2.jpg`
+- 用户提供的 `Comparative Study Design` 方法参考图（two-group nominal categorical 对应
+  Chi-square/Fisher；有 covariates 时可使用 model-based analysis）
 - 现有独立 Categorical、Baseline Characteristics、Change from Baseline、AE Table 模块
 
 ## 1. 审批边界
 
-本文件只记录图片 shell 的转录、业务问题、推荐 contract、架构、文件清单、实施顺序和验收标准。
+本文件记录图片 shell 的转录、已批准 contract、架构、文件清单、实施顺序和验收标准。
 
-在用户明确批准本计划，并回答第 19 节中会改变统计意义的问题之前，不进行以下工作：
+用户已于 2026-11-19 批准第 1.3 节与第 19 节的推荐实施方案。此前“只写计划、不施工”的
+门槛已经解除；本次实施边界为：
 
-- 不创建或修改 Python Engine；
-- 不创建 Builder UI、Controller、菜单或 Gallery 卡片；
-- 不创建 Configuration JSON 或 SAS Generator；
-- 不创建 shell DOCX/PNG；
-- 不修改现有 Categorical Table 的统计语义；
-- 不增加第三方统计依赖；
-- 不提交或推送代码。
+- 只新增独立的 Efficacy Categorical 模块，不改现有 Categorical Table 的统计语义；
+- 允许新增 Python Engine、Builder、Controller、Gallery、Configuration JSON、SAS Generator
+  及 shell assets；
+- `statsmodels>=0.14.5,<0.15` 是本模块获批使用的唯一新增统计依赖；
+- 未经用户单独要求，不执行 Git commit 或 push；
+- Windows/PyInstaller、真实 SAS 和真实临床数据属于外部验收，不以本地单元测试冒充通过。
 
-当前仓库本地 `main` 位于 `8aa993c`，比 `origin/main` 领先一个已验证但尚未推送的整理提交。本计划文件将在该本地状态上新增；后续实施和推送必须继续遵守用户的明确授权边界。
+实施前必须重新检查当时的 `git status`，保留并隔离用户已有改动；不得把其他模块的未提交
+工作混入本模块提交。
+
+### 1.1 已确认的第一版业务 contract（2026-11-19）
+
+本节优先级高于后文仍保留的历史推荐方案。后文如出现 nested Status、自动选择检验方法、
+CMH 作为 Stratified odds 主方法等冲突描述，以本节为准，并应在施工前继续清理。
+
+#### 数据与显示层级
+
+- 每个 Analysis Block 只选择**一个 categorical outcome variable**；照片中的 `Level` 与
+  `Status` 不解释为两个 source variables，也不建立第二个 nested Status role；
+- `Participant status` 使用 outcome variable 的显示 label，明细行来自该变量的 runtime raw
+  levels；raw value、display label 与排序必须分别保存；
+- Header 大写 `N` 来自独立 Population Dataset + Population Filter，按 treatment 计算 distinct
+  Subject ID；
+- 小写 `n` 是当前 Context × Treatment 下 outcome 非缺失的 observed distinct Subject ID；
+- level `n (%)` 的百分比分母固定使用对应 Context × Treatment 的 observed `n`，不是 Header
+  Population `N`；
+- outcome missing 不进入 observed denominator、event/non-event universe 或模型；missing
+  Subject/Treatment 的处理仍按本计划的 validation error 边界执行。
+
+#### Event、风险差与分类检验
+
+- Event 必须由用户从同一个 outcome variable 的 raw levels 中显式选择；禁止根据 `1`、`Y`、
+  第一项或显示 label 自动猜测；第一版 JSON 使用 `event_values` raw typed value array，至少一项；
+- non-event 是当前 observed universe 中不属于 `event_values` 的其他非缺失 raw levels；
+- Control/Reference 为 Header 1，Treatment/Comparator 为 Header 2；
+- event risk = `event subject n / observed n`；
+- Treatment risk difference 固定为 `100 × (Treatment risk - Control risk)`，单位为 percentage
+  points；风险差与显著性检验 p-value 必须使用两个独立结果行，不能把 p-value 塞进名为
+  `Treatment Difference` 的 cell；
+- Builder 让用户显式选择 `Pearson Chi-square` 或 `Fisher Exact`；程序不自动切换方法；
+- 选择 Pearson Chi-square 时仍计算 expected cell diagnostic。若任一 2×2 expected cell `< 5`，
+  Builder/运行结果/SAS log 给出建议改用 Fisher 的 warning，但继续执行用户选择的 Chi-square；
+- 选择 Fisher Exact 时直接执行 Fisher；实际使用的方法写入 Configuration JSON、结果诊断与
+  生成的 SAS 程序，保证可追溯。
+
+#### Odds、Stratified odds 与 interaction
+
+- Unstratified odds 使用 participant-level binary Logistic regression with logit link：
+  `event ~ treatment`；
+- Control/Treatment 列显示各自 event odds；Treatment Difference 列显示
+  `Treatment odds / Control odds`；OR 方向固定为 Header 2 / Header 1，`OR < 1` 表示
+  Treatment event rate 较低；
+- Stratified odds 继续使用 Logistic regression with logit link：
+  `event ~ treatment + explicitly selected stratification main effects`；不把 CMH/common OR
+  作为第一版 Stratified odds 的默认计算方法；
+- Stratified odds 普通 `p-value` 是调整 strata 后的 treatment effect test，不是 strata main
+  effect p-value；
+- 可选 `p-value (interaction)` 来自 `treatment × explicitly selected interaction variable` 的
+  global Wald chi-square test；未选择 interaction variable 时不显示该行。
+
+#### 已确认的非自动化边界
+
+- 不根据 expected counts 自动从 Chi-square 切换到 Fisher；
+- 不根据模型诊断自动改变 event、reference、strata 或 interaction；
+- 不根据字符排序决定 Control/Treatment 或 OR 方向；
+- 不在 zero cell、separation 或不收敛时静默使用 correction/Firth/exact logistic；描述性结果
+  继续输出，受影响模型结果显示 `NE`，同时保存 diagnostic 并提示 warning。
+
+### 1.2 Comparative Study Design 参考图的适用解释
+
+- 当前 event/non-event × two-treatment 分析属于 two-group nominal categorical 2×2 comparison，
+  因此参考图中的 Pearson Chi-square 与 Fisher Exact 适用；
+- 参考图中的 Mantel-Haenszel/CMH 是 ordinal/multicenter categorical 的候选方法，但本 shell
+  footnote 已明确 odds/OR 来自 logit-link Logistic regression，因此第一版 Stratified odds
+  继续使用 Logistic + strata main effects；
+- 参考图不决定风险差、OR、CI 或 interaction 的展示位置；这些以本文件已确认的 shell contract
+  为准；
+- 参考图不授权自动选择检验方法，最终仍由 Builder 用户明确选择 Chi-square 或 Fisher。
+
+### 1.3 已批准的推荐统计实施办法（2026-11-19）
+
+- Analysis Source uniqueness key 固定为 Subject × Context × Treatment；同 key 完全相同的
+  outcome raw value 折叠为一个 participant，出现冲突 outcome values 时阻止运行；
+- Event 允许用户选择一个或多个 outcome raw levels；所选集合合并为 event，其他 observed
+  nonmissing levels 合并为 non-event；
+- 分类检验固定使用 treatment × event/non-event 2×2 universe，不对全部 raw levels 做 R×2
+  omnibus test；
+- Pearson 选择使用普通 Pearson Chi-square，不使用 Yates continuity correction；Fisher
+  使用 two-sided Fisher Exact；任一 expected cell `< 5` 只产生 warning；
+- Risk Difference 第一版只输出 Treatment − Control percentage-point point estimate，不输出 CI；
+- Logistic 使用 participant-level Binomial GLM with logit link、maximum likelihood/IRLS、
+  model-based nonrobust covariance；
+- odds/OR 的 80% 与 95% CI 使用 log-odds coefficient Wald CI 后 exponentiate；Builder 可分别
+  勾选 80% 与 95% CI，默认两者都显示；
+- treatment-effect p-value 使用 Wald z test，只显示在 Treatment Difference 列；两个 treatment
+  自身 odds 不显示 mean-vs-zero/intercept p-value；
+- stratification variables 第一版全部作为 categorical fixed effects，必须显式保存 raw reference
+  level；continuous covariate role 延期；
+- interaction variable 独立选择并按 categorical fixed effect 处理；interaction p-value 使用
+  treatment × interaction variable 全部参数的 global Wald chi-square test；
+- stratified block 的 Control/Treatment odds 定义为各 categorical strata 均处于用户显式选择
+  reference level 时的模型 odds；Difference OR 是同一 reference profile 下的
+  Treatment/Control OR；第一版不静默改为 marginal/standardized odds；
+- zero event/non-event cell、完全/准完全分离、rank deficiency、Hessian/covariance failure 或
+  non-convergence：count、percentage 与 Risk Difference 仍输出；受影响模型结果显示 `NE`，
+  保存 diagnostics 并给出 warning；不自动加 0.5、不自动切换 Firth/exact Logistic；
+- missing outcome 排除；missing Context 排除并写 exclusion summary；missing Subject 或
+  Treatment 阻止运行；
+- level/context 默认按 typed raw ascending，Builder 允许显式自定义 raw-value order；
+- 不进行 multiplicity adjustment；所有 p-values 标记为 nominal；
+- display defaults：count integer，percent/risk difference/odds/OR/CI 1 decimal，p-value 4
+  decimals，低于 `0.0001` 显示 `<0.0001`；Builder 保存最终 0–4 decimals，Python/SAS 不再
+  自行推导 base decimals；
+- Python model fitting 使用受控依赖 `statsmodels>=0.14.5,<0.15`，GLM API 与 joint Wald
+  restriction 按当前官方 stable documentation 实现；SAS 使用 `PROC FREQ` 与
+  `PROC LOGISTIC`，准确 ODS table/options 在模板施工时依据官方 SAS 文档核对；
+- 第一版支持一个 Builder 内一个或多个有顺序的 Analysis Blocks；Gallery 使用中性通用标题，
+  实际 event/strata/test footnotes 由 Configuration JSON 生成；
+- Drill-down 是必需能力：Header N、observed denominator、level/event numerator、Risk Difference
+  2×2 universe、categorical-test universe、unstratified/stratified/interaction model universe 均
+  保存 raw typed cell mapping；
+- 不生成 Total treatment column；最终列固定为 Control、Treatment 与 Treatment Difference。
+
+### 1.4 当前施工进度（2026-11-19）
+
+- 已完成 shell DOCX、渲染 QA、裁白 PNG 与 packaged assets；
+- 已建立独立 models、configuration、Python engine、model fitting、result store 与 drilldown；
+- 已接入 Builder、Controller、AnalysisPanel、MainWindow、Tools 菜单与 Table Shell Gallery；
+- 已建立可重复使用的 JSON/SAS review fixture；
+- SAS 模板已改为每个 Analysis Block 先生成同构 display dataset，再合并最终 long/result；不再
+  直接 `SET` 不同结构的 PROC FREQ/PROC LOGISTIC ODS 原始表；
+- 已增加表头 Population N 双击下钻，并保留 observed denominator、level/event/model universe
+  的单元格下钻；
+- statsmodels 已纳入 requirements、project dependencies 与 PyInstaller collection；
+- Python reference engine、Builder、drilldown 与 SAS codegen 定向测试已通过；
+- 全量回归首次执行 521 tests，只发现 Gallery 预期 key 列表需要同步，已修正并等待最终复跑；
+- Windows/PyInstaller 打包、真实 SAS 执行和真实临床数据验收仍为待执行的外部验收项。
 
 ## 2. 图片 shell 的可见内容转录
 
@@ -147,13 +279,13 @@ Stratified odds [c, d]
 
 - 一个或多个有顺序的 Analysis Block；
 - 每个 block 一个主要 categorical outcome；
-- 每个 block 零个或一个可选 nested status/detail variable；
+- 每个 block 只使用一个 categorical outcome variable，不增加 nested status/detail variable；
 - 每个 block 零个或多个 Time point/Subgroup context variables；
 - 恰好两个 treatment levels，并显式设置 reference/comparator；
 - 独立 Dataset Filter；
-- 可选独立 Population Dataset 与 Population Filter；
-- Header N、observed n、level/status n (%)；
-- Chi-square comparison（方法待确认）；
+- 必选独立 Population Dataset 与 Population Filter；
+- Header N、observed n、outcome level n (%)；
+- 用户手动选择 Pearson Chi-square 或 Fisher Exact，并保留 expected-cell warning；
 - Unstratified logistic model；
 - Stratified logistic model；
 - 80% 与 95% CI；
@@ -189,13 +321,11 @@ Stratified odds [c, d]
    - 保存 outcome、treatment、context、status、stratification 数据；
    - 使用 Builder 自己的 Dataset Filter；
    - 后续 source Tab WHERE 改动不得静默覆盖 Builder filter。
-2. **Population Source（可选）**
+2. **Population Source（必选）**
    - 通常为 ADSL；
    - 用于 Header `N`；
    - 拥有独立 Population Filter、Treatment Variable 和 Subject ID Variable；
-   - 未选择时，可以允许从 Analysis Source 重算 Header N，但必须在 Run 前提示并记录 JSON contract。
-
-推荐默认：生产临床表时使用独立 Population Source；Analysis Source fallback 只作为明确确认后的便利模式。
+   - 第一版不从 Analysis Source fallback 重算 Header N；未选择 Population Source 时阻止运行。
 
 ### 5.2 Subject、Treatment 与比较方向
 
@@ -217,25 +347,27 @@ Stratified odds [c, d]
 block label
 outcome variable
 outcome display label
-optional detail/status variable
 ordered context variables
 event value(s)
 outcome level order
-status level order
 include/exclude missing outcome
 stratification variables
 interaction variable（如适用）
 custom footnote a/c text
 ```
 
-推荐把图片层级解释为：
+已确认把图片层级简化为：
 
 ```text
-Outcome level（Level 1 / Level 2 / ...）
-  Optional detail/status level（Status 1 / Status 2 / ...）
+Outcome variable label（Participant status）
+  Outcome raw level 1
+  Outcome raw level 2
+  Outcome raw level n
 ```
 
-如果用户确认图片中的 Level 与 Status 实际是同一个变量的不同展示方式，则应在实施前简化模型，不能保留一个没有真实业务含义的 nested variable。
+照片中的 `Level` 与 `Status` 已确认为同一个 source variable 的展示，不建立第二个变量角色。
+如果业务需要把多个 raw levels 合并为一个显示 row，应以显式 raw-level set 配置实现，而不是
+引入虚构的 nested variable。
 
 ### 5.4 Context：Time point / Subgroup
 
@@ -272,65 +404,59 @@ Dataset Filter + 当前 context 后，outcome 非 missing 的 distinct Subject I
 
 这一规则必须由用户确认，因为它直接决定 `n`、百分比和模型输入。
 
-### 5.7 Level 与 Status n (%)
+### 5.7 Outcome Level n (%)
 
-推荐计数：
+已确认计数：
 
 - Level row numerator：当前 context/treatment 中 outcome raw value 等于该 level 的 distinct Subject ID；
-- Status child numerator：在该 Level universe 内，detail/status raw value 等于该 status 的 distinct Subject ID；
-- Level 与 Status 都保存 zero-frequency cell；
+- 每个 runtime raw level 都保留 zero-frequency cell，以便两组行结构一致；
 - Total 不通过两个 treatment 相加；图片没有 Total column，第一版建议不生成 Total。
 
-百分比分母必须在以下两个方案中选择：
+百分比分母固定为 observed n：
 
-1. **推荐候选 A：Observed n**
-   - `level/status n / 当前 treatment 的 observed n * 100`；
-   - 与脚注“小写 n = observed data”较一致。
-2. **候选 B：Header N**
-   - `level/status n / analysis-set N * 100`；
-   - 与部分临床 `n (%)` 表习惯一致。
+```text
+level percent = level distinct subject n / 当前 Context × Treatment observed n × 100
+```
 
-Engine、JSON、SAS、脚注和 drill-down 必须使用同一选择。
+Header Population N 不参与 level 百分比计算。Engine、JSON、SAS、脚注和 drill-down 必须使用
+这一相同定义。
 
 ### 5.8 Event contract
 
-Logistic model 必须使用显式 binary event：
+Logistic model 必须使用同一个 outcome variable 上显式选择的 binary event definition：
 
 - Builder 从 outcome raw values 中选择一个或多个 event values；
 - event = selected raw value set；
 - non-event = 明确进入模型且不属于 event set 的其他有效值；
 - missing outcome 不进入 observed/model universe；
-- 如果 nested Status 才是模型 event，则必须明确选择 `event_source=status`；
 - 图片脚注 `Events are ...` 由 Builder 根据 event selection 生成可编辑文本，但 JSON 中以 raw values 为准。
 
 禁止仅从显示 label、排序第一项、数值 `1` 或字符 `Y` 自动猜 event。
 
 ### 5.9 Treatment Difference / Chi-square
 
-图片中的 `Treatment Difference` 与 footnote `Chi-squared test` 存在歧义。实施前必须选择：
-
-- `risk_difference`：Header 2 event percentage - Header 1 event percentage；
-- `chi_square_p_value`：该列实际展示 Pearson chi-square p-value；
-- `risk_difference_and_p_value`：同一 block 使用独立行展示 difference 与 p-value；
-- 其他 SAP 指定定义。
-
-推荐不要把 p-value 塞进名为 Treatment Difference 的 cell。若业务需要两者，建议结果行明确分开：
+已确认同时输出风险差与分类检验 p-value，并使用独立行：
 
 ```text
 Treatment difference (percentage points)
-Chi-square p-value
+Categorical comparison p-value
 ```
 
-还需确认：
+定义为：
 
-- difference 是百分点还是比例；
-- 是否需要 difference CI；
-- Chi-square 使用 Pearson、continuity-corrected、CMH 或 Fisher fallback；
-- 小期望频数时是 warning、Fisher fallback 还是仍运行 Pearson。
+```text
+risk_control   = control event n / control observed n
+risk_treatment = treatment event n / treatment observed n
+risk_difference_percentage_points = 100 × (risk_treatment - risk_control)
+```
+
+分类检验由用户在 Builder 手动选择 Pearson Chi-square 或 Fisher Exact。程序不自动 fallback；
+选择 Chi-square 且任一 expected cell `< 5` 时给出 warning，但仍执行 Chi-square。第一版只
+输出风险差 point estimate，不输出风险差 CI。
 
 ### 5.10 Unstratified odds
 
-推荐模型式：
+已确认模型式：
 
 ```text
 logit(P(event)) = intercept + treatment
@@ -345,11 +471,12 @@ logit(P(event)) = intercept + treatment
 - 80% CI 与 95% CI：各自 estimate 的置信区间；
 - p-value：治疗效应 `H0: OR = 1` 的 p-value。
 
-图片似乎在所有列都画了 p-value 占位符，但统计上每个治疗组自身 odds 的 p-value 是否需要没有明确意义。推荐只在 Treatment Difference 列显示 treatment effect p-value，两个治疗组列留空；需用户确认。
+图片似乎在所有列都画了 p-value 占位符，但第一版已确定只在 Treatment Difference 列显示
+treatment effect Wald p-value，两个治疗组列留空。
 
 ### 5.11 Stratified odds
 
-第一版推荐模型式：
+已确认第一版模型式：
 
 ```text
 logit(P(event)) = intercept + treatment + stratification main effects
@@ -363,38 +490,29 @@ logit(P(event)) = intercept + treatment + stratification main effects
 - treatment OR 仍为 Header 2 相对 Header 1；
 - 模型使用与 unstratified model 相同的 event 与 observed universe。
 
-Interaction p-value 推荐使用单独模型：
+Interaction p-value 使用单独模型：
 
 ```text
 logit(P(event)) = intercept + treatment + subgroup + treatment*subgroup
                   + remaining stratification main effects
 ```
 
-并对全部 treatment-by-subgroup parameters 做 global interaction test。需要确认 interaction variable 是否就是当前 Subgroup context，还是独立选择。
+interaction variable 必须由用户独立显式选择；未选择时不显示 interaction 行。对全部
+treatment-by-interaction-variable parameters 做 global Wald chi-square test。
 
 ### 5.12 估计、CI 与 p-value 方法
 
-必须冻结：
-
-- MLE fitting method；
-- CI 是 Wald、profile likelihood 或其他；
-- treatment p-value 是 Wald、likelihood-ratio 或 score；
-- global interaction p-value 的检验方法；
-- 收敛阈值与最大迭代次数；
-- covariance matrix 类型；
-- 是否使用频数权重或每 participant 一行模型数据。
-
-推荐第一版候选：
+第一版冻结为：
 
 ```text
 participant-level binary observations
 maximum likelihood logistic regression
+IRLS fitting with library default convergence controls
+model-based nonrobust covariance
 Wald CI on log-odds scale, exponentiated for odds/OR
 Wald treatment p-value
 global Wald interaction p-value
 ```
-
-如果要求与现有 SAS SAP/程序完全一致，应以该程序的方法为准，而不是采用上述默认。
 
 ### 5.13 Zero cells、分离与不收敛
 
@@ -429,7 +547,7 @@ metadata label 保存实际 treatment display label，SQLite column name 保持�
 3. Outcome label；
 4. Number of participants；
 5. Level rows；
-6. Status child rows；
+6. Treatment risk difference 与 categorical comparison p-value rows；
 7. Unstratified odds block；
 8. Stratified odds block；
 9. Interaction row（如启用）。
@@ -473,8 +591,10 @@ Shell DOCX 使用泛化占位脚注；实际 Result 需要由 config 生成：
 - Header N：Population universe subjects；
 - Number of participants：observed outcome subjects；
 - Level n (%)：该 raw level 的 participant source rows；
-- Status n (%)：该 Level + Status 的 participant source rows；
-- Percentage denominator：按已批准的 observed n 或 Header N universe。
+- Percentage denominator：当前 Context × Treatment 的 observed outcome subjects；
+- Risk difference：同时打开 Control 与 Treatment 的 event/non-event analysis rows；
+- Chi-square/Fisher p-value：打开同一个 2×2 analysis universe，并显示用户选择的方法与
+  expected cell diagnostic。
 
 右键菜单建议提供：
 
@@ -508,7 +628,6 @@ block_id
 row_type
 context_json
 outcome_level_json
-status_level_json
 treatment_json
 model_key
 numerator_universe_key
@@ -554,7 +673,7 @@ denominator_universe_key
 - Subject/Treatment variable mappings；
 - raw typed reference/comparator treatment values；
 - ordered Analysis Blocks；
-- outcome/detail/context/strata/interaction variables；
+- outcome/context/strata/interaction variables；
 - event raw values；
 - count、denominator、missing、duplicate policy；
 - comparison/test/model/CI/p-value method；
@@ -567,7 +686,7 @@ denominator_universe_key
 可保存但不得当成未来 SAS runtime 规则：
 
 - resolved context combinations；
-- resolved outcome/status levels；
+- resolved outcome levels；
 - runtime display labels；
 - fit diagnostics；
 - resolved model design columns；
@@ -605,9 +724,9 @@ build participant-level analysis universe per block/context
     ↓
 validate duplicates/conflicting outcomes
     ↓
-calculate Header N / observed n / Level / Status counts
+calculate Header N / observed n / outcome-level counts
     ↓
-calculate chi-square or approved comparison
+calculate risk difference + user-selected Chi-square/Fisher + expected-cell diagnostic
     ↓
 fit unstratified model
     ↓
@@ -683,7 +802,6 @@ row_type
 row_label
 context_json
 outcome_level_json
-status_level_json
 treatment_json
 statistic_key
 count_value
@@ -721,22 +839,20 @@ warning_code
    - Population Dataset；
    - Population Filter；
    - Population Subject ID；
-   - Population Treatment Variable；
-   - fallback policy。
+   - Population Treatment Variable。
 3. **Analysis Blocks**
    - Add/Remove/Up/Down；
    - Block label；
    - Outcome Variable；
-   - Optional Status Variable；
    - Context Variables；
    - Event Values；
-   - Level/Status ordering；
+   - Outcome level ordering；
    - missing policy。
 4. **Comparison**
-   - percentage denominator；
-   - Treatment Difference definition；
-   - chi-square/test method；
-   - small-cell policy。
+   - fixed observed-n percentage denominator；
+   - fixed Treatment − Control risk-difference direction；
+   - user-selected Pearson Chi-square or Fisher Exact；
+   - expected-cell warning policy（warning only, no automatic switch）。
 5. **Models**
    - unstratified enabled；
    - stratified enabled；
@@ -828,10 +944,11 @@ Generator 只接收 JSON-compatible dict，并验证：
 Configuration and labels
 Prepare analysis source
 Prepare population/Header N
-Resolve contexts and outcome/status levels
+Resolve contexts and outcome levels
 Participant-level deduplication and conflict checks
 Counts and percentages
-Treatment comparison / chi-square
+Treatment risk difference
+User-selected Chi-square or Fisher Exact + expected-cell warning
 Unstratified logistic regression
 Stratified logistic regression
 Interaction test
@@ -841,7 +958,17 @@ Diagnostics
 Cleanup
 ```
 
-实现候选通常会涉及 `PROC SQL`、`PROC FREQ`、`PROC LOGISTIC` 与 `ODS OUTPUT`，但准确 statement/options 必须在统计 contract 冻结后依据当前官方 SAS 文档确定。不得先写一份看似合理但方法不一致的 SAS。
+实现候选通常会涉及 `PROC SQL`、`PROC FREQ`、`PROC LOGISTIC` 与 `ODS OUTPUT`：
+
+- Pearson Chi-square/Fisher Exact 从同一个 treatment × binary-event 2×2 universe 产生；
+- 只有 JSON 中用户选择 Fisher 时才生成 Fisher statement；选择 Chi-square 时输出 expected cells
+  并根据 `< 5` 规则写 log warning，但不自动执行 Fisher；
+- Unstratified/Stratified odds 与 OR 使用 `PROC LOGISTIC`，reference、event、strata 和 OR 方向
+  必须显式生成；
+- interaction 使用 treatment × categorical interaction terms 的 global Wald chi-square；SAS
+  statement/options 在模板内显式生成并通过 fixture review。
+
+不得先写一份看似合理但方法不一致的 SAS。
 
 ### 13.3 Codegen 约束
 
@@ -873,7 +1000,7 @@ clinical_data_viewer/assets/shells/efficacy_categorical.png
 - PNG 从最终 DOCX 渲染；
 - 不用带透视、反光和桌面的照片作为产品 preview；
 - 采用 landscape clinical three-line layout；
-- 保留两治疗组 + difference、Level/Status 缩进、odds blocks 与脚注层级；
+- 保留两治疗组 + difference、单一 outcome level rows、odds blocks 与脚注层级；
 - 标题、Header、事件、strata 与 shell note 使用中性占位符；
 - 如果内容无法在一页无裁切展示，允许两页 PNG preview，并通过 Gallery `preview_paths` 注册；
 - 每页目视检查线条、分页、脚注、CI、上标和缩进。
@@ -969,7 +1096,7 @@ tests/test_ui_smoke.py
 - treatment 不是恰好两个 levels；
 - reference 与 comparator 相同；
 - event values 为空、重复或不存在；
-- context/status/strata 变量重复；
+- context/strata 变量重复；
 - interaction 未包含有效 subgroup；
 - unsupported CI/test/model method；
 - unsupported source kind / Merge codegen rejection；
@@ -980,16 +1107,17 @@ tests/test_ui_smoke.py
 - Header N 独立 Population Filter；
 - observed n；
 - Level distinct subject count；
-- Status nested count；
 - duplicate identical record折叠；
 - conflicting participant outcome error；
 - zero-frequency treatment cell；
 - denominator zero；
-- missing outcome/status/context；
+- missing outcome/context；
 - raw numeric/character levels；
 - context组合；
 - ordering；
-- candidate A/B percentage denominator；
+- observed-n percentage denominator；
+- Treatment − Control risk difference；
+- user-selected Chi-square/Fisher and expected-cell warning without fallback；
 - no Total；
 - display rounding 与 full-precision storage。
 
@@ -1174,30 +1302,46 @@ git diff --check
 - 真实临床数据验收；
 - 所有仍 pending 的项目。
 
-## 19. 实施前必须确认的问题
+## 19. 已冻结的实施决定
 
-以下问题必须有明确答案；括号内为本计划的推荐起点，不代表已经批准。
+以下决定已经按用户批准的推荐方案冻结；施工时不得重新猜测或静默替换方法。
 
-1. **Level 与 Status 的关系**：是两个变量的父子层级，还是同一个变量的不同展示？（推荐：Outcome Level + optional Status detail variable）
-2. **Analysis Source**：一行一受试者，还是可能每受试者每 timepoint 多行？冲突重复记录如何处理？（推荐：同 key 同值折叠，冲突值报错）
-3. **Header N 来源**：独立 ADSL/Population Filter，还是 Analysis Source？（推荐：独立 Population，允许明确 fallback）
-4. **Level/Status 百分比分母**：Header N 还是 observed n？（图片不足以判断；需 SAP 确认）
-5. **Event 定义**：由 Outcome Level 还是 Status Level 产生？是否允许多个 event values？
-6. **Treatment Difference**：风险差、p-value、OR，还是其他？方向和单位是什么？
-7. **Chi-square**：Pearson、continuity correction、CMH，还是小样本时 Fisher？p-value 放在哪一行？
-8. **Unstratified odds**：是否按 `event/(non-event)`；Header 1/2 显示各自 odds，Difference 显示 OR？
-9. **Stratified odds**：是 logistic treatment + strata fixed effects，还是 CMH/common OR 或其他 SAP 模型？
-10. **Interaction p-value**：interaction variable 是 Subgroup，还是独立选择？使用 global Wald、LR 还是其他检验？
-11. **CI 与 p-value 方法**：Wald/profile/exact；Wald/LR/score？80% 和 95% 是否都必须？
-12. **模型 reference**：Header 1 为 reference，OR 固定 Header 2/Header 1，是否确认？
-13. **Zero cell / separation**：显示 `NE` 并 warning，还是使用 continuity correction/Firth/exact？（推荐第一版 `NE`）
-14. **Missing**：missing outcome 排除；missing context 是否保留 `(Missing)` block；missing Subject/Treatment 是否报错？
-15. **排序**：context、Level、Status 使用 runtime raw ascending，还是需要自定义顺序？
-16. **精度**：percent、difference、odds、OR、CI、p-value 的 decimals 与 `<0.0001` 规则？
-17. **模型依赖**：是否批准加入受控版本 `statsmodels`，并接受 Windows/PyInstaller 验证工作？（推荐批准）
-18. **SAS 对照**：是否有 SAP、现有 SAS code、mock data 或期望 output 可用于 parity validation？
-19. **Shell 标题/表号/脚注**：保留 `04-001-G` 与原英文脚注，还是制作通用无项目编号版本？（推荐 Gallery 资源使用通用标题）
-20. **多 Analysis Blocks**：第一版是否需要一个 Builder 同时配置多个 blocks？（图片明确暗示可添加其他 analyses，推荐支持）
+1. **Level/Status**：只使用一个 outcome variable；不建立 nested Status variable。
+2. **Analysis Source uniqueness**：Subject × Context × Treatment 同 key 同 outcome 折叠；
+   冲突 outcome values 报错。
+3. **Header N**：来自必选独立 Population Dataset/Filter，按 treatment 计算 distinct subjects。
+4. **百分比分母**：使用当前 Context × Treatment 的 observed nonmissing outcome n。
+5. **Event source**：event 从同一个 outcome variable 的一个或多个 raw levels 显式选择；禁止
+   自动猜测；JSON 使用至少一个 raw `event_values`。
+6. **Treatment Difference**：输出 `100 × (Treatment risk - Control risk)` percentage points；
+   与 categorical-test p-value 分成独立行；第一版不输出 Risk Difference CI。
+7. **Categorical test**：用户手动选择无 Yates correction 的 Pearson Chi-square 或 two-sided
+   Fisher Exact；不自动 fallback；Chi-square 任一 expected cell `< 5` 时 warning。
+8. **Unstratified odds**：event/(non-event)；Header 1/2 显示各组 odds；Difference 显示
+   Treatment/Control OR。
+9. **Stratified odds**：Binomial Logistic GLM with logit link，包含 treatment 与用户显式选择的
+   categorical strata fixed main effects；第一版不用 CMH/common OR 替代。
+10. **Interaction**：interaction variable 独立显式选择并按 categorical 处理；输出
+    treatment × variable 的 global Wald chi-square p-value。
+11. **CI 与 p-value**：odds/OR 使用 exponentiated log-scale Wald CI；treatment 使用 Wald z
+    p-value；80% 与 95% CI 可分别勾选，默认都显示。
+12. **Reference**：Header 1 为 Control/Reference；OR 固定 Header 2/Header 1。
+13. **Zero cell / separation**：受影响模型结果显示 `NE` + warning；不 continuity correction、
+    Firth 或 exact Logistic；描述性结果继续输出。
+14. **Missing**：missing outcome/Context 排除并汇总；missing Subject/Treatment 报错。
+15. **排序**：typed raw ascending 为默认；允许用户自定义 raw-value 顺序。
+16. **精度**：count integer；percent、risk difference、odds、OR、CI 默认 1 decimal；p-value
+    默认 4 decimals，低于 `0.0001` 显示 `<0.0001`；Builder 可设置最终 0–4 decimals。
+17. **Python 模型依赖**：使用受控 `statsmodels>=0.14.5,<0.15`，并纳入 Windows/PyInstaller
+    验证。
+18. **SAS 对照**：建立可手算 Python fixtures 和正式 JSON→SAS review fixture；无真实 SAS
+    runtime 时标记 external SAS validation pending。
+19. **Shell 与脚注**：Gallery 使用通用标题；event、test、strata、OR direction 脚注由 config
+    动态生成。
+20. **Analysis Blocks**：第一版允许一个 Builder 配置多个有顺序的 blocks。
+21. **Multiplicity**：不自动调整 p-values；结果与 JSON 标记为 nominal。
+22. **Drill-down**：Header N、observed denominator、level/event numerator、2×2 comparison、
+    unstratified/stratified/interaction model universe 全部需要 raw typed mapping。
 
 ## 20. 完成定义
 
@@ -1219,3 +1363,31 @@ git diff --check
 14. 定向、相关回归、全量测试结果如实报告；
 15. Windows package、真实 SAS 和真实数据中未验证的内容明确标记为 pending；
 16. 用户明确要求后才 commit/push。
+
+## 21. 每个实际项目仍需由 SAP/业务提供的统计细节
+
+下列内容不再阻塞通用模块施工，但不能由软件自动猜测。用户在 Builder 配置真实 table 时仍需
+逐项确认：
+
+1. 每个 Analysis Block 的 outcome variable、显示标题和 Context（visit/subgroup）顺序；
+2. 每个 outcome 哪些 raw levels 合并为 event，以及 raw level 的最终显示顺序；
+3. Analysis Filter 与 Population Filter 使用哪个 population/analysis flag；
+4. Control/Treatment 的 raw values、显示 label 和比较方向；
+5. 每张表选择 Pearson Chi-square 还是 two-sided Fisher Exact；软件只提示 expected count，
+   不代替 SAP 改方法；
+6. 是否需要 Unstratified odds、Stratified odds，具体 strata variables 及每个 raw reference value；
+7. 是否需要 interaction；若需要，明确 categorical interaction variable、reference value，以及
+   SAP 是否确实要求 global Wald treatment-by-factor interaction test；
+8. SAP 是否接受 reference-profile conditional odds，还是实际项目要求 marginal/standardized
+   odds；后者不属于第一版；
+9. 是否存在项目特定的 sparse-strata pooling、level pooling、center pooling 或 model fallback
+   规则；第一版不会自动执行；
+10. 是否需要 Risk Difference CI、CMH/common OR、Firth/exact Logistic、multiplicity adjustment
+    或第三组以上 treatment；这些均不属于已批准的第一版；
+11. 真实 SAS 版本下 `PROC FREQ`/`PROC LOGISTIC` 与 Python fixture 的数值容差及 ODS 字段是否
+    符合项目环境；必须以真实 SAS 运行结果验收；
+12. zero cell、separation、rank deficiency 或 non-convergence 时，项目交付物是否接受 `NE` +
+    warning，或 SAP 另有预先指定的方法。
+
+这份清单的目的，是把“通用模块已实现的方法”与“具体研究必须由统计师决定的参数”分开，
+避免后续把项目选择误写成软件默认逻辑。

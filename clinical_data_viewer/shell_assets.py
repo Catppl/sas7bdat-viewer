@@ -7,6 +7,7 @@ _BASELINE_CHARACTERISTICS_PREVIEW = "baseline_characteristics.png"
 _SHIFT_TABLE_PREVIEW = "shift_table.png"
 _SHIFT_TABLE_TWO_WAY_PREVIEW = "shift_table_two_way_overall.png"
 _EFFICACY_CONTINUOUS_PREVIEW = "efficacy_continuous.png"
+_EFFICACY_CATEGORICAL_PREVIEW = "efficacy_categorical.png"
 
 
 def load_change_from_baseline_shell_preview() -> bytes:
@@ -66,9 +67,22 @@ def load_efficacy_continuous_shell_preview() -> bytes:
     return payload
 
 
+def load_efficacy_categorical_shell_preview() -> bytes:
+    """Return the packaged PNG used by the Efficacy Categorical preview."""
+
+    resource = files("clinical_data_viewer.assets.shells").joinpath(
+        _EFFICACY_CATEGORICAL_PREVIEW
+    )
+    payload = resource.read_bytes()
+    if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("The packaged Efficacy Categorical preview is not a PNG.")
+    return payload
+
+
 __all__ = [
     "load_baseline_characteristics_shell_preview",
     "load_change_from_baseline_shell_preview",
+    "load_efficacy_categorical_shell_preview",
     "load_efficacy_continuous_shell_preview",
     "load_shift_table_shell_preview",
     "load_shift_table_two_way_shell_preview",

@@ -72,6 +72,27 @@ class EfficacyContinuousBuilderTests(unittest.TestCase):
         self.assertEqual(selection.method, "welch")
         self.assertEqual(selection.control_value_text, "Placebo")
         self.assertEqual(selection.treatment_value_text, "Drug A")
+        self.assertTrue(selection.include_summary)
+        self.assertTrue(selection.include_analysis)
+        self.assertEqual(
+            selection.summary_statistics,
+            (
+                "n",
+                "mean",
+                "sd",
+                "se",
+                "ci80_mean",
+                "ci95_mean",
+                "median",
+                "q1_q3",
+                "min_max",
+            ),
+        )
+        builder.summary_section.setChecked(False)
+        builder.analysis_items["se"].setChecked(False)
+        selection = builder.selection()
+        self.assertFalse(selection.include_summary)
+        self.assertNotIn("se", selection.analysis_statistics)
         self.assertFalse(hasattr(builder, "include_total"))
         self.assertFalse(hasattr(builder, "adjusted_model"))
         builder.close()

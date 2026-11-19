@@ -112,6 +112,16 @@ def build_efficacy_continuous_configuration(
             "p_value_decimals": config.p_value_decimals,
             "rounding": "half_up",
             "median_ci": False,
+            "sections": {
+                "summary": {
+                    "enabled": config.include_summary,
+                    "statistics": list(config.summary_statistics),
+                },
+                "unadjusted_analysis": {
+                    "enabled": config.include_analysis,
+                    "statistics": list(config.analysis_statistics),
+                },
+            },
         },
         "drilldown": {
             "enabled": True,

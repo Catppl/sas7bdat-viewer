@@ -87,6 +87,14 @@ TABLE_SHELLS = (
         ("Continuous",),
     ),
     TableShell(
+        "efficacy_categorical",
+        "Efficacy Categorical",
+        "Two-group categorical response, risk difference, and logistic odds",
+        "Efficacy",
+        "clinical_data_viewer/assets/shells/efficacy_categorical.png",
+        ("Categorical", "Logistic"),
+    ),
+    TableShell(
         "categorical",
         "Categorical Summary",
         "Frequency and percentage by category",

@@ -113,7 +113,7 @@ data eff_test;
     keep PARAMCD AVISIT Probt;
 run;
 
-/* Join Control and Treatment explicitly so the estimate direction cannot flip. */
+/* Align Control and Treatment descriptive statistics by Context. */
 data eff_pair;
     merge
         eff_control(rename=(n=control_n mean=control_mean sd=control_sd se=control_se
@@ -156,29 +156,30 @@ proc sql;
     ;
 quit;
 
-/* Build the fixed phase-one display rows. */
+/* Build only the selected display sections and rows. */
 data work.eff_cont_long;
     set eff_pair;
     length item context statistic control treatment difference_value $200;
     item = 'Change from Baseline (mg/dL)';
     context = catx(' / ', strip(vvalue(PARAMCD)), strip(vvalue(AVISIT)));
-    statistic = 'Summary statistics'; control = ''; treatment = ''; difference_value = ''; row_ord = 1; output;
-    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = 2; output;
-    statistic = 'Mean'; control = strip(put(control_mean, 12.1)); treatment = strip(put(treatment_mean, 12.1)); difference_value = ''; row_ord = 3; output;
-    statistic = 'SD'; control = strip(put(control_sd, 12.1)); treatment = strip(put(treatment_sd, 12.1)); difference_value = ''; row_ord = 4; output;
-    statistic = 'SE'; control = strip(put(control_se, 12.1)); treatment = strip(put(treatment_se, 12.1)); difference_value = ''; row_ord = 5; output;
-    statistic = '80% CI (Mean)'; control = catx(', ', strip(put(control_l80, 12.1)), strip(put(control_u80, 12.1))); treatment = catx(', ', strip(put(treatment_l80, 12.1)), strip(put(treatment_u80, 12.1))); difference_value = ''; row_ord = 6; output;
-    statistic = '95% CI (Mean)'; control = catx(', ', strip(put(control_l95, 12.1)), strip(put(control_u95, 12.1))); treatment = catx(', ', strip(put(treatment_l95, 12.1)), strip(put(treatment_u95, 12.1))); difference_value = ''; row_ord = 7; output;
-    statistic = 'Median'; control = strip(put(control_median, 12.1)); treatment = strip(put(treatment_median, 12.1)); difference_value = ''; row_ord = 8; output;
-    statistic = 'Q1, Q3'; control = catx(', ', strip(put(control_q1, 12.1)), strip(put(control_q3, 12.1))); treatment = catx(', ', strip(put(treatment_q1, 12.1)), strip(put(treatment_q3, 12.1))); difference_value = ''; row_ord = 9; output;
-    statistic = 'Min, Max'; control = catx(', ', strip(put(control_min, 12.1)), strip(put(control_max, 12.1))); treatment = catx(', ', strip(put(treatment_min, 12.1)), strip(put(treatment_max, 12.1))); difference_value = ''; row_ord = 10; output;
-    statistic = 'Unadjusted analysis'; control = ''; treatment = ''; difference_value = ''; row_ord = 11; output;
-    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = 12; output;
-    statistic = 'Estimate'; control = strip(put(control_mean, 12.1)); treatment = strip(put(treatment_mean, 12.1)); difference_value = strip(put(difference, 12.1)); row_ord = 13; output;
-    statistic = 'SE'; control = strip(put(control_se, 12.1)); treatment = strip(put(treatment_se, 12.1)); difference_value = strip(put(difference_se, 12.1)); row_ord = 14; output;
-    statistic = '80% CI'; control = catx(', ', strip(put(control_l80, 12.1)), strip(put(control_u80, 12.1))); treatment = catx(', ', strip(put(treatment_l80, 12.1)), strip(put(treatment_u80, 12.1))); difference_value = catx(', ', strip(put(difference_l80, 12.1)), strip(put(difference_u80, 12.1))); row_ord = 15; output;
-    statistic = '95% CI'; control = catx(', ', strip(put(control_l95, 12.1)), strip(put(control_u95, 12.1))); treatment = catx(', ', strip(put(treatment_l95, 12.1)), strip(put(treatment_u95, 12.1))); difference_value = catx(', ', strip(put(difference_l95, 12.1)), strip(put(difference_u95, 12.1))); row_ord = 16; output;
-    statistic = 'p-value'; control = ''; treatment = ''; difference_value = strip(put(p_value, 12.3)); row_ord = 17; output;
+    row_ord = 0;
+    statistic = 'Summary statistics'; control = ''; treatment = ''; difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'Mean'; control = strip(put(control_mean, 12.1)); treatment = strip(put(treatment_mean, 12.1)); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'SD'; control = strip(put(control_sd, 12.1)); treatment = strip(put(treatment_sd, 12.1)); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'SE'; control = strip(put(control_se, 12.1)); treatment = strip(put(treatment_se, 12.1)); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = '80% CI (Mean)'; control = catx(', ', strip(put(control_l80, 12.1)), strip(put(control_u80, 12.1))); treatment = catx(', ', strip(put(treatment_l80, 12.1)), strip(put(treatment_u80, 12.1))); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = '95% CI (Mean)'; control = catx(', ', strip(put(control_l95, 12.1)), strip(put(control_u95, 12.1))); treatment = catx(', ', strip(put(treatment_l95, 12.1)), strip(put(treatment_u95, 12.1))); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'Median'; control = strip(put(control_median, 12.1)); treatment = strip(put(treatment_median, 12.1)); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'Q1, Q3'; control = catx(', ', strip(put(control_q1, 12.1)), strip(put(control_q3, 12.1))); treatment = catx(', ', strip(put(treatment_q1, 12.1)), strip(put(treatment_q3, 12.1))); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'Min, Max'; control = catx(', ', strip(put(control_min, 12.1)), strip(put(control_max, 12.1))); treatment = catx(', ', strip(put(treatment_min, 12.1)), strip(put(treatment_max, 12.1))); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'Unadjusted analysis'; control = ''; treatment = ''; difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = row_ord + 1; output;
+    statistic = 'Estimate'; control = strip(put(control_mean, 12.1)); treatment = strip(put(treatment_mean, 12.1)); difference_value = strip(put(difference, 12.1)); row_ord = row_ord + 1; output;
+    statistic = 'SE'; control = strip(put(control_se, 12.1)); treatment = strip(put(treatment_se, 12.1)); difference_value = strip(put(difference_se, 12.1)); row_ord = row_ord + 1; output;
+    statistic = '80% CI'; control = catx(', ', strip(put(control_l80, 12.1)), strip(put(control_u80, 12.1))); treatment = catx(', ', strip(put(treatment_l80, 12.1)), strip(put(treatment_u80, 12.1))); difference_value = catx(', ', strip(put(difference_l80, 12.1)), strip(put(difference_u80, 12.1))); row_ord = row_ord + 1; output;
+    statistic = '95% CI'; control = catx(', ', strip(put(control_l95, 12.1)), strip(put(control_u95, 12.1))); treatment = catx(', ', strip(put(treatment_l95, 12.1)), strip(put(treatment_u95, 12.1))); difference_value = catx(', ', strip(put(difference_l95, 12.1)), strip(put(difference_u95, 12.1))); row_ord = row_ord + 1; output;
+    statistic = 'p-value'; control = ''; treatment = ''; difference_value = strip(put(p_value, 12.3)); row_ord = row_ord + 1; output;
     keep PARAMCD AVISIT item context row_ord statistic control treatment difference_value;
 run;
 

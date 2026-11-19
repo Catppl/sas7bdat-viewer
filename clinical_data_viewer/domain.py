@@ -37,6 +37,7 @@ class DatasetMetadata:
     baseline_characteristics_drilldown_columns: tuple[str, ...] = ()
     shift_table_drilldown_columns: tuple[str, ...] = ()
     efficacy_continuous_drilldown_columns: tuple[str, ...] = ()
+    efficacy_categorical_drilldown_columns: tuple[str, ...] = ()
     change_from_baseline_statistic_keys: tuple[tuple[str, str], ...] = ()
     display_column_names: tuple[tuple[str, str], ...] = ()
     categorical_item_level_column: str | None = None

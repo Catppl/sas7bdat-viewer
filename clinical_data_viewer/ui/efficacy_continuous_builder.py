@@ -5,7 +5,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -43,6 +45,10 @@ class EfficacyContinuousBuilderSelection:
     population_subject_variable: str
     population_treatment_variable: str
     population_filter_text: str
+    include_summary: bool
+    summary_statistics: tuple[str, ...]
+    include_analysis: bool
+    analysis_statistics: tuple[str, ...]
 
 
 class EfficacyContinuousBuilder(QWidget):
@@ -116,7 +122,47 @@ class EfficacyContinuousBuilder(QWidget):
         group_form.addRow(direction)
         layout.addWidget(groups)
 
-        analysis = QGroupBox("Unadjusted Analysis")
+        output_sections = QGroupBox("Output Sections and Display Items")
+        output_layout = QVBoxLayout(output_sections)
+        self.summary_section = QGroupBox("Summary Statistics")
+        self.summary_section.setCheckable(True)
+        self.summary_section.setChecked(True)
+        summary_layout = QGridLayout(self.summary_section)
+        self.summary_items = self._add_statistic_checkboxes(
+            summary_layout,
+            (
+                ("n", "n"),
+                ("mean", "Mean"),
+                ("sd", "SD"),
+                ("se", "SE"),
+                ("ci80_mean", "80% CI (Mean)"),
+                ("ci95_mean", "95% CI (Mean)"),
+                ("median", "Median"),
+                ("q1_q3", "Q1, Q3"),
+                ("min_max", "Min, Max"),
+            ),
+        )
+        output_layout.addWidget(self.summary_section)
+
+        self.analysis_section = QGroupBox("Unadjusted Analysis")
+        self.analysis_section.setCheckable(True)
+        self.analysis_section.setChecked(True)
+        analysis_rows_layout = QGridLayout(self.analysis_section)
+        self.analysis_items = self._add_statistic_checkboxes(
+            analysis_rows_layout,
+            (
+                ("n", "n"),
+                ("estimate", "Estimate"),
+                ("se", "SE"),
+                ("ci80", "80% CI"),
+                ("ci95", "95% CI"),
+                ("p_value", "p-value"),
+            ),
+        )
+        output_layout.addWidget(self.analysis_section)
+        layout.addWidget(output_sections)
+
+        analysis = QGroupBox("Analysis Settings")
         analysis_form = QFormLayout(analysis)
         self.method = ClickOnlyComboBox()
         self.method.addItem("Welch (unequal variances)", "welch")
@@ -194,6 +240,19 @@ class EfficacyContinuousBuilder(QWidget):
         outer.addLayout(lower)
         self.set_dataset(None)
         self.set_population_dataset(None)
+
+    @staticmethod
+    def _add_statistic_checkboxes(
+        layout: QGridLayout,
+        definitions: tuple[tuple[str, str], ...],
+    ) -> dict[str, QCheckBox]:
+        checkboxes: dict[str, QCheckBox] = {}
+        for index, (key, label) in enumerate(definitions):
+            checkbox = QCheckBox(label)
+            checkbox.setChecked(True)
+            layout.addWidget(checkbox, index // 2, index % 2)
+            checkboxes[key] = checkbox
+        return checkboxes
 
     def set_source_datasets(self, datasets, selected=None) -> None:
         self.source_selector.set_sources(datasets, selected)
@@ -281,6 +340,16 @@ class EfficacyContinuousBuilder(QWidget):
             str(self.population_subject_variable.currentData() or ""),
             str(self.population_treatment_variable.currentData() or ""),
             self.population_filter_editor.toPlainText().strip(),
+            self.summary_section.isChecked(),
+            tuple(
+                key for key, checkbox in self.summary_items.items() if checkbox.isChecked()
+            ),
+            self.analysis_section.isChecked(),
+            tuple(
+                key
+                for key, checkbox in self.analysis_items.items()
+                if checkbox.isChecked()
+            ),
         )
 
     def _run(self) -> None:
@@ -310,6 +379,10 @@ class EfficacyContinuousBuilder(QWidget):
         self.unit.clear()
         self.value_decimals.setValue(1)
         self.p_value_decimals.setValue(3)
+        self.summary_section.setChecked(True)
+        self.analysis_section.setChecked(True)
+        for checkbox in (*self.summary_items.values(), *self.analysis_items.values()):
+            checkbox.setChecked(True)
         self.cleared.emit()
 
     def set_busy(self, busy: bool, message: str = "") -> None:

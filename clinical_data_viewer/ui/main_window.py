@@ -318,6 +318,12 @@ class MainWindow(QMainWindow):
         self.efficacy_continuous_builder_action.triggered.connect(
             self.show_efficacy_continuous_builder
         )
+        self.efficacy_categorical_builder_action = QAction(
+            "Efficacy Categorical Builder", self
+        )
+        self.efficacy_categorical_builder_action.triggered.connect(
+            self.show_efficacy_categorical_builder
+        )
         self.listing_builder_action = QAction("Listing Generator", self)
         self.listing_builder_action.triggered.connect(self.show_listing_builder)
         self.compare_datasets_action = QAction("Compare Datasets", self)
@@ -376,6 +382,7 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.ae_table_builder_action)
         tools_menu.addAction(self.change_from_baseline_builder_action)
         tools_menu.addAction(self.efficacy_continuous_builder_action)
+        tools_menu.addAction(self.efficacy_categorical_builder_action)
         tools_menu.addAction(self.listing_builder_action)
         tools_menu.addAction(self.compare_datasets_action)
         tools_menu.addAction(self.merge_datasets_action)
@@ -1271,6 +1278,9 @@ class MainWindow(QMainWindow):
             self.analysis_controller.refresh_efficacy_continuous_sources(
                 analysis_datasets
             )
+            self.analysis_controller.refresh_efficacy_categorical_sources(
+                analysis_datasets
+            )
             self.analysis_controller.refresh_categorical_adsl_sources(datasets)
             self.analysis_controller.refresh_listing_adsl_sources(datasets)
             self.analysis_controller.refresh_rule_based_adsl_sources(datasets)
@@ -1675,6 +1685,20 @@ class MainWindow(QMainWindow):
             lambda row, column, display, owner=tab: (
                 self.analysis_controller.drilldown_efficacy_continuous(
                     owner, row, column, display
+                )
+            )
+        )
+        tab.efficacy_categorical_drilldown_requested.connect(
+            lambda row, column, display, owner=tab: (
+                self.analysis_controller.drilldown_efficacy_categorical(
+                    owner, row, column, display
+                )
+            )
+        )
+        tab.efficacy_categorical_header_drilldown_requested.connect(
+            lambda column, owner=tab: (
+                self.analysis_controller.drilldown_efficacy_categorical_header(
+                    owner, column
                 )
             )
         )
@@ -2201,6 +2225,13 @@ class MainWindow(QMainWindow):
     def show_efficacy_continuous_builder(self) -> None:
         self.analysis_controller.show_efficacy_continuous_builder()
         compact_width = max(320, min(400, self.width() // 4))
+        self.analysis_dock.setMinimumWidth(compact_width)
+        self.analysis_dock.resize(compact_width, self.analysis_dock.height())
+        self.analysis_dock.show()
+
+    def show_efficacy_categorical_builder(self) -> None:
+        self.analysis_controller.show_efficacy_categorical_builder()
+        compact_width = max(340, min(430, self.width() // 4))
         self.analysis_dock.setMinimumWidth(compact_width)
         self.analysis_dock.resize(compact_width, self.analysis_dock.height())
         self.analysis_dock.show()

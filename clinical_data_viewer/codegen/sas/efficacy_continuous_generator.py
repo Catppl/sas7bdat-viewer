@@ -22,6 +22,18 @@ _REQUIRED = {
     "display",
     "targets",
 }
+_SUMMARY_STATISTICS = (
+    "n",
+    "mean",
+    "sd",
+    "se",
+    "ci80_mean",
+    "ci95_mean",
+    "median",
+    "q1_q3",
+    "min_max",
+)
+_ANALYSIS_STATISTICS = ("n", "estimate", "se", "ci80", "ci95", "p_value")
 
 
 def _mapping(value: object, label: str) -> Mapping[str, object]:
@@ -108,7 +120,37 @@ def _format(decimals: int, *, width: int = 12) -> str:
     return f"{width}.{decimals}"
 
 
+def _section(
+    value: object,
+    label: str,
+    allowed: tuple[str, ...],
+) -> tuple[bool, tuple[str, ...]]:
+    block = _mapping(value, f"display.sections.{label}")
+    enabled = block.get("enabled")
+    if not isinstance(enabled, bool):
+        raise TypeError(f"display.sections.{label}.enabled must be boolean.")
+    selected = block.get("statistics")
+    if not isinstance(selected, list) or not all(
+        isinstance(item, str) for item in selected
+    ):
+        raise TypeError(f"display.sections.{label}.statistics must be an array.")
+    if len(selected) != len(set(selected)):
+        raise ValueError(f"display.sections.{label}.statistics contains duplicates.")
+    unsupported = [item for item in selected if item not in allowed]
+    if unsupported:
+        raise ValueError(
+            f"Unsupported display.sections.{label} statistic: {unsupported[0]}."
+        )
+    if enabled and not selected:
+        raise ValueError(
+            f"display.sections.{label} requires at least one statistic."
+        )
+    selected_set = set(selected)
+    return enabled, tuple(item for item in allowed if item in selected_set)
+
+
 def _normalize_sas_spacing(code: str) -> str:
+    code = re.sub(r"\n[ \t]*\n(?=[ \t]*(?:run;|keep ))", "\n", code)
     return re.sub(r"(?:[ \t]*\n){3,}", "\n\n", code)
 
 
@@ -213,6 +255,25 @@ class SasEfficacyContinuousGenerator:
         p_value_decimals = _decimals(
             display.get("p_value_decimals"), "P-value decimals"
         )
+        raw_sections = display.get("sections")
+        if raw_sections is None:
+            include_summary = include_analysis = True
+            summary_statistics = _SUMMARY_STATISTICS
+            analysis_statistics = _ANALYSIS_STATISTICS
+        else:
+            sections = _mapping(raw_sections, "display.sections")
+            include_summary, summary_statistics = _section(
+                sections.get("summary"), "summary", _SUMMARY_STATISTICS
+            )
+            include_analysis, analysis_statistics = _section(
+                sections.get("unadjusted_analysis"),
+                "unadjusted_analysis",
+                _ANALYSIS_STATISTICS,
+            )
+            if not include_summary and not include_analysis:
+                raise ValueError(
+                    "Enable Summary Statistics, Unadjusted Analysis, or both."
+                )
 
         population = _mapping(configuration["population"], "population")
         population_input = _input(population.get("input"), "population.input")
@@ -298,6 +359,10 @@ class SasEfficacyContinuousGenerator:
             "p_value_decimals": p_value_decimals,
             "value_format": _format(value_decimals),
             "p_value_format": _format(p_value_decimals),
+            "include_summary": include_summary,
+            "summary_statistics": summary_statistics,
+            "include_analysis": include_analysis,
+            "analysis_statistics": analysis_statistics,
             "output_reference": output_reference,
             "long_reference": long_reference,
             "diagnostics_reference": diagnostics_reference,

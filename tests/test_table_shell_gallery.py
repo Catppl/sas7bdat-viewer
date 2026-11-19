@@ -27,6 +27,7 @@ class TableShellGalleryTests(unittest.TestCase):
                 "baseline_characteristics",
                 "change_from_baseline",
                 "efficacy_continuous",
+                "efficacy_categorical",
                 "categorical",
                 "rule_based",
                 "ae_table",
@@ -53,6 +54,7 @@ class TableShellGalleryTests(unittest.TestCase):
             gallery.visible_shell_keys(),
             (
                 "baseline_characteristics",
+                "efficacy_categorical",
                 "categorical",
                 "rule_based",
                 "ae_table",

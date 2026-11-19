@@ -77,7 +77,7 @@ data eff_control eff_treatment;
     else if trt = 2 then output eff_treatment;
 run;
 
-/* Check normality before the two-sample t-test. */
+{% if include_analysis %}/* Check normality before the two-sample t-test. */
 ods exclude all;
 ods output TestsForNormality=eff_normality;
 proc univariate data={{ source_dataset }} normaltest;
@@ -112,8 +112,9 @@ data eff_test;
     where Method = '{{ sas_method }}';
     keep {% if has_contexts %}{{ context_list }} {% endif %}Probt;
 run;
+{% endif %}
 
-/* Join Control and Treatment explicitly so the estimate direction cannot flip. */
+/* Align Control and Treatment descriptive statistics by Context. */
 data eff_pair;
     merge
         eff_control(rename=(n=control_n mean=control_mean sd=control_sd se=control_se
@@ -121,10 +122,10 @@ data eff_pair;
                             min=control_min max=control_max))
         eff_treatment(rename=(n=treatment_n mean=treatment_mean sd=treatment_sd se=treatment_se
                               median=treatment_median q1=treatment_q1 q3=treatment_q3
-                              min=treatment_min max=treatment_max))
-        eff_test(rename=(Probt=p_value));
+                              min=treatment_min max=treatment_max)){% if include_analysis %}
+        eff_test(rename=(Probt=p_value)){% endif %};
 {% if has_contexts %}    by {{ context_list }};
-{% endif %}    difference = treatment_mean - control_mean;
+{% endif %}{% if include_analysis %}    difference = treatment_mean - control_mean;
 {% if method == "welch" %}    difference_se = sqrt(control_sd**2 / control_n + treatment_sd**2 / treatment_n);
     df = (control_sd**2 / control_n + treatment_sd**2 / treatment_n)**2 /
          ((control_sd**2 / control_n)**2 / (control_n - 1) +
@@ -145,9 +146,10 @@ data eff_pair;
     difference_u80 = difference + tinv(0.90, df) * difference_se;
     difference_l95 = difference - tinv(0.975, df) * difference_se;
     difference_u95 = difference + tinv(0.975, df) * difference_se;
+{% endif %}
 run;
 
-/* Retain both diagnostics for review; neither one changes the selected method. */
+{% if include_analysis %}/* Retain both diagnostics for review; neither one changes the selected method. */
 proc sql;
     create table {{ diagnostics_reference }} as
     select n.*,
@@ -160,31 +162,34 @@ proc sql;
 {% else %}      on 1 = 1
 {% endif %}    ;
 quit;
+{% endif %}
 
-/* Build the fixed phase-one display rows. */
+/* Build only the selected display sections and rows. */
 data {{ long_reference }};
     set eff_pair;
     length item context statistic control treatment difference_value $200;
     item = {{ item_display | sas_string }};
 {% if has_contexts %}    context = catx(' / ', {% for context in contexts %}strip(vvalue({{ context | sas_name }})){% if not loop.last %}, {% endif %}{% endfor %});
 {% else %}    context = 'Overall';
-{% endif %}    statistic = 'Summary statistics'; control = ''; treatment = ''; difference_value = ''; row_ord = 1; output;
-    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = 2; output;
-    statistic = 'Mean'; control = strip(put(control_mean, {{ value_format }})); treatment = strip(put(treatment_mean, {{ value_format }})); difference_value = ''; row_ord = 3; output;
-    statistic = 'SD'; control = strip(put(control_sd, {{ value_format }})); treatment = strip(put(treatment_sd, {{ value_format }})); difference_value = ''; row_ord = 4; output;
-    statistic = 'SE'; control = strip(put(control_se, {{ value_format }})); treatment = strip(put(treatment_se, {{ value_format }})); difference_value = ''; row_ord = 5; output;
-    statistic = '80% CI (Mean)'; control = catx(', ', strip(put(control_l80, {{ value_format }})), strip(put(control_u80, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l80, {{ value_format }})), strip(put(treatment_u80, {{ value_format }}))); difference_value = ''; row_ord = 6; output;
-    statistic = '95% CI (Mean)'; control = catx(', ', strip(put(control_l95, {{ value_format }})), strip(put(control_u95, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l95, {{ value_format }})), strip(put(treatment_u95, {{ value_format }}))); difference_value = ''; row_ord = 7; output;
-    statistic = 'Median'; control = strip(put(control_median, {{ value_format }})); treatment = strip(put(treatment_median, {{ value_format }})); difference_value = ''; row_ord = 8; output;
-    statistic = 'Q1, Q3'; control = catx(', ', strip(put(control_q1, {{ value_format }})), strip(put(control_q3, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_q1, {{ value_format }})), strip(put(treatment_q3, {{ value_format }}))); difference_value = ''; row_ord = 9; output;
-    statistic = 'Min, Max'; control = catx(', ', strip(put(control_min, {{ value_format }})), strip(put(control_max, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_min, {{ value_format }})), strip(put(treatment_max, {{ value_format }}))); difference_value = ''; row_ord = 10; output;
-    statistic = 'Unadjusted analysis'; control = ''; treatment = ''; difference_value = ''; row_ord = 11; output;
-    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = 12; output;
-    statistic = 'Estimate'; control = strip(put(control_mean, {{ value_format }})); treatment = strip(put(treatment_mean, {{ value_format }})); difference_value = strip(put(difference, {{ value_format }})); row_ord = 13; output;
-    statistic = 'SE'; control = strip(put(control_se, {{ value_format }})); treatment = strip(put(treatment_se, {{ value_format }})); difference_value = strip(put(difference_se, {{ value_format }})); row_ord = 14; output;
-    statistic = '80% CI'; control = catx(', ', strip(put(control_l80, {{ value_format }})), strip(put(control_u80, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l80, {{ value_format }})), strip(put(treatment_u80, {{ value_format }}))); difference_value = catx(', ', strip(put(difference_l80, {{ value_format }})), strip(put(difference_u80, {{ value_format }}))); row_ord = 15; output;
-    statistic = '95% CI'; control = catx(', ', strip(put(control_l95, {{ value_format }})), strip(put(control_u95, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l95, {{ value_format }})), strip(put(treatment_u95, {{ value_format }}))); difference_value = catx(', ', strip(put(difference_l95, {{ value_format }})), strip(put(difference_u95, {{ value_format }}))); row_ord = 16; output;
-    statistic = 'p-value'; control = ''; treatment = ''; difference_value = strip(put(p_value, {{ p_value_format }})); row_ord = 17; output;
+{% endif %}    row_ord = 0;
+{% if include_summary %}    statistic = 'Summary statistics'; control = ''; treatment = ''; difference_value = ''; row_ord = row_ord + 1; output;
+{% if "n" in summary_statistics %}    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "mean" in summary_statistics %}    statistic = 'Mean'; control = strip(put(control_mean, {{ value_format }})); treatment = strip(put(treatment_mean, {{ value_format }})); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "sd" in summary_statistics %}    statistic = 'SD'; control = strip(put(control_sd, {{ value_format }})); treatment = strip(put(treatment_sd, {{ value_format }})); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "se" in summary_statistics %}    statistic = 'SE'; control = strip(put(control_se, {{ value_format }})); treatment = strip(put(treatment_se, {{ value_format }})); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "ci80_mean" in summary_statistics %}    statistic = '80% CI (Mean)'; control = catx(', ', strip(put(control_l80, {{ value_format }})), strip(put(control_u80, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l80, {{ value_format }})), strip(put(treatment_u80, {{ value_format }}))); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "ci95_mean" in summary_statistics %}    statistic = '95% CI (Mean)'; control = catx(', ', strip(put(control_l95, {{ value_format }})), strip(put(control_u95, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l95, {{ value_format }})), strip(put(treatment_u95, {{ value_format }}))); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "median" in summary_statistics %}    statistic = 'Median'; control = strip(put(control_median, {{ value_format }})); treatment = strip(put(treatment_median, {{ value_format }})); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "q1_q3" in summary_statistics %}    statistic = 'Q1, Q3'; control = catx(', ', strip(put(control_q1, {{ value_format }})), strip(put(control_q3, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_q1, {{ value_format }})), strip(put(treatment_q3, {{ value_format }}))); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "min_max" in summary_statistics %}    statistic = 'Min, Max'; control = catx(', ', strip(put(control_min, {{ value_format }})), strip(put(control_max, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_min, {{ value_format }})), strip(put(treatment_max, {{ value_format }}))); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% endif %}{% if include_analysis %}    statistic = 'Unadjusted analysis'; control = ''; treatment = ''; difference_value = ''; row_ord = row_ord + 1; output;
+{% if "n" in analysis_statistics %}    statistic = 'n'; control = strip(put(control_n, best.)); treatment = strip(put(treatment_n, best.)); difference_value = ''; row_ord = row_ord + 1; output;
+{% endif %}{% if "estimate" in analysis_statistics %}    statistic = 'Estimate'; control = strip(put(control_mean, {{ value_format }})); treatment = strip(put(treatment_mean, {{ value_format }})); difference_value = strip(put(difference, {{ value_format }})); row_ord = row_ord + 1; output;
+{% endif %}{% if "se" in analysis_statistics %}    statistic = 'SE'; control = strip(put(control_se, {{ value_format }})); treatment = strip(put(treatment_se, {{ value_format }})); difference_value = strip(put(difference_se, {{ value_format }})); row_ord = row_ord + 1; output;
+{% endif %}{% if "ci80" in analysis_statistics %}    statistic = '80% CI'; control = catx(', ', strip(put(control_l80, {{ value_format }})), strip(put(control_u80, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l80, {{ value_format }})), strip(put(treatment_u80, {{ value_format }}))); difference_value = catx(', ', strip(put(difference_l80, {{ value_format }})), strip(put(difference_u80, {{ value_format }}))); row_ord = row_ord + 1; output;
+{% endif %}{% if "ci95" in analysis_statistics %}    statistic = '95% CI'; control = catx(', ', strip(put(control_l95, {{ value_format }})), strip(put(control_u95, {{ value_format }}))); treatment = catx(', ', strip(put(treatment_l95, {{ value_format }})), strip(put(treatment_u95, {{ value_format }}))); difference_value = catx(', ', strip(put(difference_l95, {{ value_format }})), strip(put(difference_u95, {{ value_format }}))); row_ord = row_ord + 1; output;
+{% endif %}{% if "p_value" in analysis_statistics %}    statistic = 'p-value'; control = ''; treatment = ''; difference_value = strip(put(p_value, {{ p_value_format }})); row_ord = row_ord + 1; output;
+{% endif %}{% endif %}
     keep {% if has_contexts %}{{ context_list }} {% endif %}item context row_ord statistic control treatment difference_value;
 run;
 

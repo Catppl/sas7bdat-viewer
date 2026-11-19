@@ -198,6 +198,8 @@ class DatasetTab(QWidget):
     shift_table_drilldown_requested = Signal(int, str, str)
     shift_table_header_drilldown_requested = Signal(str)
     efficacy_continuous_drilldown_requested = Signal(int, str, str)
+    efficacy_categorical_drilldown_requested = Signal(int, str, str)
+    efficacy_categorical_header_drilldown_requested = Signal(str)
 
     def __init__(
         self,
@@ -523,6 +525,12 @@ class DatasetTab(QWidget):
                     index.row(), column_name, str(index.data(Qt.DisplayRole) or "")
                 )
             return
+        if self.handle.kind == "efficacy_categorical":
+            if column_name in metadata.efficacy_categorical_drilldown_columns:
+                self.efficacy_categorical_drilldown_requested.emit(
+                    index.row(), column_name, str(index.data(Qt.DisplayRole) or "")
+                )
+            return
         if self.handle.kind == "categorical":
             self.categorical_drilldown_requested.emit(
                 index.row(), column_name, str(index.data(Qt.DisplayRole) or "")
@@ -563,13 +571,20 @@ class DatasetTab(QWidget):
             self.source_navigation_requested.emit(index.row(), column_name)
 
     def _header_double_clicked(self, section: int) -> None:
-        if self.handle.kind != "shift_table":
-            return
         if not 0 <= section < len(self.visible_columns):
             return
         column_name = self.visible_columns[section]
-        if column_name in self.handle.metadata.shift_table_drilldown_columns:
+        if (
+            self.handle.kind == "shift_table"
+            and column_name in self.handle.metadata.shift_table_drilldown_columns
+        ):
             self.shift_table_header_drilldown_requested.emit(column_name)
+        elif (
+            self.handle.kind == "efficacy_categorical"
+            and column_name
+            in self.handle.metadata.efficacy_categorical_drilldown_columns
+        ):
+            self.efficacy_categorical_header_drilldown_requested.emit(column_name)
 
     def apply_filter(
         self, compiled: CompiledFilter, where_text: str, *, add_history: bool
