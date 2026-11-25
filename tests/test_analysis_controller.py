@@ -48,6 +48,28 @@ class AnalysisControllerTests(unittest.TestCase):
             )
         )
 
+    def test_ae_filter_error_names_the_builder_field(self) -> None:
+        from clinical_data_viewer.controllers.analysis.ae_table import (
+            AeTableController,
+        )
+        from clinical_data_viewer.domain import VariableMetadata
+        from clinical_data_viewer.filter_engine import FilterEngine
+
+        engine = FilterEngine((VariableMetadata("TRTEMFL", kind="character"),))
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Dataset Filter has an error: Unterminated string literal \(line 1, column 13\)$",
+        ):
+            AeTableController._compile_filter(engine, 'TRTEMFL = "Y', "Dataset Filter")
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Population WHERE has an error: Unterminated string literal \(line 1, column 13\)$",
+        ):
+            AeTableController._compile_filter(
+                engine, 'TRTEMFL = "Y', "Population WHERE"
+            )
+
     def test_table_shell_gallery_routes_through_main_window_builder_entries(
         self,
     ) -> None:

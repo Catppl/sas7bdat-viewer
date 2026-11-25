@@ -55,6 +55,14 @@ class AeTableResultContext:
 class AeTableController(AnalysisModuleController):
     name = "ae_table"
 
+    @staticmethod
+    def _compile_filter(filter_engine: FilterEngine, text: str, label: str):
+        """Compile an AE filter while identifying the Builder field on failure."""
+        try:
+            return filter_engine.compile(text)
+        except ValueError as error:
+            raise ValueError(f"{label} has an error: {error}") from error
+
     def __init__(self, owner: Any, temp_manager, settings) -> None:
         super().__init__(owner)
         self._host = owner._host
@@ -190,15 +198,21 @@ class AeTableController(AnalysisModuleController):
             )
             return None
         try:
-            dataset_filter = FilterEngine(tab.handle.metadata.variables).compile(
-                selection.dataset_filter_text
+            dataset_filter = self._compile_filter(
+                FilterEngine(tab.handle.metadata.variables),
+                selection.dataset_filter_text,
+                "Dataset Filter",
             )
             population_filter = (
-                FilterEngine(population_tab.handle.metadata.variables).compile(
-                    selection.population_filter_text
+                self._compile_filter(
+                    FilterEngine(population_tab.handle.metadata.variables),
+                    selection.population_filter_text,
+                    "Population WHERE",
                 )
                 if isinstance(population_tab, DatasetTab)
-                else FilterEngine(tab.handle.metadata.variables).compile("")
+                else self._compile_filter(
+                    FilterEngine(tab.handle.metadata.variables), "", "Population WHERE"
+                )
             )
             config = AeTableConfig(
                 selection.soc_variable,
