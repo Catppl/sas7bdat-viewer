@@ -853,6 +853,8 @@ Start-Process .\dist\zip-test\SASDataViewer\SASDataViewer.exe
 
 程序本身不会静默修改注册表。请通过 Windows“打开方式 > 选择其他应用 > 始终使用此应用”分别关联 `.sas7bdat` 和 `.xpt`，或由组织的安装包注册文件关联；关联命令必须包含带引号的 `%1`，典型形式为 `"C:\path\SASDataViewer.exe" "%1"`。当前版本采用多实例行为：双击文件会新开一个 Viewer 窗口，不会转交给已经运行的窗口。
 
+Windows 启动时会同时检查当前用户的 `.sas7bdat` 和 `.xpt` 默认程序。如果任意一个不是 SASDataViewer，会弹窗询问是否将两种文件都注册为默认程序；选择“是”只写入当前用户的文件关联，不需要管理员权限。勾选“下次不再提醒”后，当前软件版本不再显示该提示；软件版本更新后会重新检查。若 Windows 已有受保护的 `UserChoice`，系统可能仍要求用户在“默认应用”设置中完成确认。
+
 然后使用解压后的 `SASDataViewer.exe` 重复上面的真实数据、源文件占用、历史恢复、筛选导出、Reload 和临时目录清理检查。至少还应把 ZIP 复制到一台没有 Python/项目源码的干净 Windows 机器，完整解压后启动一次，确认程序确实独立运行且 `_internal` 依赖完整。
 
 这是未签名的 windowed `onedir` 程序：通常比 one-file 启动更快，但 Windows SmartScreen 仍可能显示未知发布者提示。正式内部发布如需消除此提示，应使用组织的代码签名证书签名。EXE 与 `_internal` 必须保持相对位置不变；Windows 文件关联应指向实际解压位置，移动目录后需要重新关联。若内部环境禁止 UPX，可在 `SASDataViewer.spec` 中把 `upx=True` 改为 `False` 后重新构建。

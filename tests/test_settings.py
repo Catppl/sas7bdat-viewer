@@ -31,6 +31,7 @@ class SettingsTests(unittest.TestCase):
                 folder_panel_width=320,
                 variables_panel_width=340,
                 apply_sas_date_time_formats=True,
+                default_association_prompt_suppressed_version="0.1.0",
                 proc_means_decimals=4,
                 proc_means_decimal_places={"mean": 2, "q1": 1, "max": 12},
                 proc_means_decimal_offsets={"mean": 1, "q1": 3, "max": 9},
@@ -46,6 +47,9 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(restored.folder_panel_width, 320)
             self.assertEqual(restored.variables_panel_width, 340)
             self.assertTrue(restored.apply_sas_date_time_formats)
+            self.assertEqual(
+                restored.default_association_prompt_suppressed_version, "0.1.0"
+            )
             self.assertEqual(restored.proc_means_decimals, 4)
             self.assertEqual(restored.proc_means_decimal_places["mean"], 2)
             self.assertEqual(restored.proc_means_decimal_places["q1"], 1)

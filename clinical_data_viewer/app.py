@@ -7,13 +7,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox
 
+from . import __version__
 from .filter_history import FilterHistory
 from .resources import resource_path
 from .settings import AppSettings, application_data_directory, temporary_root_directory
 from .temp_manager import TempManager
 from .ui.main_window import MainWindow
+from .windows_association import (
+    is_default_sas_application,
+    register_sas_association,
+)
 from .workspace import WorkspaceFavoritesStore
 
 STYLE = """
@@ -338,6 +343,38 @@ def apply_startup_navigation_mode(
         )
 
 
+def prompt_for_sas7bdat_association(window: MainWindow, settings: AppSettings) -> None:
+    """Ask once per launch before registering this app for SAS dataset files."""
+    if (
+        settings.default_association_prompt_suppressed_version == __version__
+        or is_default_sas_application()
+    ):
+        return
+    box = QMessageBox(QMessageBox.Question, "Set Default Application", "", parent=window)
+    box.setText(
+        "SASDataViewer is not the default application for .sas7bdat and .xpt files."
+    )
+    box.setInformativeText("Set it as the default for the current Windows user?")
+    box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+    box.setDefaultButton(QMessageBox.Yes)
+    suppress = QCheckBox("Do not remind me again for this software version", box)
+    box.setCheckBox(suppress)
+    answer = box.exec()
+    if suppress.isChecked():
+        settings.default_association_prompt_suppressed_version = __version__
+        settings.save()
+    if answer != QMessageBox.Yes:
+        return
+    try:
+        register_sas_association()
+    except (OSError, RuntimeError) as error:
+        QMessageBox.critical(
+            window,
+            "Default Application Setup Failed",
+            f"Could not register SASDataViewer for .sas7bdat files.\n\n{error}",
+        )
+
+
 def main() -> int:
     startup_error = ""
     try:
@@ -363,6 +400,9 @@ def main() -> int:
     window = MainWindow(settings, temp_manager, history, favorites)
     apply_startup_navigation_mode(window, startup_request)
     window.show()
+    QTimer.singleShot(
+        0, lambda: prompt_for_sas7bdat_association(window, settings)
+    )
     if startup_request.workspace_path is not None:
         QTimer.singleShot(
             0,

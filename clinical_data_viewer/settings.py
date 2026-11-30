@@ -85,6 +85,7 @@ class AppSettings:
     folder_panel_width: int = DEFAULT_FOLDER_PANEL_WIDTH
     variables_panel_width: int = DEFAULT_VARIABLES_PANEL_WIDTH
     apply_sas_date_time_formats: bool = False
+    default_association_prompt_suppressed_version: str = ""
     proc_means_decimals: int = 2
     proc_means_decimal_places: dict[str, int] = field(
         default_factory=lambda: dict(DEFAULT_PROC_MEANS_DECIMAL_PLACES)
