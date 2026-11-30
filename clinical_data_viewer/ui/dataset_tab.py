@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import QRect, QRegularExpression, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QColor,
     QFont,
     QKeyEvent,
@@ -197,6 +198,7 @@ class DatasetTab(QWidget):
     change_from_baseline_drilldown_requested = Signal(int, str, str)
     shift_table_drilldown_requested = Signal(int, str, str)
     shift_table_header_drilldown_requested = Signal(str)
+    column_encoding_requested = Signal(str, str)
     efficacy_continuous_drilldown_requested = Signal(int, str, str)
     efficacy_categorical_drilldown_requested = Signal(int, str, str)
     efficacy_categorical_header_drilldown_requested = Signal(str)
@@ -231,6 +233,8 @@ class DatasetTab(QWidget):
         self._pending_selection: tuple[int, int] | None = None
         self._page_size = page_size
         self.apply_sas_date_time_formats = apply_sas_date_time_formats
+        # Per-tab display choices; the source file and normal cache remain unchanged.
+        self.display_encodings: dict[str, str] = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -830,7 +834,40 @@ class DatasetTab(QWidget):
         settings_action = QAction("Settings…", self)
         settings_action.triggered.connect(self.settings_requested)
         menu.addAction(settings_action)
+        if (
+            variable.kind == "character"
+            and self.handle.temporary_path.suffix.lower() == ".sas7bdat"
+            and self.handle.temporary_path.is_file()
+        ):
+            menu.addSeparator()
+            encoding_menu = menu.addMenu("Display encoding")
+            encoding_group = QActionGroup(encoding_menu)
+            encoding_group.setExclusive(True)
+            current_encoding = self.display_encodings.get(variable_name, "")
+            options = (
+                ("", "Automatic (current)"),
+                ("UTF-8", "UTF-8"),
+                ("SHIFT_JIS", "Japanese Shift-JIS (CP932)"),
+                ("LATIN1", "Latin-1"),
+            )
+            for encoding, label in options:
+                action = QAction(label, encoding_menu)
+                action.setCheckable(True)
+                action.setChecked(current_encoding == encoding)
+                encoding_group.addAction(action)
+                action.triggered.connect(
+                    lambda _checked=False, value=encoding: self.column_encoding_requested.emit(
+                        variable_name, value
+                    )
+                )
+                encoding_menu.addAction(action)
         menu.exec(self.filter_header.viewport().mapToGlobal(position))
+
+    def set_display_encoding(self, variable: str, encoding: str | None) -> None:
+        if encoding:
+            self.display_encodings[variable] = encoding
+        else:
+            self.display_encodings.pop(variable, None)
 
     def filter_context_without(self, variable: str) -> CompiledFilter:
         filters = {

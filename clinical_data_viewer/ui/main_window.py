@@ -1603,6 +1603,11 @@ class MainWindow(QMainWindow):
         tab.column_filter_requested.connect(
             lambda variable, owner=tab: self._show_column_filter(owner, variable)
         )
+        tab.column_encoding_requested.connect(
+            lambda variable, encoding, owner=tab: self._change_column_encoding(
+                owner, variable, encoding
+            )
+        )
         tab.proc_means_requested.connect(
             lambda variable, owner=tab: self._run_proc_means(owner, variable)
         )
@@ -1802,6 +1807,7 @@ class MainWindow(QMainWindow):
                 offset,
                 limit,
                 known_count,
+                tab.display_encodings,
             )
 
         def completed(page) -> None:
@@ -1841,6 +1847,56 @@ class MainWindow(QMainWindow):
             self._show_error("Dataset Query Failed", message, details)
 
         self._submit(tab, query, completed, failed)
+
+    def _change_column_encoding(
+        self, tab: DatasetTab, variable: str, encoding: str
+    ) -> None:
+        """Re-decode one character column for this tab's display only."""
+        if self.tabs.indexOf(tab) < 0:
+            return
+        if encoding:
+            def decode(worker: Worker):
+                self.reader.apply_column_encoding_override(
+                    tab.handle, variable, encoding, worker.report
+                )
+
+            def completed(_result) -> None:
+                if self.tabs.indexOf(tab) < 0:
+                    return
+                tab.set_display_encoding(variable, encoding)
+                tab.model.reset_query()
+                self._refresh_status(tab)
+
+            def failed(message: str, details: str) -> None:
+                self._show_error(
+                    "Column Encoding Failed",
+                    f'Column "{variable}" could not be decoded as {encoding}.',
+                    details or message,
+                )
+
+            self._submit(tab, decode, completed, failed)
+            return
+
+        def clear(_worker: Worker):
+            self.reader.clear_column_encoding_override(
+                tab.handle.database_path, variable
+            )
+
+        def completed(_result) -> None:
+            if self.tabs.indexOf(tab) < 0:
+                return
+            tab.set_display_encoding(variable, None)
+            tab.model.reset_query()
+            self._refresh_status(tab)
+
+        def failed(message: str, details: str) -> None:
+            self._show_error(
+                "Column Encoding Reset Failed",
+                f'Could not reset the display encoding for column "{variable}".',
+                details or message,
+            )
+
+        self._submit(tab, clear, completed, failed)
 
     def _find_text(
         self,

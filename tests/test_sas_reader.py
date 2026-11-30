@@ -224,6 +224,44 @@ class SasReaderTests(unittest.TestCase):
             )
             manager.cleanup()
 
+    def test_column_encoding_override_is_stored_as_display_overlay(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "adsl.sas7bdat"
+            source.write_bytes(b"sas fixture placeholder")
+            manager = TempManager(root / "temp")
+            fake = FakePyreadstat(source)
+            with patch(
+                "clinical_data_viewer.sas_reader._import_pyreadstat", return_value=fake
+            ):
+                reader = SasDatasetReader(manager, chunk_size=2)
+                handle = reader.load_initial(source)
+                reader.apply_column_encoding_override(
+                    handle, "USUBJID", "SHIFT_JIS"
+                )
+            with closing(sqlite3.connect(handle.database_path)) as connection:
+                rows = connection.execute(
+                    "SELECT _source_row, variable, value, encoding "
+                    "FROM display_encoding_overrides ORDER BY _source_row"
+                ).fetchall()
+            self.assertEqual(
+                rows,
+                [
+                    (1, "USUBJID", "101-001", "SHIFT_JIS"),
+                    (2, "USUBJID", "101-002", "SHIFT_JIS"),
+                    (3, "USUBJID", "101-003", "SHIFT_JIS"),
+                ],
+            )
+            reader.clear_column_encoding_override(handle.database_path, "USUBJID")
+            with closing(sqlite3.connect(handle.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT count(*) FROM display_encoding_overrides"
+                    ).fetchone()[0],
+                    0,
+                )
+            manager.cleanup()
+
     def test_sas7bdat_retries_invalid_byte_sequence_with_utf8(self) -> None:
         class UnicodePyreadstat(FakePyreadstat):
             def read_sas7bdat(self, dataset, **kwargs):

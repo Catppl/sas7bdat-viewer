@@ -83,8 +83,10 @@ class DataStore:
         offset: int,
         limit: int,
         known_count: int | None = None,
+        display_encodings: dict[str, str] | None = None,
     ) -> PageResult:
         selected = _validated_columns(columns, metadata)
+        display_encodings = display_encodings or {}
         where = self._where_clause(metadata, compiled_filter)
         with closing(
             sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
@@ -98,9 +100,21 @@ class DataStore:
                         compiled_filter.parameters,
                     ).fetchone()[0]
                 )
-            select = "_source_row, " + ", ".join(
-                quote_identifier(column) for column in selected
-            )
+            display_parameters: list[str] = []
+            selected_expressions: list[str] = []
+            for column in selected:
+                quoted = quote_identifier(column)
+                if column in display_encodings:
+                    selected_expressions.append(
+                        "COALESCE((SELECT value FROM display_encoding_overrides "
+                        "AS override WHERE override._source_row = dataset._source_row "
+                        "AND override.variable = ?), "
+                        f"{quoted}) AS {quoted}"
+                    )
+                    display_parameters.append(column)
+                else:
+                    selected_expressions.append(quoted)
+            select = "_source_row, " + ", ".join(selected_expressions)
             include_highlights = bool(metadata.diff_columns_column)
             if include_highlights:
                 select += ", " + quote_identifier(metadata.diff_columns_column or "")
@@ -112,7 +126,13 @@ class DataStore:
                 select += ", " + quote_identifier(metadata.decimal_base_column or "")
             sql = f"SELECT {select} FROM dataset{where}{order_clause(sort, metadata)} LIMIT ? OFFSET ?"
             raw_rows = connection.execute(
-                sql, (*compiled_filter.parameters, int(limit), int(offset))
+                sql,
+                (
+                    *display_parameters,
+                    *compiled_filter.parameters,
+                    int(limit),
+                    int(offset),
+                ),
             ).fetchall()
         highlights: tuple[frozenset[str], ...] = ()
         source_rows = tuple(int(row[0]) for row in raw_rows)

@@ -182,6 +182,106 @@ class SasDatasetReader:
             return self._continue_xpt_cache(handle, notify, report_cache)
         return self._continue_sas_cache(handle, notify, report_cache)
 
+    def apply_column_encoding_override(
+        self,
+        handle: DatasetHandle,
+        variable: str,
+        encoding: str,
+        progress: ProgressCallback | None = None,
+    ) -> None:
+        """Decode one character column into a session-only display overlay.
+
+        The normal dataset cache is deliberately left untouched.  This keeps the
+        selected encoding a viewer presentation choice rather than changing the
+        values used by WHERE clauses, analyses, or generated SAS programs.
+        """
+        if handle.temporary_path.suffix.lower() != ".sas7bdat":
+            raise ValueError("Column encoding overrides are supported for SAS7BDAT files only.")
+        metadata = next(
+            (item for item in handle.metadata.variables if item.name == variable),
+            None,
+        )
+        if metadata is None:
+            raise ValueError(f'Column "{variable}" is not present in the dataset.')
+        if metadata.kind != "character":
+            raise ValueError(f'Column "{variable}" is not a character column.')
+        if not encoding or encoding.casefold() == "any":
+            raise ValueError("A specific column encoding is required.")
+
+        notify = progress or (lambda _message: None)
+        pyreadstat = _import_pyreadstat()
+        connection = sqlite3.connect(handle.database_path)
+        try:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS display_encoding_overrides ("
+                "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                "value TEXT, encoding TEXT NOT NULL, "
+                "PRIMARY KEY (_source_row, variable))"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_display_encoding_overrides_variable "
+                "ON display_encoding_overrides(variable)"
+            )
+            connection.commit()
+            connection.execute(
+                "DELETE FROM display_encoding_overrides WHERE variable = ?",
+                (variable,),
+            )
+            reader = pyreadstat.read_file_in_chunks(
+                pyreadstat.read_sas7bdat,
+                str(handle.temporary_path),
+                chunksize=self.cache_chunk_size,
+                offset=0,
+                usecols=[variable],
+                encoding=encoding,
+                output_format="dict",
+                disable_datetime_conversion=True,
+                user_missing=True,
+            )
+            source_row = 0
+            for chunk, _meta in reader:
+                values = chunk.get(variable, ())
+                connection.executemany(
+                    "INSERT INTO display_encoding_overrides "
+                    "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                    (
+                        (source_row + index + 1, variable, normalize_value(value), encoding)
+                        for index, value in enumerate(values)
+                    ),
+                )
+                source_row += len(values)
+                notify(f'Decoding column {variable} as {encoding}… {source_row:,} rows')
+            if handle.metadata.row_count and source_row != handle.metadata.row_count:
+                raise ValueError(
+                    f'Column "{variable}" returned {source_row:,} rows; '
+                    f'expected {handle.metadata.row_count:,}.'
+                )
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    @staticmethod
+    def clear_column_encoding_override(database_path: Path, variable: str) -> None:
+        """Remove one session-only column display override, if present."""
+        connection = sqlite3.connect(database_path)
+        try:
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                "AND name = 'display_encoding_overrides'"
+            ).fetchone()
+            if table is None:
+                return
+            connection.execute(
+                "DELETE FROM display_encoding_overrides WHERE variable = ?",
+                (variable,),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
     def _load_initial_sas7bdat(
         self,
         source_path: Path,

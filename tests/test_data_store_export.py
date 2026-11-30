@@ -117,6 +117,38 @@ class DataStoreExportTests(unittest.TestCase):
         self.assertEqual(result.rows, (("101-004", 60.0), ("101-001", 45.0)))
         self.assertEqual(result.source_rows, (4, 1))
 
+    def test_page_can_overlay_one_column_without_changing_other_columns(self) -> None:
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.execute(
+                "CREATE TABLE display_encoding_overrides ("
+                "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                "value TEXT, encoding TEXT NOT NULL, "
+                "PRIMARY KEY (_source_row, variable))"
+            )
+            connection.executemany(
+                "INSERT INTO display_encoding_overrides "
+                "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                [
+                    (1, "ARMCD", "日本語", "SHIFT_JIS"),
+                    (2, "ARMCD", "用語", "SHIFT_JIS"),
+                ],
+            )
+            connection.commit()
+        result = DataStore().query_page(
+            self.database,
+            self.metadata,
+            ["USUBJID", "ARMCD"],
+            FilterEngine(self.metadata.variables).compile("AGE >= 40"),
+            None,
+            0,
+            500,
+            display_encodings={"ARMCD": "SHIFT_JIS"},
+        )
+        self.assertEqual(
+            result.rows,
+            (("101-001", "日本語"), ("101-002", "用語"), ("101-004", "XX")),
+        )
+
     def test_export_contains_only_current_filter_columns_and_sort(self) -> None:
         source = self.root / "adae.sas7bdat"
         source.write_bytes(b"fixture")
