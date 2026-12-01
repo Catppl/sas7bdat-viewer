@@ -28,12 +28,12 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 第一版只处理同时满足以下条件的 P21 issue：
 
 - 来源 worksheet 的逻辑名称匹配 `Issue Details`；识别时忽略首尾空格、大小写和不间断空格。
-- `Count` 为空。
+- `Count` 为空，或 Rule ID 为 `SD1344`。
 - `Record` 有值。
 
 第一版明确忽略：
 
-- `Count` 有值的汇总类 issue。
+- `Count` 有值且 Rule ID 不是 `SD1344` 的汇总类 issue。
 - `Count` 和 `Record` 都为空的非行级 issue。
 - `Issue Details` 以外的 worksheets。
 - `DATASET:VARIABLE` 格式的跨数据集引用字段，例如 `DM:RFICDTC`。
@@ -253,7 +253,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 ## 14. 第一版验收标准
 
 - 只读取 `Issue Details`，并验证固定 `B6:J6` 布局。
-- 忽略 `Count` 有值及 `Record`/`Count` 都为空的 issue。
+- 忽略 `Count` 有值且 Rule ID 不是 `SD1344`，以及 `Record`/`Count` 都为空的 issue。
 - 每次打开要求导入 report。
 - 支持 domain 和 Rule ID 选择。
 - 汇总数量定义明确且可复核。

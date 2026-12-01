@@ -42,6 +42,51 @@ class P21ReportReaderTests(unittest.TestCase):
             "SYNTH-001, SUBJ-002, Headache, severe, MILD, 2026-01-02",
         )
 
+    def test_sd1344_count_exception_preserves_one_complete_value(self) -> None:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "sd1344.xlsx"
+            workbook = Workbook()
+            worksheet = workbook.active
+            worksheet.title = "Issue Details"
+            headers = (
+                "Dataset",
+                "Record",
+                "Count",
+                "Variables",
+                "Values",
+                "Rule ID",
+                "Message",
+                "Impact",
+                "Type",
+            )
+            values = (
+                "CM",
+                1,
+                1,
+                "CMDECODE",
+                "ROOT:PINELLA TERNATA;TUBER:POLYPORUS",
+                "SD1344",
+                "Value for CMDECODE not found in WHODrug dictionary",
+                "Medium",
+                "Error",
+            )
+            for column, value in enumerate(headers, start=2):
+                worksheet.cell(6, column, value)
+            for column, value in enumerate(values, start=2):
+                worksheet.cell(7, column, value)
+            workbook.save(source)
+            workbook.close()
+
+            report = self.reader.read(source)
+
+        self.assertEqual(len(report.issues), 1)
+        self.assertEqual(report.issues[0].rule_id, "SD1344")
+        self.assertEqual(
+            report.issues[0].values,
+            "ROOT:PINELLA TERNATA;TUBER:POLYPORUS",
+        )
+        self.assertEqual(report.diagnostics.ignored_count_present_rows, 0)
+
     def test_requires_exact_issue_details_worksheet_name(self) -> None:
         with self.assertRaisesRegex(
             MissingWorksheetError, "Issue Details.*Available worksheets"

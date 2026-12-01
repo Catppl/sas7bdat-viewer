@@ -134,6 +134,32 @@ class MatchingRuleTests(unittest.TestCase):
         self.assertEqual(result.current_match_count, 0)
         self.assertIn("updated in current data", result.diagnostics[0])
 
+    def test_sd1344_keeps_the_complete_cmdecode_value_as_one_condition(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        complete_value = "ROOT:PINELLA TERNATA;TUBER:POLYPORUS"
+        root = create_snapshot(
+            Path(temporary.name),
+            "CM",
+            {"CMDECODE": "character"},
+            [{"_source_row": 1, "CMDECODE": complete_value}],
+        )
+        snapshot = SnapshotReader().open(root)
+        self.addCleanup(snapshot.close)
+
+        result = IssueMatcher().match(
+            issue(
+                "CMDECODE",
+                complete_value,
+                rule_id="SD1344",
+                dataset="CM",
+            ),
+            snapshot,
+        )
+
+        self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
+        self.assertEqual([item.source_row for item in result.candidates], [1])
+
     def test_comma_alignment_handles_multiple_commas(self) -> None:
         for value in ("Headache, severe", "Pain, head, intermittent"):
             with self.subTest(value=value):

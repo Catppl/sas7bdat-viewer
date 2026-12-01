@@ -93,7 +93,8 @@ class ImportPage(QWidget):
 
         description = QLabel(
             'Import the latest P21 report. Version 1 reads only "Issue Details" '
-            "rows where Count is blank and Record is populated."
+            "rows where Count is blank and Record is populated, plus SD1344 "
+            "rows with a populated Record."
         )
         description.setWordWrap(True)
         layout.addWidget(description)
@@ -246,7 +247,7 @@ class ImportPage(QWidget):
         self.status_label.setText(
             f"Imported {diagnostics.eligible_issue_rows} eligible issues from "
             f"worksheet row {diagnostics.header_row}. "
-            f"Ignored {diagnostics.ignored_count_present_rows} rows with Count and "
+            f"Ignored {diagnostics.ignored_count_present_rows} non-SD1344 rows with Count and "
             f"{diagnostics.ignored_record_blank_rows} rows without Record."
         )
         self.report_loaded.emit(report)

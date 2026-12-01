@@ -46,15 +46,17 @@
 
 ### 3.3 第一版有效 issue
 
-仅保留：
+通常仅保留：
 
 ```text
 Count is blank AND Record is not blank
 ```
 
+第一版对 `SD1344` 增加一个明确例外：`Record` 有值时，即使 `Count` 有值也保留该 issue；其 `Values` 整个单元格作为一个完整字符值，不拆分。
+
 以下内容直接标记为第一版忽略，不进入匹配：
 
-- `Count` 有值。
+- `Count` 有值且 Rule ID 不是 `SD1344`。
 - `Count` 为空且 `Record` 也为空。
 
 每条 issue 生成内部 `issue_id`：
