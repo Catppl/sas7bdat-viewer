@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import time
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from ..models import StagedValidationJob, ValidationResult
+from ..results import CoreJsonResultParser, SqliteResultStore
+from .base import (
+    CancellationToken,
+    EngineAdapter,
+    ProgressCallback,
+    ValidationCancelled,
+)
+
+DICTIONARY_FLAGS = {
+    "loinc": "--loinc",
+    "meddra": "--meddra",
+    "medrt": "--medrt",
+    "snomed": "--snomed",
+    "unii": "--unii",
+    "whodrug": "--whodrug",
+}
+MAX_LOG_BYTES = 2 * 1024 * 1024
+
+
+class CoreEngineError(RuntimeError):
+    """Raised when CORE cannot be started or does not produce a valid report."""
+
+
+@dataclass(frozen=True)
+class CoreSqlEngineConfig:
+    python_executable: Path
+    core_script: Path
+
+    def validate(self) -> None:
+        if not self.python_executable.is_file():
+            raise CoreEngineError(
+                f"CORE Python executable does not exist: {self.python_executable}"
+            )
+        if not self.core_script.is_file():
+            raise CoreEngineError(f"CORE script does not exist: {self.core_script}")
+
+
+class CoreSqlEngineAdapter(EngineAdapter):
+    def __init__(
+        self,
+        config: CoreSqlEngineConfig,
+        *,
+        parser: CoreJsonResultParser | None = None,
+        result_store: SqliteResultStore | None = None,
+        poll_interval: float = 0.05,
+    ) -> None:
+        self.config = config
+        self.parser = parser or CoreJsonResultParser()
+        self.result_store = result_store or SqliteResultStore()
+        self.poll_interval = max(0.01, poll_interval)
+
+    def probe(self) -> dict[str, object]:
+        self.config.validate()
+        completed = subprocess.run(
+            [
+                str(self.config.python_executable),
+                str(self.config.core_script),
+                "version",
+            ],
+            cwd=self.config.core_script.parent,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            shell=False,
+        )
+        version = completed.stdout.strip()
+        return {
+            "engine_id": "verisian-core-sql",
+            "engine_version": version,
+            "validation_available": completed.returncode == 0 and bool(version),
+            "return_code": completed.returncode,
+            "supported_standard": "SDTMIG",
+            "supported_standard_versions": ["3.2", "3.3", "3.4"],
+            "supported_formats": ["xpt", "sas7bdat"],
+            "scope": "single-dataset-partial-validation",
+        }
+
+    def validate(
+        self,
+        job: StagedValidationJob,
+        cancellation: CancellationToken,
+        progress: ProgressCallback,
+    ) -> ValidationResult:
+        self.config.validate()
+        cancellation.raise_if_cancelled()
+        output_base = job.output_dir / "core-report"
+        stdout_path = job.logs_dir / "core-stdout.log"
+        stderr_path = job.logs_dir / "core-stderr.log"
+        command = self.build_command(job, output_base)
+        progress(20, "Starting Verisian CORE SQL Engine")
+        creation_flags = (
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if os.name == "nt"
+            else 0
+        )
+        with (
+            stdout_path.open("w", encoding="utf-8") as stdout_file,
+            stderr_path.open("w", encoding="utf-8") as stderr_file,
+        ):
+            process = subprocess.Popen(
+                command,
+                cwd=self.config.core_script.parent,
+                stdout=stdout_file,
+                stderr=stderr_file,
+                text=True,
+                shell=False,
+                creationflags=creation_flags,
+                start_new_session=os.name != "nt",
+            )
+            progress(45, "CORE is validating the staged dataset")
+            while process.poll() is None:
+                try:
+                    cancellation.raise_if_cancelled()
+                except ValidationCancelled:
+                    self._terminate_process_tree(process)
+                    self._trim_log(stdout_path)
+                    self._trim_log(stderr_path)
+                    raise
+                time.sleep(self.poll_interval)
+        self._trim_log(stdout_path)
+        self._trim_log(stderr_path)
+        if process.returncode != 0:
+            raise CoreEngineError(
+                f"CORE exited with code {process.returncode}. "
+                f"See {stderr_path.name} in the run diagnostics."
+            )
+        cancellation.raise_if_cancelled()
+        report_json = output_base.with_suffix(".json")
+        report_xlsx = output_base.with_suffix(".xlsx")
+        if not report_json.is_file():
+            raise CoreEngineError("CORE completed without creating a JSON report.")
+        native_reports = tuple(
+            path for path in (report_json, report_xlsx) if path.is_file()
+        )
+        progress(90, "Normalizing CORE JSON results")
+        result = self.parser.parse(
+            report_json,
+            job,
+            native_report_paths=native_reports,
+        )
+        result_store_path = job.output_dir / "normalized-results.sqlite"
+        self.result_store.write(result, result_store_path)
+        result = replace(result, result_store_path=result_store_path)
+        self._write_engine_run(job, command, result.engine_version)
+        progress(100, "CORE validation complete")
+        return result
+
+    def build_command(
+        self,
+        job: StagedValidationJob,
+        output_base: Path,
+    ) -> list[str]:
+        request = job.request
+        command = [
+            str(self.config.python_executable),
+            str(self.config.core_script),
+            "validate",
+            "-s",
+            "sdtmig",
+            "-v",
+            request.standard_version.replace(".", "-"),
+            "-dp",
+            str(job.staged_dataset_path),
+            "-mem",
+            "-of",
+            "JSON",
+            "-of",
+            "XLSX",
+            "-o",
+            str(output_base),
+            "-p",
+            "disabled",
+            "-l",
+            "disabled",
+        ]
+        if job.staged_define_path is not None:
+            command.extend(["-dxp", str(job.staged_define_path)])
+        for package in request.controlled_terminology:
+            command.extend(["-ct", package])
+        for name, path in sorted(request.dictionary_paths.items()):
+            flag = DICTIONARY_FLAGS.get(name.casefold())
+            if flag is None:
+                raise CoreEngineError(f"Unsupported dictionary type: {name}")
+            command.extend([flag, str(path)])
+        return command
+
+    def _terminate_process_tree(self, process: subprocess.Popen[str]) -> None:
+        if process.poll() is not None:
+            return
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                capture_output=True,
+                check=False,
+                shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=3)
+
+    def _trim_log(self, path: Path) -> None:
+        if not path.is_file() or path.stat().st_size <= MAX_LOG_BYTES:
+            return
+        with path.open("rb") as stream:
+            stream.seek(-MAX_LOG_BYTES, os.SEEK_END)
+            tail = stream.read()
+        newline = tail.find(b"\n")
+        if newline >= 0:
+            tail = tail[newline + 1 :]
+        marker = b"[Earlier log output was trimmed by CDISC Rules Checker.]\n"
+        path.write_bytes(marker + tail)
+
+    def _write_engine_run(
+        self,
+        job: StagedValidationJob,
+        command: list[str],
+        engine_version: str,
+    ) -> None:
+        payload = {
+            "engine_id": "verisian-core-sql",
+            "engine_version": engine_version,
+            "command_argv": command,
+            "shell": False,
+        }
+        (job.run_dir / "engine-run.json").write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )

@@ -1,14 +1,14 @@
 # CDISC Rules Checker Lazy Sidecar 施工计划
 
-状态：待业务与技术选择确认，未批准实施
+状态：第一版范围已确认；Windows 11 P0 技术验证已批准并开始
 
 更新日期：2026-12-01
 
 ## 1. 文档目的
 
-本文规划一个独立于 P21 Issue Explorer 的 `CDISC Rules Checker` lazy sidecar，用于从 SASDataViewer 发起 CDISC 数据标准校验、查看规则执行状态和问题明细，并在可能时定位回原始数据集记录。
+本文规划一个独立于 P21 Issue Explorer 的 `CDISC Rules Checker` lazy sidecar。第一版只使用 Verisian CORE SQL Engine 检查 SASDataViewer 当前打开的单个 SDTM 数据集，查看规则执行状态和问题明细，并在可能时定位回原始数据集记录。
 
-本文件当前仅是施工计划，不代表已经批准编码、打包、下载第三方组件或修改现有 P21 功能。必须先完成第 5 节的用户确认，再进入实施。
+用户已批准进入 P0 技术验证。P0 只验证真实 Engine、单文件命令、输出合同、依赖和打包可行性；P0 通过前不接入 Viewer UI，不修改现有 P21 功能。
 
 ## 2. 已确认的边界
 
@@ -18,22 +18,21 @@
 2. 两者分别拥有自己的可执行程序、manifest、进程、IPC、UI、测试、打包和升级周期。
 3. 安装、启动或关闭其中一个，不得依赖、启动或关闭另一个。
 4. 第一版不重构现有 P21 sidecar，不把 CDISC 业务逻辑写入 P21 模块。
-5. CDISC Rules Checker 可以配合 `cdisc-open-rules`，但 Engine 与 Rules 必须作为两个层次管理。
+5. 第一版固定使用 Verisian CORE SQL Engine v1.0.0 随附、来源于 `core-contributor` 的 SDTM rules；不接入 `cdisc-open-rules`。
 6. SASDataViewer 主窗口只保留最薄的 action、host 创建和关闭接入；规则选择、数据 staging、Engine 调用、结果解析等逻辑不得堆入 `main_window.py`。
 7. sidecar 必须按需启动，不能增加普通 Viewer 启动和打开数据集的运行负担。
 8. 临床数据默认只在本机处理，不得静默上传。
+9. 最终目标机只支持 Windows 11；macOS 仅作为开发机预验证环境，不属于交付或验收平台。
 
 ## 3. 当前上游事实与施工约束
 
-### 3.1 当前不是“一套 Engine 覆盖所有标准”
+### 3.1 第一版固定使用 SQL Engine
 
-根据当前上游说明，校验执行暂时分成两条路线：
+根据当前上游说明和已确认范围，第一版只保留以下路线：
 
-| 校验范围 | 当前建议 Engine | 当前规则来源 | 施工含义 |
+| 校验范围 | Engine | 规则来源 | 施工含义 |
 | --- | --- | --- | --- |
-| SDTMIG、FDA Business Rules | Verisian PostgreSQL/SQL Engine | `core-contributor` | 需要独立 Python 3.12 环境和临时 PostgreSQL 能力验证 |
-| TIG、USDM、部分 SEND | CDISC 官方 CORE | `cdisc-open-rules` | 可优先使用官方预构建 executable |
-| ADaM | 当前规则仍在开发 | 暂不承诺完整规则 | 第一版建议不作为正式支持范围 |
+| 当前单个 SDTM 数据集，SDTMIG 3.2/3.3/3.4 | Verisian CORE PostgreSQL/SQL Engine v1.0.0 | Engine 随附的 `core-contributor` rules/cache | 需要独立 Python 3.12 环境和临时 PostgreSQL能力验证 |
 
 参考：
 
@@ -42,26 +41,25 @@
 - [Verisian SQL Engine README](https://github.com/verisianHQ/cdisc-rules-engine/blob/main/README.md)
 - [cdisc-open-rules README](https://github.com/cdisc-org/cdisc-open-rules/blob/main/README.md)
 
-因此第一版必须先定义支持矩阵，不能用同一个命令或同一套 rules 对所有标准做出相同承诺。
+ADaM、TIG、USDM、SEND、CDISC 官方 pandas/Dask Engine 和 `cdisc-open-rules` 均不属于第一版范围。
 
-### 3.2 cdisc-open-rules 的使用边界
+### 3.2 Rules 的使用边界
 
-`cdisc-open-rules` 应作为版本固定的规则包，而不是由 Viewer 在运行时直接读取 GitHub `main`：
+第一版使用 SQL Engine release 随附的 rules/cache：
 
-- 每个发布包固定 repository、commit、规则目录和 SHA-256。
-- 默认只加载与所选 Engine/standard 兼容并已批准的规则。
-- `Deprecated/` 中的 SDTM rules 默认排除；上游已明确提示这些规则未完成执行与数据验证。
-- 当前未完整验证的 SEND rules 必须显示成熟度提示。
-- 用户自定义规则可在高级选项中通过本地路径提供，但不得与产品内置规则混淆。
+- Engine 和 rules/cache 固定为批准的 release/revision，并记录 SHA-256。
+- 不在运行时拉取 GitHub `main`。
+- 不加载 `cdisc-open-rules/Deprecated` 中的 SDTM rules。
+- 第一版不提供用户自定义 rule YAML。
 - 每次结果必须记录 Engine 版本和 Rules revision，保证结果可追溯。
 
 ### 3.3 输入格式差异
 
-CDISC 官方 CORE 当前公开支持 XPT、Dataset-JSON、NDJSON、XLSX 和测试 CSV；Verisian SQL Engine 明确支持 XPT 与 SAS7BDAT。因此：
+Verisian SQL Engine 明确支持 XPT 与 SAS7BDAT。因此：
 
-- SAS7BDAT 的 SDTM/FDA 校验优先路由到 SQL Engine。
-- 不得假设所有 Engine 都能读取 Viewer 当前内部 SQLite cache。
-- Engine adapter 必须声明自己的 standards、formats 和 capabilities。
+- 第一版当前活动数据集必须是 XPT 或 SAS7BDAT。
+- 不使用 Viewer 当前内部 SQLite cache 作为 Engine 输入。
+- 单个数据集检查必须标注为 partial validation；依赖其他 domain、Define 或字典的 rules 可以显示 `SKIPPED`。
 
 ## 4. 推荐总体设计
 
@@ -79,13 +77,9 @@ SASDataViewer 主进程
 ▼
 CDISC Rules Checker sidecar
 ├── Validation Setup UI
-├── Study Staging Builder
-├── Engine Router
-│   ├── SQL Engine Adapter
-│   └── CDISC CORE Adapter
-├── Versioned Rules Pack
-│   ├── core-contributor rules
-│   └── cdisc-open-rules rules
+├── Single-Dataset Staging Builder
+├── Verisian CORE SQL Engine Adapter
+├── Versioned core-contributor Rules/Cache
 ├── Engine Worker Process
 ├── Normalized Result Store
 └── Result Explorer UI
@@ -111,16 +105,14 @@ P21 snapshot 是用于 issue 与 Viewer 当前记录匹配的中立 SQLite 合�
 
 因此 CDISC sidecar 应使用独立的 study staging 目录，不应把 P21 snapshot 当作 Engine 输入。
 
-### 4.3 Study staging
+### 4.3 Single-dataset staging
 
 每次运行建立独立临时目录：
 
 ```text
 <session-temp>/cdisc-rules/<run-id>/
 ├── input/
-│   ├── ae.sas7bdat
-│   ├── dm.sas7bdat
-│   └── ...
+│   └── ae.sas7bdat
 ├── supplemental/
 │   ├── define.xml
 │   └── dictionary-paths.json
@@ -134,14 +126,14 @@ staging 规则：
 - 优先使用只读 hardlink；不支持时再复制。
 - 不修改原始数据集。
 - 以 domain/split-domain 生成 Engine 能识别的规范文件名。
-- 检测同一 dataset 同时出现 XPT 和 SAS7BDAT、重复 domain、非法文件名及无法确认 domain 的情况。
+- 检测不支持的格式、非法文件名及无法确认 domain 的情况。
 - 记录源路径、文件大小、修改时间和 SHA-256。
 - 运行结束后由 sidecar 负责清理；用户选择保留诊断包时除外。
 - Viewer 中仅用于显示的列编码覆盖，第一版不自动写回或替换 Engine 输入。
 
 ### 4.4 Engine adapter
 
-每个 adapter 统一实现以下能力：
+SQL Engine adapter 实现以下能力：
 
 - `probe()`：返回 Engine 版本、规则版本和可用能力。
 - `supports(standard, version, format)`：判断是否可运行。
@@ -156,7 +148,7 @@ staging 规则：
 
 ### 4.5 统一结果模型
 
-不同 Engine 的结果进入 sidecar 后转换为同一模型：
+SQL Engine 的结果进入 sidecar 后转换为以下稳定模型：
 
 ```text
 run_id
@@ -188,40 +180,30 @@ source_path
 
 `SKIPPED` 和 `EXECUTION ERROR` 必须保留原因，不能只显示 issue 数量。
 
-## 5. 实施前需要用户确认
+## 5. 已确认的第一版选择
 
-下表中的项目必须在开始编码前确认。推荐项只是建议，不代表已经获得批准。
+以下选择已经根据用户确认和批准的工作流程冻结。超出这些选择的内容需要重新确认。
 
-| 编号 | 需要确认的内容 | 推荐选择 | 不同选择的影响 | 用户决定 |
+| 编号 | 内容 | 第一版决定 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| C01 | 第一版正式支持范围 | 先做 SDTMIG 3.2/3.3/3.4 和 FDA rules；其他标准后续追加 | 同时做两套 Engine 会显著扩大首版打包和验收范围 | 待确认 |
-| C02 | 是否在第一版接入 `cdisc-open-rules` | 接入规则包框架，但首版只启用已确认兼容的规则 | 可以先完成 SDTM SQL 路线，再启用 open-rules 路线 | 待确认 |
-| C03 | ADaM 的产品状态 | 显示 `Not currently supported`，不承诺正式检查 | 若显示 Experimental，需要定义规则来源和风险提示 | 待确认 |
-| C04 | 默认检查范围 | `Current workspace` / `Select study folder` | 整 study 才能运行跨域规则 | 待确认 |
-| C05 | 是否允许 `Current dataset only` | 允许，但明确显示 `Partial validation` | 大量跨域规则会 SKIPPED，不能解释为 study 通过 | 待确认 |
-| C06 | standard/version 的选择方式 | 用户明确选择；sidecar 只提供建议，不自动决定 | 完全自动识别可能在 Define 缺失或目录混合时选错 | 待确认 |
-| C07 | 原始文件还是 Viewer 转码后的值 | 第一版只验证原始文件 | 如果需要验证转码副本，必须新增可追溯的标准格式导出合同 | 待确认 |
-| C08 | Define-XML 的来源 | 用户选择文件；若 study 目录有唯一 define.xml 可预填 | 自动选择多个 Define 时存在误用风险 | 待确认 |
-| C09 | CT package | 显示可用列表，由用户确认 | 自动使用最新 CT 可能与 study 不一致 | 待确认 |
-| C10 | MedDRA/WHODrug 等字典 | 用户提供本地路径；软件不内置 | 涉及许可证，缺失字典的规则应 SKIPPED 并说明原因 | 待确认 |
-| C11 | Rules 更新方式 | 发布包固定 revision；用户手动检查更新 | 禁止启动时自动拉取 `main`，避免结果不可复现 | 待确认 |
-| C12 | CDISC Library API key | 只在显式更新 cache 时使用，存入系统安全凭据 | 不写入 JSON、日志、Git 或 IPC payload | 待确认 |
-| C13 | 默认结果展示 | sidecar Result Explorer + 保留原生 JSON/XLSX 导出 | 只打开 Excel 会缺少 Viewer drilldown 体验 | 待确认 |
-| C14 | 点击 issue 的行为 | 已打开则定位；未打开则询问是否打开对应文件 | 自动打开大量 domain 可能影响用户当前工作区 | 待确认 |
-| C15 | 原生报告保留时间 | 默认保留到用户关闭运行结果；提供 Save As | 永久自动保留会积累患者数据与大文件 | 待确认 |
-| C16 | sidecar 分发方式 | 独立可选组件，Viewer 基础包不内置 | 可以形成 Base、P21、CDISC、P21+CDISC 四种组合 | 待确认 |
-| C17 | 首版 Engine/rules 更新权限 | 不在应用内自动更新，只随批准的软件发布更新 | 应用内 updater 需要签名、回滚和企业代理设计 | 待确认 |
-| C18 | 运行取消与超时 | 允许取消；默认不设总时限，只显示停滞警告 | 大 study 可能运行较久，硬超时容易产生假失败 | 待确认 |
-
-### 5.1 建议优先确认的五项
-
-若希望先做最小可用版本，最先需要确认：
-
-1. C01：首版是否只做 SDTM/FDA。
-2. C04/C05：是整 study 为主，是否保留单数据集 partial check。
-3. C07：是否明确只检查原始文件。
-4. C13/C14：结果是否需要 Viewer drilldown。
-5. C16：是否作为独立可选组件发布。
+| C01 | 正式支持范围 | SDTMIG 3.2、3.3、3.4 | 其他标准均不属于第一版 | 已确认 |
+| C02 | Engine | Verisian CORE SQL Engine v1.0.0 | 不提供 Engine 选择器 | 已确认 |
+| C03 | Rules | release 随附的 core-contributor rules/cache | 第一版不接入 cdisc-open-rules | 已确认 |
+| C04 | 检查范围 | Viewer 当前活动的单个数据集 | 不扫描整个 workspace/study | 已确认 |
+| C05 | 覆盖说明 | 显示 `Single-dataset partial validation` | 跨 domain/study-level rules 可以 SKIPPED | 已确认 |
+| C06 | Standard version | 用户选择 3.2、3.3 或 3.4 | 不从数据内容静默推断 | 已确认 |
+| C07 | 检查数据 | 原始 XPT/SAS7BDAT 文件 | Viewer 显示编码覆盖不改写输入 | 已确认 |
+| C08 | Define-XML | 可选，由用户选择 | 缺少时相关 rules 显示 SKIPPED | 已确认 |
+| C09 | CT package | 可选，由用户从 Engine cache 中选择 | 不静默使用在线最新 CT | 已确认 |
+| C10 | 外部字典 | 可选，由用户提供本地路径 | 软件不内置受许可字典 | 已确认 |
+| C11 | Rules 更新 | 固定 release/revision | 第一版不在应用内自动更新 | 已确认 |
+| C12 | API key | 第一版不需要 | release 已包含 rules、CT 和 metadata | 已确认 |
+| C13 | 结果 | sidecar Result Explorer，并可保存原生 XLSX/JSON | 保留 rule status 和 skip reason | 已确认 |
+| C14 | Issue 定位 | 尝试定位回当前 Viewer 数据集 | P0 必须先验证 Record 映射 | 已确认 |
+| C15 | 报告保留 | 临时保留，用户可 Save As | 不默认永久保存患者数据 | 已确认 |
+| C16 | 分发 | 独立可选 CDISC sidecar | 与 P21 sidecar 分别打包和运行 | 已确认 |
+| C17 | 自动更新 | 无 | Engine/rules 随批准的软件发布更新 | 已确认 |
+| C18 | 取消与超时 | 可取消，无硬性总超时 | 显示进度和停滞警告 | 已确认 |
 
 ## 6. 计划新增目录和文件
 
@@ -293,28 +275,45 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 
 ## 8. 分阶段施工计划
 
-### P0：真实 Engine Windows 技术验证
+### P0：真实 Engine Windows 11 技术验证
 
-状态：未开始；进入 UI 施工前的 go/no-go 阶段
+状态：开发机预验证已通过；Windows 11 x64 wheel 可获得；干净 Windows 11 运行验收待执行
 
 工作内容：
 
-- 在独立目录验证 SQL Engine 的 Python 3.12 和临时 PostgreSQL启动。
-- 分别运行一个合成 XPT 和一个合成 SAS7BDAT study。
-- 验证 CDISC 官方 executable 和固定 revision 的 cdisc-open-rules。
-- 获取 JSON 输出并确认字段稳定性。
-- 验证 Engine 退出、取消、崩溃后的子进程与临时目录清理。
-- 验证 CORE `Record` 与 Viewer `_source_row` 的编号关系。
-- 测量冷启动、运行内存、磁盘占用和打包体积。
+- 在独立目录验证 SQL Engine v1.0.0、Python 3.12 和临时 PostgreSQL 启动。
+- 分别运行一个 XPT 和一个 SAS7BDAT 单数据集 fixture。
+- 验证 release 随附的 core-contributor rules/cache，不接入 cdisc-open-rules。
+- 获取 JSON/XLSX 输出并确认字段与状态分布。
+- 验证 Engine 正常退出和取消后的子进程与报告清理。
+- 验证 CORE `row` 与 Viewer `_source_row` 的编号关系。
+- 测量冷启动、热运行内存、磁盘占用和依赖 wheel 可获得性。
+
+开发机已完成的预验证证据（不能替代 Windows 11 验收）：
+
+- 固定 Engine：Verisian CORE `v1.0.0`，commit `4a734105540a83f1df80d061df5049bd4b6bda4d`。
+- Python `3.12.16` 隔离环境安装成功，`pip check` 无依赖冲突。
+- `pgserver 0.1.4` 在开发机正常启动一次性 PostgreSQL；Windows 11 x64 Python 3.12 wheel 可下载。
+- 所有锁定依赖均可获得 Windows x64 Python 3.12 binary wheel。
+- XPT 与 SAS7BDAT 均能用 SQL Engine 产生 JSON issue，并保留 `dataset`、`row`、`USUBJID`、variables 和 values。
+- 单个 DM 数据集运行 SDTMIG 3.4 的 562 条规则：155 `SUCCESS`、12 `ISSUE REPORTED`、395 `SKIPPED`、0 `EXECUTION ERROR`。
+- JSON 和 XLSX 均成功生成；XLSX 包含 Conformance、Dataset、Issue Summary、Issue Details、Rules Report 五类工作表。
+- 完整热运行约 2.8 秒，最大 resident set size 约 346 MB；首次冷运行约 10 秒。
+- PostgreSQL 启动前及启动后取消均以 143 退出，无 postgres 进程和半成品报告残留。
+- 非规范文件名 `dm (1).xpt` 会造成 SQL 表名语法错误，确认必须由 staging 生成规范文件名。
+- 详细命令和解释见 [CDISC Rules Checker P0 技术验证记录](cdisc-rules-checker-p0-validation-log.md)。
+- Windows 11 正式验收步骤见 [CDISC Rules Checker Windows 11 P0 验证手册](cdisc-rules-checker-windows11-p0-runbook.md)。
 
 完成门槛：
 
 - 至少一条 SDTM issue 可稳定输出并定位到合成源记录。
 - 普通 Viewer 不安装 sidecar 时不受影响。
-- Windows 目标机不需要用户手工安装 Python 或 PostgreSQL，或者施工前重新获得用户对安装前置条件的批准。
+- Windows 11 目标机不需要用户手工安装 Python 或 PostgreSQL；当前 wheel 预检已通过，仍需在干净 Windows 11 机器运行验收。
 - 输出明确的 go/no-go 报告；未通过时不进入 P1。
 
 ### P1：独立 sidecar 骨架
+
+状态：开发机实现与离屏测试已完成；Windows 11 PyInstaller 构建和人工 UI 验收待执行
 
 - 建立独立 package、UI、manifest 和 PyInstaller spec。
 - 建立 sidecar 自己的 Engine worker 管理器。
@@ -322,11 +321,29 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - 建立 setup 页面、run history 和 diagnostics 页面。
 - 此阶段仍不接 Viewer。
 
-### P2：Study staging 与 capability routing
+已完成证据：
 
-- 实现 workspace/folder/current dataset 输入合同。
-- 实现规范文件名、重复 domain、混合格式和 split dataset 检查。
-- 实现 Engine capability matrix。
+- 新建独立 `sidecars/cdisc-rules-checker` package，未导入 Viewer 或 P21 package。
+- 新建 Windows 11 x64 manifest template 和独立 PyInstaller onedir spec。
+- `--smoke-test` 和 `--probe-json` 可在不启动 Engine 的情况下运行。
+- probe 明确返回 `engine_mode=fake`、`validation_available=false`，不会把 P1 模拟结果伪装为真实校验。
+- setup 页面只接受一个 XPT/SAS7BDAT、SDTMIG 3.2/3.3/3.4，并显示 `Single-dataset partial validation`。
+- 建立后台 worker、线程安全 cancellation token、session run history 和最小化 diagnostics。
+- fake Engine 覆盖 SUCCESS、ISSUE REPORTED 和 SKIPPED UI 状态，但明确使用 `FAKE-*` rule ID 和假 subject/value。
+- CDISC sidecar 单元/离屏 UI 测试 15 项全部通过；其中 Qt-free core/engine/manifest/architecture 的 8 项另在隔离 Python 3.12.16 环境通过。
+- Viewer 主项目回归运行 535 项：533 项通过；2 项既有 Excel Export UI fixture 因缺少 `display_encodings` 属性失败。本阶段未修改该模块，不越界整改。
+
+进入 P2 前仍需：
+
+- 在 Windows 11 使用现有 spec 完成 onedir build 和 packaged `--smoke-test`/`--probe-json`。
+- 在 Windows 11 人工确认窗口尺寸、字体、文件选择和取消流程。
+- P1 package 仍不得接入 Viewer，也不得显示真实校验可用。
+
+### P2：Single-dataset staging 与 capability routing
+
+- 实现 Viewer 当前活动数据集的 source-file 输入合同。
+- 实现规范文件名、domain 确认和只读 staging。
+- 实现 SDTMIG 3.2/3.3/3.4 与 XPT/SAS7BDAT capability matrix。
 - 实现 Define、CT、dictionary 和 rules revision 配置。
 - 生成 `run-manifest.json`。
 
@@ -350,7 +367,7 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 
 - manifest 存在且校验通过时注册 CDISC action。
 - 点击 action 后才启动 CDISC sidecar。
-- 提供当前 workspace/source file 合同。
+- 提供当前活动数据集的 source-file 合同。
 - 接收 issue 定位请求并打开或定位源记录。
 - Viewer 关闭时安全结束 CDISC sidecar。
 - 不修改 P21 host、protocol、snapshot 或 sidecar 代码。
@@ -362,9 +379,9 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - 验证 Base、P21、CDISC、P21+CDISC 组合中各 action 与进程相互独立。
 - 验证 sidecar 文件被篡改时拒绝启动，但 Viewer 仍能正常工作。
 
-### P7：Windows 人工验收
+### P7：Windows 11 人工验收
 
-- 在干净 Windows 环境运行完整流程。
+- 在干净 Windows 11 环境运行完整流程。
 - 验证企业代理、无网络和没有 CDISC API key 的行为。
 - 验证日文/Unicode 数据、长路径、空格路径和只读网络盘。
 - 验证大 study、取消、Viewer 关闭和系统重启后的清理。
@@ -390,8 +407,7 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 
 ### 9.3 Staging
 
-- XPT、SAS7BDAT、混合格式和 split dataset。
-- 同 domain 重复、同 dataset 双格式、非法文件名。
+- XPT、SAS7BDAT、不支持的格式和非法文件名。
 - Unicode、日文、空格和长路径。
 - hardlink 不可用时安全复制。
 - 源文件变化时运行指纹变化。
@@ -408,7 +424,7 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 ### 9.5 结果与 drilldown
 
 - 同一 issue 多 variable/value 的保留方式。
-- Record 编号基准和 split dataset 映射。
+- Record 编号基准和当前源文件映射。
 - 已打开与未打开数据集的定位流程。
 - 找不到源文件或源文件已变化时不错误定位。
 - 大量 issue 使用分页/虚拟化，不能一次把全部值塞进 IPC。
@@ -439,7 +455,7 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 只有同时满足以下条件，第一版才可标记完成：
 
 1. 第 5 节已完成用户确认并写回最终选择。
-2. P0 Windows 技术验证通过。
+2. P0 开发机预验证与干净 Windows 11 运行验收通过。
 3. sidecar 未启动时 Viewer 的启动时间和普通打开流程没有可观察退化。
 4. 支持范围、Engine、Rules revision 和 partial validation 状态在 UI 与报告中清晰可见。
 5. 合成 study 的 issue、SKIPPED 和 execution error 均能正确显示。
@@ -447,10 +463,8 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 7. cancel/close/crash 不遗留 Engine 或 PostgreSQL 子进程。
 8. Base、P21、CDISC、P21+CDISC 组合验证通过。
 9. Viewer、P21 和 CDISC 各自测试通过，且没有改动未授权模块。
-10. 干净 Windows 人工验收完成并记录证据。
+10. 干净 Windows 11 人工验收完成并记录证据。
 
 ## 13. 批准门槛
 
-当前状态仍为“计划完成，未批准实施”。
-
-用户回复第 5 节的选择后，应先把最终决定写回本文，再根据用户明确批准决定是否开始 P0。仅回复问题或修订本文，不视为批准下载 Engine、构建 sidecar 或修改产品代码。
+第一版范围已经确认，P0 技术验证已经批准并执行。开发机预验证用于提前发现 Engine 合同问题，不构成目标平台通过；接入 Viewer、发布或宣称 Windows 11 验收完成，仍必须分别提供 Windows 11 的直接证据。

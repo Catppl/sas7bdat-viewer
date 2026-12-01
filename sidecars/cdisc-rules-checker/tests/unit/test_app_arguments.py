@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import unittest
+from pathlib import Path
+
+from cdisc_rules_checker.app import build_parser, main
+
+
+class AppArgumentTests(unittest.TestCase):
+    def test_source_argument_is_a_path(self) -> None:
+        arguments = build_parser().parse_args(
+            ["--source", r"C:\Study Data\dm.sas7bdat"]
+        )
+        self.assertEqual(
+            arguments.source,
+            Path(r"C:\Study Data\dm.sas7bdat"),
+        )
+
+    def test_developer_core_arguments_remain_separate_paths(self) -> None:
+        arguments = build_parser().parse_args(
+            [
+                "--core-root",
+                r"C:\CORE Checkout",
+                "--core-python",
+                r"C:\CORE Runtime\python.exe",
+                "--domain",
+                "DM",
+            ]
+        )
+        self.assertEqual(arguments.core_root, Path(r"C:\CORE Checkout"))
+        self.assertEqual(
+            arguments.core_python,
+            Path(r"C:\CORE Runtime\python.exe"),
+        )
+        self.assertEqual(arguments.domain, "DM")
+
+    def test_smoke_mode_exits_without_starting_event_loop(self) -> None:
+        self.assertEqual(main(["--smoke-test"]), 0)
+
+    def test_probe_json_explicitly_disables_real_validation(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["--probe-json"]), 0)
+        payload = json.loads(output.getvalue())
+        self.assertFalse(payload["validation_available"])
+        self.assertEqual(payload["engine_mode"], "fake")
+        self.assertEqual(payload["target_platform"], "windows-11-x64")
+
+
+if __name__ == "__main__":
+    unittest.main()

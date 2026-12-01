@@ -1,0 +1,11 @@
+{
+  "component": "cdisc-rules-checker",
+  "component_version": "0.1.0",
+  "development_phase": "P3-development",
+  "engine_mode": "fake",
+  "executable": "CdiscRulesChecker.exe",
+  "executable_sha256": "BUILD_TIME_REQUIRED",
+  "protocol_version": 1,
+  "target_platform": "windows-11-x64",
+  "validation_available": false
+}

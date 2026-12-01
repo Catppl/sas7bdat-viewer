@@ -1,0 +1,36 @@
+{
+  "Conformance_Details": {
+    "CORE_Engine_Version": "1.0.0",
+    "Report_Generation": "2026-12-01T16:20:35"
+  },
+  "Rules_Report": [
+    {
+      "core_id": "CORE-000001",
+      "message": "Not applicable to DM.",
+      "status": "SKIPPED",
+      "skip_reason": "Rule skipped - does not apply to class (DM)"
+    },
+    {
+      "core_id": "CORE-000006",
+      "message": "DTHFL is not equal to Y or empty.",
+      "status": "ISSUE REPORTED",
+      "skip_reason": ""
+    },
+    {
+      "core_id": "CORE-000007",
+      "message": "Rule completed.",
+      "status": "SUCCESS",
+      "skip_reason": ""
+    }
+  ],
+  "Issue_Details": [
+    {
+      "core_id": "CORE-000006",
+      "dataset": "DM",
+      "USUBJID": "UNI101",
+      "row": 1,
+      "variables": ["DTHFL", "DTHDTC"],
+      "values": ["N", "2026-01-01"]
+    }
+  ]
+}
