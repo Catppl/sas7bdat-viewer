@@ -10,7 +10,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
-from ..models import P21ImportDiagnostics, P21Issue, P21Report
+from ..models import DATASET_LEVEL_RULE_IDS, P21ImportDiagnostics, P21Issue, P21Report
 from .header_detection import REQUIRED_COLUMNS, HeaderMatch, normalize_header
 
 ISSUE_DETAILS_SHEET = "Issue Details"
@@ -96,7 +96,11 @@ class P21ReportReader:
                 for name, index in header.column_indexes.items()
             }
             rule_id = _text(values["Rule ID"]).strip()
-            if not _is_blank(values["Count"]) and not _is_blank(values["Record"]):
+            if (
+                rule_id.casefold() not in DATASET_LEVEL_RULE_IDS
+                and not _is_blank(values["Count"])
+                and not _is_blank(values["Record"])
+            ):
                 ignored_count_present_rows += 1
                 continue
 

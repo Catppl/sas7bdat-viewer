@@ -29,6 +29,7 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 
 - 来源 worksheet 的逻辑名称匹配 `Issue Details`；识别时忽略首尾空格、大小写和不间断空格。
 - `Record` 为空，或 `Count` 为空。
+- `Record` 和 `Count` 都为空的普通 issue 也导入并直接展示，但不匹配 records。
 
 第一版明确忽略：
 
@@ -156,7 +157,11 @@ Issue 行状态按以下优先级确定：
 - `TS0012` 是数据集级缺失变量 issue。其 `Variables=DATASET, VARIABLE`、`Values=<domain>, <variable>` 用于检查当前 metadata，不搜索 records。
 - TS0012 目标变量不存在时显示 `Dataset Issue`；目标变量已经存在时显示 `Updated in Current Data`；两种情况的 current match count 都为 0。
 - TS0012 不生成 SAS WHERE、不打开 matched records，也不向 Domain Excel 导出 record rows。
-- `Record` 为空的 codelist issue（例如 CT2005、SD0037）也按 `Dataset + Variables + Values` 匹配 records；TS0012 仍按 dataset-level metadata 逻辑处理。
+- `SD1075` 和 `SD1076` 是数据集变量建议类 issue。使用 issue 的 Dataset 和 Values 中的变量名检查当前 metadata，不搜索 records；`Record` 和 `Count` 不参与导入或判断。
+- `SD1078` 检查 Values 中指定变量是否在当前 Dataset 的所有 records 中都是缺失值；全为空或变量不存在时显示 `Dataset Issue`，只要存在一个非缺失值就显示 `Updated in Current Data`，不搜索 records。
+- TS0012、SD1075、SD1076 和 SD1078 都在 Value Match、Record Match 两种模式中展示；这些 dataset-level issue 的 current match count 都为 0。
+- `Record` 为空的 codelist issue（例如 CT2005、SD0037）仍按 `Dataset + Variables + Values` 匹配 records。
+- 普通 issue 的 `Record` 和 `Count` 都为空时，显示为 non-row issue，不生成 candidate records、WHERE 或导出记录。
 
 - 两种模式都不把 `Record` 当作当前数据主键，也不采用 `Record = _source_row`。
 - `--SEQ` 完全不参与第一版匹配，不进入匹配条件、80% 分母或 WHERE；解析 Values 时仍须消费其对应值，避免后续值错位。

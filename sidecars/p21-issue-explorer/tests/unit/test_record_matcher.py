@@ -81,7 +81,12 @@ class RecordMatcherTests(unittest.TestCase):
         self.assertEqual(result.candidates, ())
 
     def test_blank_or_invalid_records_are_reference_only(self) -> None:
-        for record in ("", "0", "-1", "1.5", "not-a-row"):
+        with SnapshotReader().open(self.root) as snapshot:
+            blank_record_result = RecordMatcher().match(_issue(""), snapshot)
+        self.assertIs(blank_record_result.status, IssueStatus.DATASET_ISSUE)
+        self.assertEqual(blank_record_result.candidates, ())
+
+        for record in ("0", "-1", "1.5", "not-a-row"):
             with (
                 self.subTest(record=record),
                 SnapshotReader().open(self.root) as snapshot,

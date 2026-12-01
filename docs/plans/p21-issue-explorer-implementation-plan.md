@@ -29,8 +29,7 @@
 
 ## 2. 第一版不施工的内容
 
-- `Count` 有值的汇总 issue。
-- `Count` 和 `Record` 都为空的非行级 issue。
+- `Count` 有值且 `Record` 也有值、同时不属于 dataset-level rule 的汇总 issue。
 - 跨 domain 值联查。
 - 重新执行 P21 validation rule。
 - 自动判断 issue 已解决。
@@ -148,7 +147,7 @@ side-car 第一版计划使用 `PySide6` 构建 UI 和本地 socket，使用 `op
 - 建立 side-car 独立 package、入口和测试配置。
 - 实现跨 worksheets 的 `Issue Details` 逻辑名称选择，不依赖 tab 顺序。
 - 实现 `Issue Details` 固定 `B6:J6` 表头和第 7 行起数据读取，不执行表头搜索。
-- 实现 Count/Record 第一版范围过滤。
+- 实现通用 Count/Record 范围过滤，直接展示普通 non-row issue，并允许 dataset-level rule（TS0012、SD1075、SD1076、SD1078）忽略这两个字段。
 - 建立 typed issue model 和 import diagnostics。
 - 建立最小 UI：选择 report、导入状态、domain 列表。
 
@@ -167,7 +166,7 @@ side-car 第一版计划使用 `PySide6` 构建 UI 和本地 socket，使用 `op
 - 已建立 `sidecars/p21-issue-explorer` 独立 package、console entry point 和独立依赖声明。
 - report reader 使用 openpyxl read-only/data-only 模式，只选择逻辑名称为 `Issue Details` 的 worksheet，并保留实际 tab 名。
 - reader 按 `Issue Details` sheet name 直接选择 worksheet，并固定读取 `B6:J6` / `B7:J…`；第 6 行仅做合同校验。
-- 已实现 Count/Record 范围过滤、SHA-256 report fingerprint、typed issue model 和 import diagnostics。
+- 已实现通用 Count/Record 范围过滤、dataset-level rule 例外、SHA-256 report fingerprint、typed issue model 和 import diagnostics。
 - 独立 PySide6 UI 支持选择 report、后台导入、错误显示及 AE/LB domain selector，不引用 SAS Viewer package。
 - 15 个 side-car tests、Ruff lint、side-car format check 和独立 wheel 安装 smoke test 已通过。
 

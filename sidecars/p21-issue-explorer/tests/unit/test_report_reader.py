@@ -171,6 +171,55 @@ class P21ReportReaderTests(unittest.TestCase):
         self.assertEqual(report.issues[0].record, "")
         self.assertEqual(report.issues[0].count, "16")
 
+    def test_sd1075_and_sd1076_ignore_record_and_count_for_import(self) -> None:
+        with TemporaryDirectory() as directory:
+            headers = (
+                "Dataset",
+                "Record",
+                "Count",
+                "Variables",
+                "Values",
+                "Rule ID",
+                "Message",
+                "Impact",
+                "Type",
+            )
+            for rule_id, variable, values_text in (
+                ("SD1075", "DSOCCUR", "DSOCCUR"),
+                ("SD1076", "VISTNUM", "VISTNUM"),
+                ("SD1078", "PROCCUR", "PROCCUR, 0"),
+            ):
+                source = Path(directory) / f"{rule_id.lower()}.xlsx"
+                workbook = Workbook()
+                worksheet = workbook.active
+                worksheet.title = "Issue Details"
+                values = (
+                    "DS",
+                    42,
+                    16,
+                    "VARIABLE",
+                    values_text,
+                    rule_id,
+                    "Model permissible variable added into standard domain",
+                    "Low",
+                    "Notice",
+                )
+                for column, value in enumerate(headers, start=2):
+                    worksheet.cell(6, column, value)
+                for column, value in enumerate(values, start=2):
+                    worksheet.cell(7, column, value)
+                workbook.save(source)
+                workbook.close()
+
+                report = self.reader.read(source)
+
+                with self.subTest(rule_id=rule_id):
+                    self.assertEqual(len(report.issues), 1)
+                    self.assertEqual(report.issues[0].rule_id, rule_id)
+                    self.assertEqual(report.issues[0].record, "42")
+                    self.assertEqual(report.issues[0].count, "16")
+                    self.assertEqual(report.diagnostics.ignored_count_present_rows, 0)
+
     def test_requires_exact_issue_details_worksheet_name(self) -> None:
         with self.assertRaisesRegex(
             MissingWorksheetError, "Issue Details.*Available worksheets"

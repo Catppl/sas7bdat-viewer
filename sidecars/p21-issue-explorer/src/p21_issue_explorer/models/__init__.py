@@ -4,7 +4,7 @@ from .comparison import (
     IssueIdentityKey,
     P21ReportComparison,
 )
-from .issue import P21ImportDiagnostics, P21Issue, P21Report
+from .issue import DATASET_LEVEL_RULE_IDS, P21ImportDiagnostics, P21Issue, P21Report
 from .match import (
     CandidateMatch,
     CandidatePath,
@@ -27,6 +27,7 @@ from .view_request import (
 )
 
 __all__ = [
+    "DATASET_LEVEL_RULE_IDS",
     "CandidateMatch",
     "CandidatePath",
     "CandidateRowStyle",

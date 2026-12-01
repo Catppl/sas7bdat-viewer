@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from p21_issue_explorer.integration import SnapshotReader
-from p21_issue_explorer.matching import IssueMatcher
+from p21_issue_explorer.matching import IssueMatcher, RecordMatcher
 from p21_issue_explorer.matching.normalization import (
     canonical_decimal,
     compare_value,
@@ -14,6 +14,7 @@ from p21_issue_explorer.matching.normalization import (
 from p21_issue_explorer.models import (
     ComparisonResult,
     IssueStatus,
+    MatchMode,
     P21Issue,
     summarize_rule,
 )
@@ -133,6 +134,115 @@ class MatchingRuleTests(unittest.TestCase):
         self.assertEqual(result.candidates, ())
         self.assertEqual(result.current_match_count, 0)
         self.assertIn("updated in current data", result.diagnostics[0])
+
+    def test_sd1075_and_sd1076_check_variable_metadata_in_both_modes(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = create_snapshot(
+            Path(temporary.name),
+            "DS",
+            {"DSOCCUR": "character", "VISTNUM": "character"},
+            [{"_source_row": 1, "DSOCCUR": "Y", "VISTNUM": "1"}],
+        )
+        with SnapshotReader().open(root) as snapshot:
+            for rule_id, variable in (("SD1075", "DSOCCUR"), ("SD1076", "VISTNUM")):
+                with self.subTest(rule_id=rule_id):
+                    issue_for_check = P21Issue(
+                        issue_id=rule_id,
+                        sheet_row=7,
+                        dataset="DS",
+                        record="42",
+                        count="16",
+                        variables="VARIABLE",
+                        values=variable,
+                        rule_id=rule_id,
+                        message="Variable not recommended for use",
+                        impact="Medium",
+                        issue_type="Warning",
+                    )
+                    value_result = IssueMatcher().match(issue_for_check, snapshot)
+                    record_result = RecordMatcher().match(issue_for_check, snapshot)
+
+                    for result in (value_result, record_result):
+                        self.assertIs(result.status, IssueStatus.UPDATED)
+                        self.assertEqual(result.candidates, ())
+                        self.assertEqual(result.current_match_count, 0)
+                    self.assertIs(value_result.match_mode, MatchMode.VALUE)
+                    self.assertIs(record_result.match_mode, MatchMode.RECORD)
+
+    def test_sd1078_checks_whether_all_records_are_missing_in_both_modes(self) -> None:
+        issue_for_check = P21Issue(
+            issue_id="sd1078",
+            sheet_row=7,
+            dataset="PR",
+            record="42",
+            count="16",
+            variables="VARIABLE, Length",
+            values="PROCCUR, 0",
+            rule_id="SD1078",
+            message="Permissible variable with missing value for all records",
+            impact="Low",
+            issue_type="Notice",
+        )
+        scenarios = (
+            (
+                "all_missing",
+                {"PROCCUR": "character"},
+                [{"_source_row": 1, "PROCCUR": ""}, {"_source_row": 2, "PROCCUR": None}],
+                IssueStatus.DATASET_ISSUE,
+            ),
+            (
+                "has_value",
+                {"PROCCUR": "character"},
+                [{"_source_row": 1, "PROCCUR": "Y"}],
+                IssueStatus.UPDATED,
+            ),
+            (
+                "missing_variable",
+                {"OTHER": "character"},
+                [{"_source_row": 1, "OTHER": "Y"}],
+                IssueStatus.DATASET_ISSUE,
+            ),
+        )
+        for name, metadata, rows, expected_status in scenarios:
+            with self.subTest(scenario=name):
+                temporary = tempfile.TemporaryDirectory()
+                self.addCleanup(temporary.cleanup)
+                root = create_snapshot(Path(temporary.name), "PR", metadata, rows)
+                with SnapshotReader().open(root) as snapshot:
+                    value_result = IssueMatcher().match(issue_for_check, snapshot)
+                    record_result = RecordMatcher().match(issue_for_check, snapshot)
+
+                for result in (value_result, record_result):
+                    self.assertIs(result.status, expected_status)
+                    self.assertEqual(result.candidates, ())
+                    self.assertEqual(result.current_match_count, 0)
+                self.assertIs(value_result.match_mode, MatchMode.VALUE)
+                self.assertIs(record_result.match_mode, MatchMode.RECORD)
+
+    def test_blank_record_and_count_is_displayed_without_record_matching(self) -> None:
+        result = self._match(
+            {"AETERM": "character"},
+            [{"_source_row": 1, "AETERM": "Headache"}],
+            P21Issue(
+                issue_id="non-row",
+                sheet_row=17,
+                dataset="AE",
+                record="",
+                count="",
+                variables="AETERM",
+                values="Headache",
+                rule_id="NON-ROW-ISSUE",
+                message="Aggregate issue without a record reference",
+                impact="Low",
+                issue_type="Notice",
+            ),
+        )
+
+        self.assertIs(result.status, IssueStatus.DATASET_ISSUE)
+        self.assertEqual(result.candidates, ())
+        self.assertEqual(result.current_match_count, 0)
+        self.assertIn("both blank", result.diagnostics[0])
 
     def test_sd1344_keeps_the_complete_cmdecode_value_as_one_condition(self) -> None:
         temporary = tempfile.TemporaryDirectory()

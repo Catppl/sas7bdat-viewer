@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from p21_issue_explorer.integration import DatasetSnapshot
 from p21_issue_explorer.models import (
+    DATASET_LEVEL_RULE_IDS,
     CandidateMatch,
     CandidatePath,
     ComparisonResult,
@@ -15,7 +16,7 @@ from p21_issue_explorer.models import (
     VariableComparison,
 )
 
-from .normalization import compare_value
+from .normalization import compare_value, is_actual_missing
 from .value_alignment import (
     AlignmentError,
     ValueMapping,
@@ -34,8 +35,6 @@ class MatchCancelled(RuntimeError):
 class IssueMatcher:
     """Pure matching core; it intentionally has no Qt or Viewer dependency."""
 
-    DATASET_VARIABLE_RULE_ID = "TS0012"
-
     def match(
         self,
         issue: P21Issue,
@@ -49,8 +48,10 @@ class IssueMatcher:
                 f"Issue domain {issue.dataset!r} does not match snapshot domain "
                 f"{snapshot.manifest.domain!r}.",
             )
-        if issue.rule_id.casefold() == self.DATASET_VARIABLE_RULE_ID.casefold():
-            return self._match_dataset_variable_issue(issue, snapshot)
+        if issue.rule_id.casefold() in DATASET_LEVEL_RULE_IDS:
+            return self._match_dataset_variable_issue(issue, snapshot, cancelled)
+        if not issue.record.strip() and not issue.count.strip():
+            return self._non_row_issue(issue)
         try:
             classified = classify_variables(issue.variables, snapshot)
         except AlignmentError as error:
@@ -151,36 +152,76 @@ class IssueMatcher:
         )
 
     @staticmethod
+    def _non_row_issue(issue: P21Issue) -> IssueMatchResult:
+        return IssueMatchResult(
+            issue=issue,
+            status=IssueStatus.DATASET_ISSUE,
+            diagnostics=(
+                "P21 Record and Count are both blank; current records were not matched.",
+            ),
+        )
+
+    @staticmethod
     def _match_dataset_variable_issue(
-        issue: P21Issue, snapshot: DatasetSnapshot
+        issue: P21Issue,
+        snapshot: DatasetSnapshot,
+        cancelled: Callable[[], bool] | None = None,
     ) -> IssueMatchResult:
         try:
-            metadata_fields = tuple(
-                field.strip().casefold() for field in issue.variables.split(",")
-            )
-            metadata_values = tuple(value.strip() for value in issue.values.split(","))
-            dataset_index = metadata_fields.index("dataset")
-            variable_index = metadata_fields.index("variable")
-            target_dataset = metadata_values[dataset_index]
-            target_variable = metadata_values[variable_index]
+            rule_id = issue.rule_id.casefold()
+            if rule_id in {"sd1075", "sd1076"}:
+                target_dataset = issue.dataset.strip()
+                target_variable = issue.values.strip()
+            elif rule_id == "sd1078":
+                target_dataset = issue.dataset.strip()
+                target_variable = issue.values.split(",", 1)[0].strip()
+            else:
+                metadata_fields = tuple(
+                    field.strip().casefold() for field in issue.variables.split(",")
+                )
+                metadata_values = tuple(
+                    value.strip() for value in issue.values.split(",")
+                )
+                dataset_index = metadata_fields.index("dataset")
+                variable_index = metadata_fields.index("variable")
+                target_dataset = metadata_values[dataset_index]
+                target_variable = metadata_values[variable_index]
             if not target_dataset or not target_variable:
-                raise ValueError("DATASET and VARIABLE values must not be blank")
+                raise ValueError("Dataset and variable values must not be blank")
         except (ValueError, IndexError) as error:
             return IssueMatcher._cannot_evaluate(
                 issue,
-                f"TS0012 metadata fields cannot be read: {error}.",
+                f"{issue.rule_id} metadata fields cannot be read: {error}.",
             )
 
         if target_dataset.casefold() != snapshot.manifest.domain.casefold():
             return IssueMatcher._cannot_evaluate(
                 issue,
-                f"TS0012 targets dataset {target_dataset!r}, but the current "
+                f"{issue.rule_id} targets dataset {target_dataset!r}, but the current "
                 f"snapshot is {snapshot.manifest.domain!r}.",
             )
         variable_exists = any(
             variable.name.casefold() == target_variable.casefold()
             for variable in snapshot.manifest.variables
         )
+        if variable_exists and issue.rule_id.casefold() == "sd1078":
+            variable = snapshot.variable(target_variable)
+            assert variable is not None
+            has_non_missing_value = False
+            for index, record in enumerate(snapshot.records([variable.name])):
+                if index % 512 == 0 and cancelled is not None and cancelled():
+                    raise MatchCancelled()
+                if not is_actual_missing(record.get(variable.name), variable.sas_type):
+                    has_non_missing_value = True
+                    break
+            if not has_non_missing_value:
+                return IssueMatchResult(
+                    issue=issue,
+                    status=IssueStatus.DATASET_ISSUE,
+                    diagnostics=(
+                        f"{target_dataset} dataset variable {target_variable} is missing for all current records.",
+                    ),
+                )
         if variable_exists:
             return IssueMatchResult(
                 issue=issue,
@@ -188,7 +229,7 @@ class IssueMatcher:
                 diagnostics=(
                     (
                         f"{target_dataset} dataset contains variable {target_variable}; "
-                        "the TS0012 issue is updated in current data."
+                        f"the {issue.rule_id} issue is updated in current data."
                     ),
                 ),
             )

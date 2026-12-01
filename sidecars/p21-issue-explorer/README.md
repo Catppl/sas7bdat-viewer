@@ -5,7 +5,8 @@ This package is the optional P21 Issue Explorer process. It remains independent 
 - synthetic report and current-data contracts;
 - exact `Issue Details` worksheet selection;
 - required-header discovery within the first 100 rows;
-- first-version `Count`/`Record` eligibility filtering;
+- first-version `Count`/`Record` eligibility filtering with dataset-level rule exceptions;
+- dataset-level metadata checks for TS0012, SD1075, SD1076, and SD1078 without record candidates;
 - typed issue and import diagnostics models;
 - standalone import/domain UI with background report loading;
 - versioned Dataset Snapshot v1 validation and read-only SQLite access;

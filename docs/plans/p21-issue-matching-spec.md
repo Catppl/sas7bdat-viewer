@@ -60,6 +60,8 @@ Record is blank OR Count is blank
 
 `Record` 为空的 issue 可以是 record-level codelist issue，也可以是 dataset-level issue；具体是否生成 records 由 Rule ID 的匹配类型决定。
 
+普通 issue 如果 `Record` 和 `Count` 都为空，则作为 non-row issue 直接展示，不解析或匹配 `Dataset + Variables + Values`，不生成 candidate records 或 WHERE。dataset-level rule（TS0012、SD1075、SD1076、SD1078）优先使用各自的 metadata 规则。
+
 每条 issue 生成内部 `issue_id`：
 
 ```text
@@ -95,7 +97,40 @@ Values:    AE, AESEV
 
 P21 `Record` 只作为 report 参考行号。TS0012 的结果不打开 SAS Viewer 的 matched-record view，也不产生 Domain Excel 的 record rows。
 
-### 4.1 解析
+### 4.1 SD1075/SD1076 数据集变量建议 issue
+
+`SD1075` 和 `SD1076` 表示指定数据集中的变量不推荐使用，不是 record-level issue。其典型布局为：
+
+```text
+Dataset:   DS
+Variables: VARIABLE
+Values:    DSOCCUR
+```
+
+程序使用 issue 的 `Dataset` 和 `Values` 中的变量名检查当前 snapshot metadata。`Record` 和 `Count` 不参与导入、匹配或状态判断；即使两者都有值，该 issue 也必须进入两种匹配模式。
+
+- 变量不存在：显示 `Dataset Issue`，不匹配 records、不生成 WHERE。
+- 变量已存在：显示 `Updated in Current Data`，不匹配 records、不生成 WHERE。
+- 两种模式都保留该 issue，但都不生成 candidate records。
+
+### 4.2 SD1078 全记录缺失值 issue
+
+`SD1078` 表示指定变量在当前数据集的所有 records 中都是缺失值。其典型布局为：
+
+```text
+Dataset:   PR
+Variables: Variable, Length
+Values:    PROCCUR, 0
+```
+
+程序使用 issue 的 Dataset 和 Values 第一个字段作为目标变量。`Record`、`Count` 和 Values 中的长度字段不参与判断。
+
+- 目标变量不存在：显示 `Dataset Issue`。
+- 目标变量存在且所有 records 都是 SAS missing：显示 `Dataset Issue`，说明问题仍存在。
+- 目标变量存在且至少一个 record 为非缺失：显示 `Updated in Current Data`。
+- 两种模式都保留该 issue，但不生成 candidate records 或 WHERE。
+
+### 4.3 解析
 
 `Variables` 按逗号拆分，逐项去除首尾空格，并保留原顺序。变量名按 SAS 变量名不区分大小写比较。
 

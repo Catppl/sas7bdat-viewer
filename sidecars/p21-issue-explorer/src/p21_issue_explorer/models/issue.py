@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+DATASET_LEVEL_RULE_IDS = frozenset({"ts0012", "sd1075", "sd1076", "sd1078"})
+
 
 @dataclass(frozen=True, slots=True)
 class P21Issue:
