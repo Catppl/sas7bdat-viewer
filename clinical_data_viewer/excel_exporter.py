@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -40,6 +40,7 @@ class ExcelExportView:
     manual_highlights: tuple[tuple[int, str], ...] = ()
     comparison_rows: frozenset[int] = frozenset()
     comparison_columns: frozenset[str] = frozenset()
+    display_encodings: dict[str, str] = field(default_factory=dict)
 
 
 def _metadata_selected(view: ExcelExportView) -> list[str]:
@@ -127,18 +128,25 @@ class ExcelExporter:
     def estimate_bytes(self, view: ExcelExportView) -> tuple[int, int]:
         """Estimate the uncompressed data payload; this is not XLSX file size."""
         columns = _selected(view)
-        where = DataStore._where_clause(view.handle.metadata, view.compiled_filter)
-        select = ", ".join(quote_identifier(column) for column in columns)
+        display_encodings = view.display_encodings
+        effective_filter = DataStore._filter_with_display_encodings(
+            view.handle.metadata, view.compiled_filter, display_encodings
+        )
+        where = DataStore._where_clause(view.handle.metadata, effective_filter)
+        select = ", ".join(
+            DataStore._display_expression(column, display_encodings)[0]
+            for column in columns
+        )
         with closing(_connect(view)) as connection:
             count = int(
                 connection.execute(
                     f"SELECT count(*) FROM dataset{where}",
-                    view.compiled_filter.parameters,
+                    effective_filter.parameters,
                 ).fetchone()[0]
             )
             sample = connection.execute(
                 f"SELECT {select} FROM dataset{where} LIMIT 200",
-                view.compiled_filter.parameters,
+                effective_filter.parameters,
             ).fetchall()
         if not sample:
             return count, 0
@@ -162,17 +170,28 @@ class ExcelExporter:
         variables = {
             variable.name: variable for variable in view.handle.metadata.variables
         }
-        where = DataStore._where_clause(view.handle.metadata, view.compiled_filter)
+        display_encodings = view.display_encodings
+        effective_filter = DataStore._filter_with_display_encodings(
+            view.handle.metadata, view.compiled_filter, display_encodings
+        )
+        where = DataStore._where_clause(view.handle.metadata, effective_filter)
         metadata = view.handle.metadata
         extra = [
             name
             for name in (metadata.diff_columns_column, metadata.row_warning_column)
             if name
         ]
-        select = ", ".join(
-            quote_identifier(name) for name in ["_source_row", *selected, *extra]
+        selected_sql = ", ".join(
+            DataStore._display_expression(name, display_encodings)[0]
+            for name in selected
         )
-        sql = f"SELECT {select} FROM dataset{where}{order_clause(view.sort, metadata)}"
+        select = ", ".join([quote_identifier("_source_row"), selected_sql, *(
+            quote_identifier(name) for name in extra
+        )])
+        sql = (
+            f"SELECT {select} FROM dataset"
+            f"{where}{order_clause(view.sort, metadata, display_encodings)}"
+        )
         manual = dict(view.manual_highlights)
         notify = progress or (lambda _message: None)
         exported = 0
@@ -186,7 +205,7 @@ class ExcelExporter:
                 count = int(
                     connection.execute(
                         f"SELECT count(*) FROM dataset{where}",
-                        view.compiled_filter.parameters,
+                        effective_filter.parameters,
                     ).fetchone()[0]
                 )
                 if count >= EXCEL_MAX_ROWS:
@@ -267,7 +286,7 @@ class ExcelExporter:
                     widths = [len(name) for name in selected]
                     for col, name in enumerate(selected):
                         data.write_string(0, col, name, title)
-                    cursor = connection.execute(sql, view.compiled_filter.parameters)
+                    cursor = connection.execute(sql, effective_filter.parameters)
                     while batch := cursor.fetchmany(2_000):
                         for record in batch:
                             exported += 1

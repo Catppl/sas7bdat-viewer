@@ -27,11 +27,38 @@ def _validated_columns(
     return requested
 
 
-def order_clause(sort: SortSpec | None, metadata: DatasetMetadata) -> str:
-    return f" ORDER BY {order_expression(sort, metadata)}"
+def _display_expression_sql(
+    column: str,
+    display_encodings: dict[str, str],
+    table_reference: str = "dataset",
+) -> str:
+    quoted = quote_identifier(column)
+    if not display_encodings or column not in display_encodings:
+        return f"{table_reference}.{quoted}" if table_reference else quoted
+    variable_literal = "'" + column.replace("'", "''") + "'"
+    row_reference = f"{table_reference}._source_row" if table_reference else "_source_row"
+    value_reference = f"{table_reference}.{quoted}" if table_reference else quoted
+    return (
+        "COALESCE((SELECT value FROM display_encoding_overrides "
+        f"AS override WHERE override._source_row = {row_reference} "
+        f"AND override.variable = {variable_literal}), {value_reference})"
+    )
 
 
-def order_expression(sort: SortSpec | None, metadata: DatasetMetadata) -> str:
+def order_clause(
+    sort: SortSpec | None,
+    metadata: DatasetMetadata,
+    display_encodings: dict[str, str] | None = None,
+) -> str:
+    return f" ORDER BY {order_expression(sort, metadata, display_encodings)}"
+
+
+def order_expression(
+    sort: SortSpec | None,
+    metadata: DatasetMetadata,
+    display_encodings: dict[str, str] | None = None,
+) -> str:
+    display_encodings = display_encodings or {}
     if metadata.pair_id_column and metadata.side_order_column:
         pair = quote_identifier(metadata.pair_id_column)
         side = quote_identifier(metadata.side_order_column)
@@ -40,11 +67,11 @@ def order_expression(sort: SortSpec | None, metadata: DatasetMetadata) -> str:
         allowed = {variable.name for variable in metadata.variables}
         if sort.variable not in allowed:
             raise ValueError(f"Unknown sort variable: {sort.variable}")
-        column = quote_identifier(sort.variable)
+        column = _display_expression_sql(sort.variable, display_encodings, "paired")
         direction = "ASC" if sort.ascending else "DESC"
         # Sort pairs by their Main value while preserving Main -> QC adjacency.
         pair_value = (
-            f"(SELECT paired.{column} FROM dataset AS paired "
+            f"(SELECT {column} FROM dataset AS paired "
             f"WHERE paired.{pair} = dataset.{pair} "
             f"ORDER BY paired.{side} ASC LIMIT 1)"
         )
@@ -55,10 +82,44 @@ def order_expression(sort: SortSpec | None, metadata: DatasetMetadata) -> str:
     if sort.variable not in allowed:
         raise ValueError(f"Unknown sort variable: {sort.variable}")
     direction = "ASC" if sort.ascending else "DESC"
-    return f"{quote_identifier(sort.variable)} {direction}, _source_row ASC"
+    column = _display_expression_sql(sort.variable, display_encodings)
+    return f"{column} {direction}, _source_row ASC"
 
 
 class DataStore:
+    @staticmethod
+    def _display_expression(
+        column: str,
+        display_encodings: dict[str, str],
+        table_reference: str = "dataset",
+    ) -> tuple[str, tuple[str, ...]]:
+        return _display_expression_sql(column, display_encodings, table_reference), ()
+
+    @classmethod
+    def _filter_with_display_encodings(
+        cls,
+        metadata: DatasetMetadata,
+        compiled_filter: CompiledFilter,
+        display_encodings: dict[str, str],
+    ) -> CompiledFilter:
+        sql = compiled_filter.sql
+        overlay_parameters: list[str] = []
+        for variable in metadata.variables:
+            if variable.name not in display_encodings:
+                continue
+            quoted = quote_identifier(variable.name)
+            if quoted not in sql:
+                continue
+            expression, parameters = cls._display_expression(
+                variable.name, display_encodings
+            )
+            occurrences = sql.count(quoted)
+            sql = sql.replace(quoted, expression)
+            overlay_parameters.extend(parameters * occurrences)
+        return CompiledFilter(
+            sql, tuple(overlay_parameters) + compiled_filter.parameters
+        )
+
     @staticmethod
     def _where_clause(
         metadata: DatasetMetadata, compiled_filter: CompiledFilter
@@ -87,7 +148,10 @@ class DataStore:
     ) -> PageResult:
         selected = _validated_columns(columns, metadata)
         display_encodings = display_encodings or {}
-        where = self._where_clause(metadata, compiled_filter)
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
+        where = self._where_clause(metadata, effective_filter)
         with closing(
             sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
@@ -97,23 +161,21 @@ class DataStore:
                 filtered_count = int(
                     connection.execute(
                         f"SELECT count(*) FROM dataset{where}",
-                        compiled_filter.parameters,
+                        effective_filter.parameters,
                     ).fetchone()[0]
                 )
             display_parameters: list[str] = []
             selected_expressions: list[str] = []
             for column in selected:
-                quoted = quote_identifier(column)
-                if column in display_encodings:
-                    selected_expressions.append(
-                        "COALESCE((SELECT value FROM display_encoding_overrides "
-                        "AS override WHERE override._source_row = dataset._source_row "
-                        "AND override.variable = ?), "
-                        f"{quoted}) AS {quoted}"
-                    )
-                    display_parameters.append(column)
-                else:
-                    selected_expressions.append(quoted)
+                expression, parameters = self._display_expression(
+                    column, display_encodings
+                )
+                selected_expressions.append(
+                    f"{expression} AS {quote_identifier(column)}"
+                    if column in display_encodings
+                    else expression
+                )
+                display_parameters.extend(parameters)
             select = "_source_row, " + ", ".join(selected_expressions)
             include_highlights = bool(metadata.diff_columns_column)
             if include_highlights:
@@ -124,12 +186,15 @@ class DataStore:
             include_decimal_bases = bool(metadata.decimal_base_column)
             if include_decimal_bases:
                 select += ", " + quote_identifier(metadata.decimal_base_column or "")
-            sql = f"SELECT {select} FROM dataset{where}{order_clause(sort, metadata)} LIMIT ? OFFSET ?"
+            sql = (
+                f"SELECT {select} FROM dataset"
+                f"{where}{order_clause(sort, metadata, display_encodings)} LIMIT ? OFFSET ?"
+            )
             raw_rows = connection.execute(
                 sql,
                 (
                     *display_parameters,
-                    *compiled_filter.parameters,
+                    *effective_filter.parameters,
                     int(limit),
                     int(offset),
                 ),
@@ -179,12 +244,17 @@ class DataStore:
         compiled_filter: CompiledFilter,
         sort: SortSpec | None,
         source_row: int,
+        display_encodings: dict[str, str] | None = None,
     ) -> int | None:
-        where = self._where_clause(metadata, compiled_filter)
+        display_encodings = display_encodings or {}
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
+        where = self._where_clause(metadata, effective_filter)
         sql = (
             "WITH current_view AS ("
             f"SELECT _source_row, ROW_NUMBER() OVER (ORDER BY "
-            f"{order_expression(sort, metadata)}) - 1 AS _view_row "
+            f"{order_expression(sort, metadata, display_encodings)}) - 1 AS _view_row "
             f"FROM dataset{where}) "
             "SELECT _view_row FROM current_view WHERE _source_row = ?"
         )
@@ -192,7 +262,7 @@ class DataStore:
             sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
             row = connection.execute(
-                sql, (*compiled_filter.parameters, int(source_row))
+                sql, (*effective_filter.parameters, int(source_row))
             ).fetchone()
         return None if row is None else int(row[0])
 
@@ -203,16 +273,26 @@ class DataStore:
         compiled_filter: CompiledFilter,
         sort: SortSpec | None,
         view_row: int,
+        display_encodings: dict[str, str] | None = None,
     ) -> tuple[str, int] | None:
         side = metadata.compare_side_column
         source_obs = metadata.source_obs_column
         if side is None or source_obs is None:
             return None
-        where = self._where_clause(metadata, compiled_filter)
+        display_encodings = display_encodings or {}
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
+        where = self._where_clause(metadata, effective_filter)
+        side_expression = self._display_expression(side, display_encodings)[0]
+        source_obs_expression = self._display_expression(
+            source_obs, display_encodings
+        )[0]
         sql = (
             "WITH current_view AS ("
-            f"SELECT ROW_NUMBER() OVER (ORDER BY {order_expression(sort, metadata)}) - 1 "
-            f"AS _view_row, {quote_identifier(side)}, {quote_identifier(source_obs)} "
+            f"SELECT ROW_NUMBER() OVER (ORDER BY "
+            f"{order_expression(sort, metadata, display_encodings)}) - 1 "
+            f"AS _view_row, {side_expression}, {source_obs_expression} "
             f"FROM dataset{where}) "
             "SELECT * FROM current_view WHERE _view_row = ?"
         )
@@ -220,7 +300,7 @@ class DataStore:
             sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
             row = connection.execute(
-                sql, (*compiled_filter.parameters, int(view_row))
+                sql, (*effective_filter.parameters, int(view_row))
             ).fetchone()
         if row is None or row[2] is None:
             return None
@@ -234,19 +314,28 @@ class DataStore:
         sort: SortSpec | None,
         view_row: int,
         columns: list[str] | tuple[str, ...],
+        display_encodings: dict[str, str] | None = None,
     ) -> tuple[object, ...] | None:
         selected = _validated_columns(columns, metadata)
-        where = self._where_clause(metadata, compiled_filter)
-        select = ", ".join(quote_identifier(column) for column in selected)
+        display_encodings = display_encodings or {}
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
+        where = self._where_clause(metadata, effective_filter)
+        select = ", ".join(
+            self._display_expression(column, display_encodings)[0]
+            for column in selected
+        )
         sql = (
-            f"SELECT {select} FROM dataset{where}{order_clause(sort, metadata)} "
+            f"SELECT {select} FROM dataset{where}"
+            f"{order_clause(sort, metadata, display_encodings)} "
             "LIMIT 1 OFFSET ?"
         )
         with closing(
             sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
             row = connection.execute(
-                sql, (*compiled_filter.parameters, int(view_row))
+                sql, (*effective_filter.parameters, int(view_row))
             ).fetchone()
         return None if row is None else tuple(row)
 
@@ -261,12 +350,21 @@ class DataStore:
         start_row: int,
         *,
         forward: bool = True,
+        display_encodings: dict[str, str] | None = None,
     ) -> FindResult | None:
         selected = _validated_columns(columns, metadata)
         if not text:
             return None
-        where = self._where_clause(metadata, compiled_filter)
-        select = ", ".join(quote_identifier(column) for column in selected)
+        display_encodings = display_encodings or {}
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
+        where = self._where_clause(metadata, effective_filter)
+        select = ", ".join(
+            f"{self._display_expression(column, display_encodings)[0]} AS "
+            f"{quote_identifier(column)}"
+            for column in selected
+        )
         matches = " OR ".join(
             f"instr(lower(CAST(COALESCE({quote_identifier(column)}, '') AS TEXT)), "
             "lower(?)) > 0"
@@ -276,7 +374,8 @@ class DataStore:
         direction = "ASC" if forward else "DESC"
         sql = (
             "WITH current_view AS ("
-            f"SELECT ROW_NUMBER() OVER (ORDER BY {order_expression(sort, metadata)}) - 1 "
+            f"SELECT ROW_NUMBER() OVER (ORDER BY "
+            f"{order_expression(sort, metadata, display_encodings)}) - 1 "
             f"AS _view_row, {select} FROM dataset{where}"
             ") "
             f"SELECT * FROM current_view WHERE _view_row {comparison} ? "
@@ -285,7 +384,7 @@ class DataStore:
 
         def query(connection: sqlite3.Connection, boundary: int):
             parameters = (
-                *compiled_filter.parameters,
+                *effective_filter.parameters,
                 boundary,
                 *(text for _column in selected),
             )
@@ -316,7 +415,12 @@ class DataStore:
         compiled_filter: CompiledFilter,
         *,
         limit: int = 2_000,
+        display_encodings: dict[str, str] | None = None,
     ) -> DistinctValuesResult:
+        display_encodings = display_encodings or {}
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
         variable_by_name = {
             variable.name.upper(): variable for variable in metadata.variables
         }
@@ -324,21 +428,29 @@ class DataStore:
             variable = variable_by_name[variable_name.upper()]
         except KeyError as error:
             raise ValueError(f"Unknown variable: {variable_name}") from error
-        column = quote_identifier(variable.name)
-        where = self._where_clause(metadata, compiled_filter)
+        column, column_parameters = self._display_expression(
+            variable.name, display_encodings
+        )
+        where = self._where_clause(metadata, effective_filter)
+        missing_column, missing_parameters = self._display_expression(
+            variable.name, display_encodings
+        )
         missing = (
-            f"({column} IS NULL OR {column} = '')"
+            f"({missing_column} IS NULL OR {missing_column} = '')"
             if variable.kind == "character"
-            else f"{column} IS NULL"
+            else f"{missing_column} IS NULL"
+        )
+        missing_parameter_values = missing_parameters * (
+            2 if variable.kind == "character" else 1
         )
         if compiled_filter.sql and metadata.pair_id_column:
             pair = quote_identifier(metadata.pair_id_column)
             nonmissing_where = (
                 f" WHERE {pair} IN (SELECT DISTINCT {pair} FROM dataset WHERE "
-                f"{compiled_filter.sql}) AND NOT ({missing})"
+                f"{effective_filter.sql}) AND NOT ({missing})"
             )
-        elif compiled_filter.sql:
-            nonmissing_where = f" WHERE ({compiled_filter.sql}) AND NOT ({missing})"
+        elif effective_filter.sql:
+            nonmissing_where = f" WHERE ({effective_filter.sql}) AND NOT ({missing})"
         else:
             nonmissing_where = f" WHERE NOT ({missing})"
         with closing(
@@ -348,20 +460,29 @@ class DataStore:
                 connection.execute(
                     "SELECT count(*) FROM ("
                     f"SELECT DISTINCT {column} FROM dataset{nonmissing_where})",
-                    compiled_filter.parameters,
+                    (
+                        *column_parameters,
+                        *effective_filter.parameters,
+                        *missing_parameter_values,
+                    ),
                 ).fetchone()[0]
             )
             has_missing = bool(
                 connection.execute(
                     f"SELECT EXISTS(SELECT 1 FROM dataset{where} "
                     f"{'AND' if where else 'WHERE'} {missing} LIMIT 1)",
-                    compiled_filter.parameters,
+                    (*effective_filter.parameters, *missing_parameter_values),
                 ).fetchone()[0]
             )
             rows = connection.execute(
                 f"SELECT DISTINCT {column} FROM dataset{nonmissing_where} "
-                f"ORDER BY {column} LIMIT ?",
-                (*compiled_filter.parameters, limit),
+                "ORDER BY 1 LIMIT ?",
+                (
+                    *column_parameters,
+                    *effective_filter.parameters,
+                    *missing_parameter_values,
+                    limit,
+                ),
             ).fetchall()
         return DistinctValuesResult(
             tuple(row[0] for row in rows),
@@ -377,6 +498,7 @@ class DataStore:
         compiled_filter: CompiledFilter,
         sort: SortSpec | None,
         view_rows: list[int] | tuple[int, ...],
+        display_encodings: dict[str, str] | None = None,
     ) -> RowComparisonResult:
         requested = sorted({int(row) for row in view_rows})
         if len(requested) < 2:
@@ -384,12 +506,20 @@ class DataStore:
         if len(requested) > 20:
             raise ValueError("Row comparison supports at most 20 rows at a time.")
         columns = [variable.name for variable in metadata.variables]
-        select = ", ".join(quote_identifier(column) for column in columns)
-        where = self._where_clause(metadata, compiled_filter)
+        display_encodings = display_encodings or {}
+        effective_filter = self._filter_with_display_encodings(
+            metadata, compiled_filter, display_encodings
+        )
+        select = ", ".join(
+            self._display_expression(column, display_encodings)[0]
+            for column in columns
+        )
+        where = self._where_clause(metadata, effective_filter)
         placeholders = ", ".join("?" for _row in requested)
         sql = (
             "WITH current_view AS ("
-            f"SELECT ROW_NUMBER() OVER (ORDER BY {order_expression(sort, metadata)}) - 1 "
+            f"SELECT ROW_NUMBER() OVER (ORDER BY "
+            f"{order_expression(sort, metadata, display_encodings)}) - 1 "
             f"AS _view_row, {select} FROM dataset{where}"
             ") SELECT * FROM current_view WHERE _view_row IN ("
             f"{placeholders}) ORDER BY _view_row"
@@ -398,7 +528,7 @@ class DataStore:
             sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
         ) as connection:
             rows = connection.execute(
-                sql, (*compiled_filter.parameters, *requested)
+                sql, (*effective_filter.parameters, *requested)
             ).fetchall()
         compared = tuple(ComparedRow(int(row[0]), tuple(row[1:])) for row in rows)
         differing: list[str] = []

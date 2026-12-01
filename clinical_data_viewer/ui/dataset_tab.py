@@ -649,6 +649,9 @@ class DatasetTab(QWidget):
         previous_sort = self.model.sort_spec
         self.handle = handle
         self.cache_failed = False
+        # Encoding overlays belong to the previous cache and cannot be reused
+        # after reload creates a new dataset database.
+        self.display_encodings.clear()
         self.xpt_submission_warning.setText(xpt_submission_warning_text(handle))
         self.xpt_submission_warning.setVisible(bool(self.xpt_submission_warning.text()))
         self.visible_columns = visible_columns

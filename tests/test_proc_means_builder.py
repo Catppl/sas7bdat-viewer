@@ -72,6 +72,45 @@ def make_source(root: Path) -> DatasetHandle:
 
 
 class ProcMeansBuilderTests(unittest.TestCase):
+    def test_grouped_proc_means_uses_column_encoding_for_groups_and_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = make_source(root)
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute(
+                    "CREATE TABLE display_encoding_overrides ("
+                    "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                    "value TEXT, encoding TEXT NOT NULL, "
+                    "PRIMARY KEY (_source_row, variable))"
+                )
+                connection.executemany(
+                    "INSERT INTO display_encoding_overrides "
+                    "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                    [(1, "PARAMCD", "日本語", "UTF-8"),
+                     (2, "PARAMCD", "日本語", "UTF-8"),
+                     (3, "PARAMCD", "日本語", "UTF-8")],
+                )
+                connection.commit()
+            manager = TempManager(root / "temp")
+            compiled = FilterEngine(VARIABLES).compile('PARAMCD = "日本語"')
+            config = ProcMeansConfig(
+                ("AVAL",),
+                ("PARAMCD",),
+                (),
+                ("n", "mean"),
+                compiled,
+                'PARAMCD = "日本語"',
+            )
+            result = ProcMeansEngine(manager).run(
+                source, config, display_encodings={"PARAMCD": "UTF-8"}
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                rows = connection.execute(
+                    'SELECT "PARAMCD", "N", "MEAN" FROM dataset'
+                ).fetchall()
+            self.assertEqual(rows, [("日本語", 2, 1.55)])
+            manager.cleanup()
+
     def test_grouped_long_result_missing_groups_precision_csv_and_json(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

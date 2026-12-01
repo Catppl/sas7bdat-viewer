@@ -276,7 +276,10 @@ class ProcMeansController(AnalysisModuleController):
         self._host.submit_analysis_task(
             builder,
             lambda worker: self._proc_means_engine.run(
-                source_handle, config, worker.report
+                source_handle,
+                config,
+                worker.report,
+                source_tab.display_encodings,
             ),
             completed,
             failed,
@@ -322,6 +325,7 @@ class ProcMeansController(AnalysisModuleController):
                 result_sort,
                 view_row,
                 lookup_columns,
+                tab.display_encodings,
             )
             if values is None:
                 raise ValueError("The selected PROC MEANS result row no longer exists.")

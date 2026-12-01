@@ -189,11 +189,11 @@ class SasDatasetReader:
         encoding: str,
         progress: ProgressCallback | None = None,
     ) -> None:
-        """Decode one character column into a session-only display overlay.
+        """Decode one character column into a session-only value overlay.
 
-        The normal dataset cache is deliberately left untouched.  This keeps the
-        selected encoding a viewer presentation choice rather than changing the
-        values used by WHERE clauses, analyses, or generated SAS programs.
+        The normal dataset cache remains untouched.  Viewer queries, filters,
+        sorting, exports, and in-app analyses can opt into this overlay while
+        generated SAS programs continue to reference the original source data.
         """
         if handle.temporary_path.suffix.lower() != ".sas7bdat":
             raise ValueError("Column encoding overrides are supported for SAS7BDAT files only.")

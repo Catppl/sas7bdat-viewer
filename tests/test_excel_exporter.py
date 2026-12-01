@@ -134,6 +134,35 @@ class ExcelExporterTests(unittest.TestCase):
             self.assertEqual(fill_color(book, data, "A3"), "FFE8DDFF")
             self.assertNotIn("xl/worksheets/_rels", book.namelist())
 
+    def test_export_uses_display_encoding_for_filter_and_values(self) -> None:
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.execute(
+                "CREATE TABLE display_encoding_overrides ("
+                "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                "value TEXT, encoding TEXT NOT NULL, "
+                "PRIMARY KEY (_source_row, variable))"
+            )
+            connection.execute(
+                "INSERT INTO display_encoding_overrides "
+                "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                (1, "NAME", "日本語", "UTF-8"),
+            )
+            connection.commit()
+        view = ExcelExportView(
+            self.view.handle,
+            ("NAME", "AGE"),
+            FilterEngine(self.view.handle.metadata.variables).compile(
+                'NAME = "日本語"'
+            ),
+            None,
+            display_encodings={"NAME": "UTF-8"},
+        )
+        destination = self.root / "encoded.xlsx"
+        self.assertEqual(ExcelExporter().export(view, destination), 1)
+        with ZipFile(destination) as book:
+            data = sheet(book, 3)
+            self.assertEqual(value(data, "A2"), "日本語")
+
     def test_invalid_output_keeps_existing_destination(self) -> None:
         destination = self.root / "existing.xlsx"
         destination.write_bytes(b"original")

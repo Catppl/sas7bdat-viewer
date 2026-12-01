@@ -131,6 +131,7 @@ class DataStoreExportTests(unittest.TestCase):
                 [
                     (1, "ARMCD", "日本語", "SHIFT_JIS"),
                     (2, "ARMCD", "用語", "SHIFT_JIS"),
+                    (1, "AESER", "はい", "SHIFT_JIS"),
                 ],
             )
             connection.commit()
@@ -148,6 +149,104 @@ class DataStoreExportTests(unittest.TestCase):
             result.rows,
             (("101-001", "日本語"), ("101-002", "用語"), ("101-004", "XX")),
         )
+
+        japanese_filter = FilterEngine(self.metadata.variables).compile(
+            'AESER = "Y" AND ARMCD = "日本語"'
+        )
+        filtered = DataStore().query_page(
+            self.database,
+            self.metadata,
+            ["USUBJID", "ARMCD"],
+            japanese_filter,
+            None,
+            0,
+            500,
+            display_encodings={"ARMCD": "SHIFT_JIS"},
+        )
+        self.assertEqual(filtered.filtered_count, 1)
+        self.assertEqual(filtered.rows, (("101-001", "日本語"),))
+
+        multi_column = DataStore().query_page(
+            self.database,
+            self.metadata,
+            ["USUBJID", "AESER", "ARMCD"],
+            FilterEngine(self.metadata.variables).compile(
+                'AESER = "はい" AND ARMCD = "日本語"'
+            ),
+            None,
+            0,
+            500,
+            display_encodings={"AESER": "SHIFT_JIS", "ARMCD": "SHIFT_JIS"},
+        )
+        self.assertEqual(multi_column.rows, (("101-001", "はい", "日本語"),))
+
+        distinct = DataStore().distinct_values(
+            self.database,
+            self.metadata,
+            "ARMCD",
+            FilterEngine(self.metadata.variables).compile(""),
+            display_encodings={"ARMCD": "SHIFT_JIS"},
+        )
+        self.assertEqual(set(distinct.values), {"日本語", "用語", "PK2", "XX"})
+        self.assertFalse(distinct.has_missing)
+        self.assertEqual(distinct.total_distinct, 4)
+
+        store = DataStore()
+        display_encodings = {"ARMCD": "SHIFT_JIS"}
+        found = store.find_text(
+            self.database,
+            self.metadata,
+            ["ARMCD"],
+            FilterEngine(self.metadata.variables).compile(""),
+            None,
+            "日本語",
+            -1,
+            display_encodings=display_encodings,
+        )
+        self.assertEqual((found.row_index, found.column_name), (0, "ARMCD"))
+        self.assertEqual(
+            store.view_row_values(
+                self.database,
+                self.metadata,
+                FilterEngine(self.metadata.variables).compile(""),
+                None,
+                0,
+                ["ARMCD"],
+                display_encodings,
+            ),
+            ("日本語",),
+        )
+        self.assertEqual(
+            store.source_row_view_index(
+                self.database,
+                self.metadata,
+                FilterEngine(self.metadata.variables).compile('ARMCD = "日本語"'),
+                None,
+                1,
+                display_encodings,
+            ),
+            0,
+        )
+
+        source = self.root / "encoded.sas7bdat"
+        source.write_bytes(b"fixture")
+        handle = DatasetHandle(source, source, self.database, self.metadata)
+        destination = self.root / "encoded.csv"
+        self.assertEqual(
+            CsvExporter().export(
+                handle,
+                destination,
+                ["USUBJID", "ARMCD"],
+                FilterEngine(self.metadata.variables).compile(""),
+                None,
+                display_encodings=display_encodings,
+            ),
+            4,
+        )
+        with destination.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual(rows[1], ["101-001", "日本語"])
+        self.assertEqual(rows[2], ["101-002", "用語"])
 
     def test_export_contains_only_current_filter_columns_and_sort(self) -> None:
         source = self.root / "adae.sas7bdat"

@@ -61,6 +61,32 @@ class AnalysisAndColumnFilterTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_statistics_filter_uses_display_encoding_overlay(self) -> None:
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.execute(
+                "CREATE TABLE display_encoding_overrides ("
+                "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                "value TEXT, encoding TEXT NOT NULL, "
+                "PRIMARY KEY (_source_row, variable))"
+            )
+            connection.execute(
+                "INSERT INTO display_encoding_overrides "
+                "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                (1, "ARMCD", "日本語", "UTF-8"),
+            )
+            connection.commit()
+        result = calculate_statistics(
+            self.database,
+            self.metadata,
+            "AVAL",
+            FilterEngine(self.metadata.variables).compile('ARMCD = "日本語"'),
+            display_encodings={"ARMCD": "UTF-8"},
+        )
+        self.assertEqual(result.filtered_rows, 1)
+        self.assertEqual(result.subject_count, 1)
+        self.assertEqual(result.values["n"], 1)
+        self.assertEqual(result.values["mean"], 1.0)
+
     def test_column_filter_combines_with_where_and_handles_missing(self) -> None:
         where = FilterEngine(self.metadata.variables).compile('FLAG = "Y"')
         combined = combine_filters(

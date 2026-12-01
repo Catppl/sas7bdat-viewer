@@ -4,8 +4,8 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 
+from ..data_store import DataStore
 from ..domain import DatasetHandle, VariableMetadata
-from ..filter_engine import quote_identifier
 from ..statistics import calculate_value_statistics, observed_decimal_places
 from ..temp_manager import TempManager
 from .models import ProcMeansConfig
@@ -31,11 +31,13 @@ class ProcMeansEngine:
         source: DatasetHandle,
         config: ProcMeansConfig,
         progress: ProgressCallback | None = None,
+        display_encodings: dict[str, str] | None = None,
     ) -> DatasetHandle:
         if not source.cache_complete:
             raise ValueError("The source dataset must finish loading first.")
         config.validate(source.metadata)
         notify = progress or (lambda _message: None)
+        display_encodings = display_encodings or {}
         by_fold = {
             variable.name.casefold(): variable for variable in source.metadata.variables
         }
@@ -52,7 +54,7 @@ class ProcMeansEngine:
         try:
             notify("Determining observed decimal precision…")
             decimal_bases = self._decimal_bases(
-                source, config, analyses, decimal_groups
+                source, config, analyses, decimal_groups, display_encodings
             )
             notify("Calculating grouped PROC MEANS statistics…")
             self._calculate_groups(
@@ -64,6 +66,7 @@ class ProcMeansEngine:
                 decimal_bases,
                 writer,
                 notify,
+                display_encodings,
             )
             notify(f"Finalizing PROC MEANS Result… {writer.row_count:,} rows")
             return writer.finish(result_directory, source)
@@ -73,12 +76,19 @@ class ProcMeansEngine:
             raise
 
     @staticmethod
-    def _where(config: ProcMeansConfig) -> tuple[str, tuple[object, ...]]:
+    def _where(
+        config: ProcMeansConfig,
+        metadata,
+        display_encodings: dict[str, str],
+    ) -> tuple[str, tuple[object, ...]]:
+        compiled_filter = DataStore._filter_with_display_encodings(
+            metadata, config.compiled_filter, display_encodings
+        )
         return (
-            f" WHERE {config.compiled_filter.sql}"
-            if config.compiled_filter.sql
+            f" WHERE {compiled_filter.sql}"
+            if compiled_filter.sql
             else "",
-            config.compiled_filter.parameters,
+            compiled_filter.parameters,
         )
 
     def _decimal_bases(
@@ -87,10 +97,14 @@ class ProcMeansEngine:
         config: ProcMeansConfig,
         analyses: tuple[VariableMetadata, ...],
         decimal_groups: tuple[VariableMetadata, ...],
+        display_encodings: dict[str, str],
     ) -> dict[tuple[str, tuple[object, ...]], int]:
         columns = [*decimal_groups, *analyses]
-        select = ", ".join(quote_identifier(variable.name) for variable in columns)
-        where, parameters = self._where(config)
+        select = ", ".join(
+            DataStore._display_expression(variable.name, display_encodings)[0]
+            for variable in columns
+        )
+        where, parameters = self._where(config, source.metadata, display_encodings)
         bases: dict[tuple[str, tuple[object, ...]], int] = {}
         uri = source.database_path.resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as connection:
@@ -122,6 +136,7 @@ class ProcMeansEngine:
         decimal_bases: dict[tuple[str, tuple[object, ...]], int],
         writer: ProcMeansResultWriter,
         notify: ProgressCallback,
+        display_encodings: dict[str, str],
     ) -> None:
         subject = next(
             (
@@ -134,10 +149,16 @@ class ProcMeansEngine:
         selected = [*groups, *analyses]
         if subject and all(subject.name != variable.name for variable in selected):
             selected.append(subject)
-        select = ", ".join(quote_identifier(variable.name) for variable in selected)
-        where, parameters = self._where(config)
+        select = ", ".join(
+            DataStore._display_expression(variable.name, display_encodings)[0]
+            for variable in selected
+        )
+        where, parameters = self._where(config, source.metadata, display_encodings)
         order = (
-            ", ".join(quote_identifier(variable.name) for variable in groups)
+            ", ".join(
+                DataStore._display_expression(variable.name, display_encodings)[0]
+                for variable in groups
+            )
             + ", _source_row"
             if groups
             else "_source_row"

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from .data_store import DataStore
 from .domain import DatasetMetadata
 from .filter_engine import CompiledFilter, quote_identifier
 
@@ -128,6 +129,7 @@ def calculate_statistics(
     variable_name: str,
     compiled_filter: CompiledFilter,
     confidence: float = 0.95,
+    display_encodings: dict[str, str] | None = None,
 ) -> StatisticsResult:
     variables = {variable.name.upper(): variable for variable in metadata.variables}
     try:
@@ -139,28 +141,36 @@ def calculate_statistics(
     if not 0 < confidence < 1:
         raise ValueError("Confidence level must be between 0 and 1.")
 
+    display_encodings = display_encodings or {}
+    effective_filter = DataStore._filter_with_display_encodings(
+        metadata, compiled_filter, display_encodings
+    )
     column = quote_identifier(variable.name)
-    where = f" WHERE {compiled_filter.sql}" if compiled_filter.sql else ""
+    where = f" WHERE {effective_filter.sql}" if effective_filter.sql else ""
     nonmissing = f"{column} IS NOT NULL"
     filtered_nonmissing = (
-        f"{compiled_filter.sql} AND {nonmissing}" if compiled_filter.sql else nonmissing
+        f"{effective_filter.sql} AND {nonmissing}"
+        if effective_filter.sql
+        else nonmissing
     )
     uri = database_path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as connection:
         filtered_rows = int(
             connection.execute(
-                f"SELECT count(*) FROM dataset{where}", compiled_filter.parameters
+                f"SELECT count(*) FROM dataset{where}", effective_filter.parameters
             ).fetchone()[0]
         )
         rows = connection.execute(
             f"SELECT {column} FROM dataset WHERE {filtered_nonmissing}",
-            compiled_filter.parameters,
+            effective_filter.parameters,
         )
         values = [float(row[0]) for row in rows]
         subject_count: int | None = None
         subject = variables.get("USUBJID")
         if subject is not None:
-            subject_column = quote_identifier(subject.name)
+            subject_column = DataStore._display_expression(
+                subject.name, display_encodings
+            )[0]
             subject_missing = (
                 f"{subject_column} IS NOT NULL AND {subject_column} != ''"
                 if subject.kind == "character"
@@ -171,7 +181,7 @@ def calculate_statistics(
                     "SELECT count(DISTINCT "
                     f"{subject_column}) FROM dataset WHERE {filtered_nonmissing} "
                     f"AND {subject_missing}",
-                    compiled_filter.parameters,
+                    effective_filter.parameters,
                 ).fetchone()[0]
             )
 

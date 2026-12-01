@@ -124,6 +124,11 @@ class MainWindow(QMainWindow):
         self.excel_exporter = ExcelExporter()
         self.pool = QThreadPool.globalInstance()
         self._workers: dict[QWidget, set[Worker]] = {}
+        # Column re-decodes write to the same SQLite overlay.  Queue requests
+        # per dataset so selecting several columns in succession cannot make
+        # concurrent writers overwrite or lock one another.
+        self._pending_column_encoding_requests: dict[DatasetTab, dict[str, str]] = {}
+        self._active_column_encoding_tabs: set[DatasetTab] = set()
         self._closing = False
         self._pending_removals: dict[QWidget, list[Path]] = {}
         self._last_statistics_request: tuple[DatasetTab, str] | None = None
@@ -1851,27 +1856,49 @@ class MainWindow(QMainWindow):
     def _change_column_encoding(
         self, tab: DatasetTab, variable: str, encoding: str
     ) -> None:
-        """Re-decode one character column for this tab's display only."""
+        """Queue a session-only column re-decode for this dataset tab."""
         if self.tabs.indexOf(tab) < 0:
             return
+        requests = self._pending_column_encoding_requests.setdefault(tab, {})
+        requests[variable] = encoding
+        self._start_next_column_encoding(tab)
+
+    def _start_next_column_encoding(self, tab: DatasetTab) -> None:
+        if self.tabs.indexOf(tab) < 0:
+            self._pending_column_encoding_requests.pop(tab, None)
+            self._active_column_encoding_tabs.discard(tab)
+            return
+        if tab in self._active_column_encoding_tabs:
+            return
+        requests = self._pending_column_encoding_requests.get(tab)
+        if not requests:
+            self._pending_column_encoding_requests.pop(tab, None)
+            return
+        variable, encoding = next(iter(requests.items()))
+        del requests[variable]
+        self._active_column_encoding_tabs.add(tab)
+        handle = tab.handle
+
         if encoding:
             def decode(worker: Worker):
                 self.reader.apply_column_encoding_override(
-                    tab.handle, variable, encoding, worker.report
+                    handle, variable, encoding, worker.report
                 )
 
             def completed(_result) -> None:
-                if self.tabs.indexOf(tab) < 0:
-                    return
-                tab.set_display_encoding(variable, encoding)
-                tab.model.reset_query()
-                self._refresh_status(tab)
+                self._finish_column_encoding(
+                    tab, handle, variable, encoding, failed=False
+                )
 
             def failed(message: str, details: str) -> None:
-                self._show_error(
-                    "Column Encoding Failed",
-                    f'Column "{variable}" could not be decoded as {encoding}.',
-                    details or message,
+                self._finish_column_encoding(
+                    tab,
+                    handle,
+                    variable,
+                    encoding,
+                    failed=True,
+                    message=message,
+                    details=details,
                 )
 
             self._submit(tab, decode, completed, failed)
@@ -1879,24 +1906,63 @@ class MainWindow(QMainWindow):
 
         def clear(_worker: Worker):
             self.reader.clear_column_encoding_override(
-                tab.handle.database_path, variable
+                handle.database_path, variable
             )
 
         def completed(_result) -> None:
-            if self.tabs.indexOf(tab) < 0:
-                return
-            tab.set_display_encoding(variable, None)
-            tab.model.reset_query()
-            self._refresh_status(tab)
+            self._finish_column_encoding(
+                tab, handle, variable, encoding, failed=False
+            )
 
         def failed(message: str, details: str) -> None:
-            self._show_error(
-                "Column Encoding Reset Failed",
-                f'Could not reset the display encoding for column "{variable}".',
-                details or message,
+            self._finish_column_encoding(
+                tab,
+                handle,
+                variable,
+                encoding,
+                failed=True,
+                message=message,
+                details=details,
             )
 
         self._submit(tab, clear, completed, failed)
+
+    def _finish_column_encoding(
+        self,
+        tab: DatasetTab,
+        handle: DatasetHandle,
+        variable: str,
+        encoding: str,
+        *,
+        failed: bool,
+        message: str = "",
+        details: str = "",
+    ) -> None:
+        self._active_column_encoding_tabs.discard(tab)
+        if self.tabs.indexOf(tab) < 0:
+            self._pending_column_encoding_requests.pop(tab, None)
+            return
+        if tab.handle is not handle:
+            self._start_next_column_encoding(tab)
+            return
+        if failed:
+            if encoding:
+                self._show_error(
+                    "Column Encoding Failed",
+                    f'Column "{variable}" could not be decoded as {encoding}.',
+                    details or message,
+                )
+            else:
+                self._show_error(
+                    "Column Encoding Reset Failed",
+                    f'Could not reset the display encoding for column "{variable}".',
+                    details or message,
+                )
+        else:
+            tab.set_display_encoding(variable, encoding or None)
+            tab.model.reset_query()
+            self._refresh_status(tab)
+        self._start_next_column_encoding(tab)
 
     def _find_text(
         self,
@@ -1933,6 +1999,7 @@ class MainWindow(QMainWindow):
                 text,
                 start_row,
                 forward=forward,
+                display_encodings=tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error("Find Failed", message, details),
@@ -2002,6 +2069,7 @@ class MainWindow(QMainWindow):
                 compare_tab.compiled_filter,
                 compare_tab.model.sort_spec,
                 view_row,
+                compare_tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2067,6 +2135,7 @@ class MainWindow(QMainWindow):
                 compiled,
                 sort,
                 source_row,
+                source_tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2185,6 +2254,7 @@ class MainWindow(QMainWindow):
                 tab.handle.metadata,
                 variable_name,
                 context_filter,
+                display_encodings=tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2347,6 +2417,7 @@ class MainWindow(QMainWindow):
                 variable_name,
                 compiled,
                 confidence,
+                tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2403,6 +2474,7 @@ class MainWindow(QMainWindow):
                 compiled,
                 sort,
                 rows,
+                tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2459,6 +2531,7 @@ class MainWindow(QMainWindow):
         editor_was_dirty = tab.where_editor_is_dirty()
         applied_where = tab.applied_where
         preserved_column_filters = dict(tab.column_filters)
+        self._pending_column_encoding_requests.pop(tab, None)
         tab.reload_in_progress = True
         self.analysis_controller.source_reload_started(tab)
         tab.setEnabled(False)
@@ -2570,6 +2643,7 @@ class MainWindow(QMainWindow):
                 sort,
                 worker.report,
                 tab.manual_highlights_for_export(),
+                tab.display_encodings,
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2696,6 +2770,7 @@ class MainWindow(QMainWindow):
             manual_highlights=tuple(tab.manual_highlights_for_export().items()),
             comparison_rows=frozenset(tab.model.highlighted_rows),
             comparison_columns=frozenset(tab.model.highlighted_columns),
+            display_encodings=dict(tab.display_encodings),
         )
 
     def show_history(self, tab: DatasetTab | None = None) -> None:
@@ -2749,6 +2824,8 @@ class MainWindow(QMainWindow):
         self.tabs.removeTab(index)
         for worker in self._workers.get(widget, set()):
             worker.cancel()
+        self._pending_column_encoding_requests.pop(widget, None)
+        self._active_column_encoding_tabs.discard(widget)
         if isinstance(widget, DatasetTab):
             if directories := self.analysis_controller.take_result_release_paths(
                 widget

@@ -22,6 +22,7 @@ class CsvExporter:
         sort: SortSpec | None,
         progress: Callable[[str], None] | None = None,
         highlight_rows: dict[int, str] | None = None,
+        display_encodings: dict[str, str] | None = None,
     ) -> int:
         notify = progress or (lambda _message: None)
         requested = _validated_columns(columns, handle.metadata)
@@ -32,8 +33,15 @@ class CsvExporter:
                 "No exportable columns are selected. Advanced comparison fields "
                 "are never exported."
             )
-        where = DataStore._where_clause(handle.metadata, compiled_filter)
-        select = ", ".join(quote_identifier(column) for column in selected)
+        display_encodings = display_encodings or {}
+        effective_filter = DataStore._filter_with_display_encodings(
+            handle.metadata, compiled_filter, display_encodings
+        )
+        where = DataStore._where_clause(handle.metadata, effective_filter)
+        select = ", ".join(
+            DataStore._display_expression(column, display_encodings)[0]
+            for column in selected
+        )
         decimal_base = handle.metadata.decimal_base_column
         if decimal_base:
             select += ", " + quote_identifier(decimal_base)
@@ -41,7 +49,8 @@ class CsvExporter:
         select = "_source_row, " + select
         decimal_offsets = dict(handle.metadata.statistic_decimal_offsets)
         sql = (
-            f"SELECT {select} FROM dataset{where}{order_clause(sort, handle.metadata)}"
+            f"SELECT {select} FROM dataset"
+            f"{where}{order_clause(sort, handle.metadata, display_encodings)}"
         )
         temporary = destination.with_name(destination.name + ".part")
         exported = 0
@@ -59,7 +68,7 @@ class CsvExporter:
                 writer.writerow(
                     [*selected, "HIGHLIGHT"] if include_highlights else selected
                 )
-                cursor = connection.execute(sql, compiled_filter.parameters)
+                cursor = connection.execute(sql, effective_filter.parameters)
                 while True:
                     rows = cursor.fetchmany(2_000)
                     if not rows:
