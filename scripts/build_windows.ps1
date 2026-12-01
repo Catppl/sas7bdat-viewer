@@ -1,7 +1,12 @@
 param(
     [string]$PythonExe = "",
     [switch]$RecreateVenv,
-    [switch]$IncludeP21
+    [switch]$IncludeP21,
+    [switch]$IncludeCdisc,
+    [string]$CdiscCoreRoot = "",
+    [string]$CdiscCorePythonRuntime = "",
+    [string]$CdiscRulesPath = "",
+    [string]$CdiscRulesRevision = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,9 +36,9 @@ $VenvPython = (Resolve-Path ".venv\Scripts\python.exe").Path
 & $VenvPython -c "import platform, sys; assert sys.version_info >= (3, 11), 'Python 3.11 or newer is required'; assert platform.architecture()[0] == '64bit', '64-bit Python is required'; print('Build Python:', sys.executable); print('Version:', sys.version); print('Architecture:', platform.architecture()[0])"
 & $VenvPython -m pip install --upgrade pip
 & $VenvPython -m pip install -r requirements-build.txt
-& .\.venv\Scripts\ruff.exe check clinical_data_viewer tests run.py scripts\p21_bundle.py
-& .\.venv\Scripts\ruff.exe format --check clinical_data_viewer\integrations\p21 tests\test_p21_integration.py tests\test_p21_packaging.py tests\test_p21_excel_export.py run.py scripts\p21_bundle.py
-& $VenvPython -m compileall -q clinical_data_viewer tests run.py scripts\p21_bundle.py
+& .\.venv\Scripts\ruff.exe check clinical_data_viewer tests run.py scripts\p21_bundle.py scripts\cdisc_rules_bundle.py
+& .\.venv\Scripts\ruff.exe format --check clinical_data_viewer\integrations\p21 clinical_data_viewer\integrations\cdisc tests\test_p21_integration.py tests\test_p21_packaging.py tests\test_p21_excel_export.py tests\test_cdisc_integration.py tests\test_cdisc_packaging.py run.py scripts\p21_bundle.py scripts\cdisc_rules_bundle.py
+& $VenvPython -m compileall -q clinical_data_viewer tests run.py scripts\p21_bundle.py scripts\cdisc_rules_bundle.py
 $PreviousQtPlatform = $env:QT_QPA_PLATFORM
 $env:QT_QPA_PLATFORM = "offscreen"
 try {
@@ -47,7 +52,9 @@ finally {
 $BundleDirectory = (Resolve-Path "dist\SASDataViewer").Path
 $Executable = Resolve-Path "dist\SASDataViewer\SASDataViewer.exe"
 $BundleVerifier = (Resolve-Path "scripts\p21_bundle.py").Path
+$CdiscBundleVerifier = (Resolve-Path "scripts\cdisc_rules_bundle.py").Path
 & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition base
+& $VenvPython $CdiscBundleVerifier verify --viewer-bundle $BundleDirectory --edition base
 $ExecutableInfo = Get-Item $Executable
 $ExecutableHash = Get-FileHash $Executable -Algorithm SHA256
 $ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-Windows-x64.zip"
@@ -111,4 +118,85 @@ if ($IncludeP21) {
     Write-Host "ZIP:             $($P21ArchiveInfo.FullName)"
     Write-Host "ZIP size:        $([math]::Round($P21ArchiveInfo.Length / 1MB, 2)) MB"
     Write-Host "ZIP SHA256:      $($P21ArchiveHash.Hash)"
+}
+
+if ($IncludeCdisc) {
+    if (-not $CdiscCoreRoot -or -not $CdiscCorePythonRuntime -or -not $CdiscRulesPath -or -not $CdiscRulesRevision) {
+        throw "-IncludeCdisc requires -CdiscCoreRoot, -CdiscCorePythonRuntime, -CdiscRulesPath, and -CdiscRulesRevision."
+    }
+    & $VenvPython -c "import sys; assert sys.version_info[:2] == (3, 12), 'CDISC side-car build requires Python 3.12.x'"
+    & $VenvPython -m pip install .\sidecars\cdisc-rules-checker
+    & .\.venv\Scripts\ruff.exe check sidecars\cdisc-rules-checker\src sidecars\cdisc-rules-checker\tests sidecars\cdisc-rules-checker\run_cdisc.py
+    & .\.venv\Scripts\ruff.exe format --check sidecars\cdisc-rules-checker\src sidecars\cdisc-rules-checker\tests sidecars\cdisc-rules-checker\run_cdisc.py
+    & $VenvPython -m compileall -q sidecars\cdisc-rules-checker\src sidecars\cdisc-rules-checker\tests sidecars\cdisc-rules-checker\run_cdisc.py
+
+    $PreviousPythonPath = $env:PYTHONPATH
+    $PreviousSidecarQtPlatform = $env:QT_QPA_PLATFORM
+    $env:PYTHONPATH = (Resolve-Path "sidecars\cdisc-rules-checker\src").Path
+    $env:QT_QPA_PLATFORM = "offscreen"
+    try {
+        & $VenvPython -m unittest discover -s sidecars\cdisc-rules-checker\tests -v
+    }
+    finally {
+        $env:PYTHONPATH = $PreviousPythonPath
+        $env:QT_QPA_PLATFORM = $PreviousSidecarQtPlatform
+    }
+
+    & .\.venv\Scripts\pyinstaller.exe --noconfirm --clean sidecars\cdisc-rules-checker\CdiscRulesChecker.spec
+    $CdiscSidecarBundle = (Resolve-Path "dist\CdiscRulesChecker").Path
+    $CdiscSidecarExecutable = (Resolve-Path "dist\CdiscRulesChecker\CdiscRulesChecker.exe").Path
+    $CdiscSmoke = Start-Process -FilePath $CdiscSidecarExecutable -ArgumentList "--smoke-test" -Wait -PassThru
+    if ($CdiscSmoke.ExitCode -ne 0) {
+        throw "CDISC side-car packaged smoke test failed with exit code $($CdiscSmoke.ExitCode)."
+    }
+    $ResolvedCdiscCoreRoot = (Resolve-Path $CdiscCoreRoot).Path
+    $ResolvedCdiscCorePythonRuntime = (Resolve-Path $CdiscCorePythonRuntime).Path
+    $ResolvedCdiscRulesPath = (Resolve-Path $CdiscRulesPath).Path
+    & $VenvPython $CdiscBundleVerifier stage `
+        --viewer-bundle $BundleDirectory `
+        --sidecar-bundle $CdiscSidecarBundle `
+        --core-root $ResolvedCdiscCoreRoot `
+        --core-python-runtime $ResolvedCdiscCorePythonRuntime `
+        --rules-path $ResolvedCdiscRulesPath `
+        --rules-revision $CdiscRulesRevision
+    & $VenvPython $CdiscBundleVerifier verify --viewer-bundle $BundleDirectory --edition cdisc
+    if ($IncludeP21) {
+        & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition p21
+        $CdiscArchiveName = "SASDataViewer-P21-CDISC-Windows-x64.zip"
+    }
+    else {
+        & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition base
+        $CdiscArchiveName = "SASDataViewer-CDISC-Windows-x64.zip"
+    }
+
+    $CdiscManifestPath = Resolve-Path "dist\SASDataViewer\_internal\cdisc-rules-checker-manifest.json"
+    $CdiscManifest = Get-Content $CdiscManifestPath -Raw | ConvertFrom-Json
+    $PackagedCdiscExecutable = Join-Path (Split-Path $CdiscManifestPath) $CdiscManifest.executable
+    $ProbeArguments = @($CdiscManifest.arguments) + @("--probe-json")
+    $ProbeJson = & $PackagedCdiscExecutable $ProbeArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Packaged CDISC CORE probe failed with exit code $LASTEXITCODE."
+    }
+    $Probe = $ProbeJson | ConvertFrom-Json
+    if (-not $Probe.validation_available -or $Probe.engine.engine_version -ne "1.0.0") {
+        throw "Packaged CDISC CORE probe did not confirm Engine v1.0.0."
+    }
+
+    $CdiscArchivePath = Join-Path (Resolve-Path "dist").Path $CdiscArchiveName
+    if (Test-Path $CdiscArchivePath) {
+        Remove-Item -Force $CdiscArchivePath
+    }
+    Compress-Archive -Path $BundleDirectory -DestinationPath $CdiscArchivePath -CompressionLevel Optimal
+    $CdiscArchiveInfo = Get-Item $CdiscArchivePath
+    $CdiscArchiveHash = Get-FileHash $CdiscArchivePath -Algorithm SHA256
+    $CdiscExecutableHash = Get-FileHash $PackagedCdiscExecutable -Algorithm SHA256
+
+    Write-Host "CDISC build complete"
+    Write-Host "Side-car:        $PackagedCdiscExecutable"
+    Write-Host "Side-car SHA256: $($CdiscExecutableHash.Hash)"
+    Write-Host "Rules revision:  $CdiscRulesRevision"
+    Write-Host "Rules SHA256:    $($CdiscManifest.rules_sha256)"
+    Write-Host "ZIP:             $($CdiscArchiveInfo.FullName)"
+    Write-Host "ZIP size:        $([math]::Round($CdiscArchiveInfo.Length / 1MB, 2)) MB"
+    Write-Host "ZIP SHA256:      $($CdiscArchiveHash.Hash)"
 }

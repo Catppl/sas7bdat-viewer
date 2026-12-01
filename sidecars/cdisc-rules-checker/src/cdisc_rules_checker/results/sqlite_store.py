@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from ..models import ValidationResult
@@ -13,7 +14,7 @@ class SqliteResultStore:
         temporary = destination.with_suffix(f"{destination.suffix}.partial")
         temporary.unlink(missing_ok=True)
         try:
-            with sqlite3.connect(temporary) as connection:
+            with closing(sqlite3.connect(temporary)) as connection, connection:
                 self._create_schema(connection)
                 self._insert_result(connection, result)
             temporary.replace(destination)
@@ -28,6 +29,10 @@ class SqliteResultStore:
                 run_id TEXT PRIMARY KEY,
                 engine_id TEXT NOT NULL,
                 engine_version TEXT NOT NULL,
+                rules_source TEXT NOT NULL,
+                rules_revision TEXT NOT NULL,
+                rules_sha256 TEXT NOT NULL,
+                source_sha256 TEXT NOT NULL,
                 standard_version TEXT NOT NULL,
                 domain TEXT NOT NULL,
                 source_path TEXT NOT NULL,
@@ -71,12 +76,16 @@ class SqliteResultStore:
     ) -> None:
         connection.execute(
             """
-            INSERT INTO run VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO run VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 result.run_id,
                 result.engine_id,
                 result.engine_version,
+                result.rules_source,
+                result.rules_revision,
+                result.rules_sha256,
+                result.source_sha256,
                 result.request.standard_version,
                 result.request.normalized_domain,
                 str(result.request.source_path.resolve()),

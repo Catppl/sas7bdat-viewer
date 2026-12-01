@@ -10,7 +10,13 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
-from .engines import CoreSqlEngineAdapter, CoreSqlEngineConfig, FakeEngineAdapter
+from .engines import (
+    CoreSqlEngineAdapter,
+    CoreSqlEngineConfig,
+    EngineAdapter,
+    FakeEngineAdapter,
+)
+from .integration import CdiscIpcClient
 from .manifest import probe_payload
 from .ui import CdiscRulesCheckerWindow
 from .ui.theme import STYLE
@@ -30,6 +36,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Developer mode: Python 3.12 executable for Verisian CORE",
     )
+    parser.add_argument(
+        "--rules-revision",
+        default="unverified-development-cache",
+        help="Traceability label for the bundled CORE rules/cache",
+    )
+    parser.add_argument(
+        "--rules-sha256",
+        default="",
+        help="Build-time SHA-256 for the approved bundled rules/cache",
+    )
+    parser.add_argument("--server-name", help=argparse.SUPPRESS)
+    parser.add_argument("--session-token", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--protocol-version",
+        type=int,
+        default=1,
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--smoke-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--probe-json", action="store_true", help=argparse.SUPPRESS)
@@ -47,7 +71,7 @@ def configure_application(application: QApplication) -> None:
     application.setWindowIcon(QIcon(str(icon_path())))
 
 
-def engine_from_arguments(arguments: argparse.Namespace):
+def engine_from_arguments(arguments: argparse.Namespace) -> EngineAdapter:
     if bool(arguments.core_root) != bool(arguments.core_python):
         raise SystemExit("--core-root and --core-python must be used together")
     if arguments.core_root is not None and arguments.core_python is not None:
@@ -55,6 +79,8 @@ def engine_from_arguments(arguments: argparse.Namespace):
             CoreSqlEngineConfig(
                 python_executable=arguments.core_python,
                 core_script=arguments.core_root / "core.py",
+                rules_revision=arguments.rules_revision,
+                rules_sha256=arguments.rules_sha256,
             )
         )
     return FakeEngineAdapter()
@@ -81,10 +107,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_application(application)
     application.setStyle("Fusion")
     application.setStyleSheet(STYLE)
+    if bool(arguments.server_name) != bool(arguments.session_token):
+        raise SystemExit("--server-name and --session-token must be used together")
+    ipc_client = None
+    if arguments.server_name and arguments.session_token:
+        ipc_client = CdiscIpcClient(
+            arguments.server_name,
+            arguments.session_token,
+            arguments.protocol_version,
+        )
     window = CdiscRulesCheckerWindow(
         engine=engine,
         initial_source=arguments.source,
         initial_domain=arguments.domain or "",
+        ipc_client=ipc_client,
     )
+    if ipc_client is not None:
+        ipc_client.shutdown_requested.connect(window.close)
     window.show()
+    if ipc_client is not None:
+        ipc_client.connect_to_viewer()
     return application.exec()

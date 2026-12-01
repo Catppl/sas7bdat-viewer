@@ -23,6 +23,9 @@ class CoreJsonResultParser:
         job: StagedValidationJob,
         *,
         native_report_paths: tuple[Path, ...] = (),
+        rules_source: str = "core-contributor bundled cache",
+        rules_revision: str = "unverified-development-cache",
+        rules_sha256: str = "",
     ) -> ValidationResult:
         payload = json.loads(report_path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict):
@@ -61,6 +64,10 @@ class CoreJsonResultParser:
             finished_at=datetime.now(UTC),
             engine_id="verisian-core-sql",
             engine_version=engine_version or "unknown",
+            rules_source=rules_source,
+            rules_revision=rules_revision,
+            rules_sha256=rules_sha256,
+            source_sha256=job.source_sha256,
             run_dir=job.run_dir,
             native_report_paths=native_report_paths,
         )

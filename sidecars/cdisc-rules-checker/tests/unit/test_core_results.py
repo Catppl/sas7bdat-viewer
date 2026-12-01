@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from cdisc_rules_checker.engines import CancellationToken
@@ -60,7 +61,10 @@ class CoreResultTests(unittest.TestCase):
 
             SqliteResultStore().write(result, store_path)
 
-            with sqlite3.connect(store_path) as connection:
+            with closing(sqlite3.connect(store_path)) as connection:
+                traceability = connection.execute(
+                    "SELECT rules_source, rules_revision FROM run"
+                ).fetchone()
                 status_rows = connection.execute(
                     "SELECT status, COUNT(*) FROM rule_outcome GROUP BY status"
                 ).fetchall()
@@ -73,6 +77,10 @@ class CoreResultTests(unittest.TestCase):
             self.assertEqual(
                 dict(status_rows),
                 {"ISSUE REPORTED": 1, "SKIPPED": 1, "SUCCESS": 1},
+            )
+            self.assertEqual(
+                traceability,
+                ("core-contributor bundled cache", "unverified-development-cache"),
             )
             self.assertEqual(issue_row, ("DM", 1, "UNI101"))
             self.assertEqual(

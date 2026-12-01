@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+import zipfile
+from dataclasses import replace
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from cdisc_rules_checker.engines import CancellationToken
+from cdisc_rules_checker.models import (
+    RuleOutcome,
+    RuleStatus,
+    ValidationIssue,
+    ValidationRequest,
+)
+from cdisc_rules_checker.results import CoreJsonResultParser
+from cdisc_rules_checker.staging import DatasetStager
+from cdisc_rules_checker.ui.result_explorer import DETAIL_PAGE_SIZE, ResultExplorer
+
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "core_report.json"
+
+
+class ResultExplorerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.application = QApplication.instance() or QApplication([])
+
+    def test_result_tables_and_filters_use_normalized_model(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result = self._result(Path(directory))
+            explorer = ResultExplorer()
+            try:
+                explorer.set_result(result)
+                self.assertEqual(explorer.rules_table.rowCount(), 3)
+                self.assertEqual(explorer.summary_table.rowCount(), 1)
+                self.assertEqual(explorer.details_table.rowCount(), 1)
+
+                explorer.status_filter.setCurrentIndex(
+                    explorer.status_filter.findData(RuleStatus.SKIPPED.value)
+                )
+                self.assertEqual(explorer.rules_table.rowCount(), 1)
+                self.assertEqual(explorer.details_table.rowCount(), 0)
+
+                explorer.clear_filters()
+                explorer.text_filter.setText("UNI101")
+                self.assertEqual(explorer.rules_table.rowCount(), 1)
+                self.assertEqual(explorer.details_table.rowCount(), 1)
+            finally:
+                explorer.close()
+
+    def test_issue_details_are_paginated(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result = self._result(Path(directory))
+            issues = tuple(
+                ValidationIssue("DM", row + 1, f"SUBJ-{row + 1}", ("SEX",), ("F",))
+                for row in range(DETAIL_PAGE_SIZE + 1)
+            )
+            outcome = RuleOutcome(
+                "CORE-PAGE",
+                RuleStatus.ISSUE_REPORTED,
+                "Pagination fixture",
+                issues=issues,
+            )
+            result = replace(result, outcomes=(outcome,))
+            explorer = ResultExplorer()
+            try:
+                explorer.set_result(result)
+                self.assertEqual(explorer.details_table.rowCount(), DETAIL_PAGE_SIZE)
+                self.assertTrue(explorer.next_button.isEnabled())
+                explorer.next_detail_page()
+                self.assertEqual(explorer.details_table.rowCount(), 1)
+                self.assertIn(
+                    f"{DETAIL_PAGE_SIZE + 1}-{DETAIL_PAGE_SIZE + 1}",
+                    explorer.page_label.text(),
+                )
+            finally:
+                explorer.close()
+
+    def test_diagnostics_zip_excludes_native_reports_and_issue_store(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self._result(root)
+            result.run_dir.joinpath("engine-run.json").write_text(
+                "{}\n", encoding="utf-8"
+            )
+            result.run_dir.joinpath("logs/core-stderr.log").write_text(
+                "potentially sensitive log", encoding="utf-8"
+            )
+            explorer = ResultExplorer()
+            destination = root / "diagnostics.zip"
+            try:
+                explorer.set_result(result)
+                explorer.write_diagnostics_zip(destination)
+            finally:
+                explorer.close()
+
+            with zipfile.ZipFile(destination) as archive:
+                names = set(archive.namelist())
+                summary = json.loads(archive.read("diagnostic-summary.json"))
+            self.assertIn("run-manifest.json", names)
+            self.assertIn("engine-run.json", names)
+            self.assertNotIn("logs/core-stderr.log", names)
+            self.assertNotIn("core-report.json", names)
+            self.assertFalse(summary["native_reports_included"])
+            self.assertFalse(summary["core_logs_included"])
+
+    def _result(self, root: Path):
+        source = root / "dm.xpt"
+        source.write_bytes(b"fixture")
+        job = DatasetStager(root / "runs").prepare(
+            ValidationRequest(source, "3.4", "DM"),
+            CancellationToken(),
+        )
+        report_json = job.output_dir / "core-report.json"
+        report_json.write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+        report_xlsx = job.output_dir / "core-report.xlsx"
+        report_xlsx.write_bytes(b"xlsx")
+        return CoreJsonResultParser().parse(
+            report_json,
+            job,
+            native_report_paths=(report_json, report_xlsx),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

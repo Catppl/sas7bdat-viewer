@@ -7,9 +7,11 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cdisc_rules_checker.engines import (
     CancellationToken,
+    CoreEngineError,
     CoreSqlEngineAdapter,
     CoreSqlEngineConfig,
     ValidationCancelled,
@@ -27,7 +29,12 @@ class CoreSqlEngineTests(unittest.TestCase):
             core_script = self._fake_core(root, sleep_seconds=0)
             job = self._job(root, source_name="DM data; harmless.xpt")
             adapter = CoreSqlEngineAdapter(
-                CoreSqlEngineConfig(Path(sys.executable), core_script),
+                CoreSqlEngineConfig(
+                    Path(sys.executable),
+                    core_script,
+                    rules_revision="test-rules-r1",
+                    rules_sha256="a" * 64,
+                ),
                 poll_interval=0.01,
             )
             output_base = job.output_dir / "core-report"
@@ -46,6 +53,8 @@ class CoreSqlEngineTests(unittest.TestCase):
             self.assertEqual(result.engine_id, "verisian-core-sql")
             self.assertEqual(result.engine_version, "1.0.0")
             self.assertEqual(result.issue_count, 1)
+            self.assertEqual(result.rules_revision, "test-rules-r1")
+            self.assertEqual(result.rules_sha256, "a" * 64)
             self.assertTrue(result.result_store_path.is_file())
             self.assertEqual(len(result.native_report_paths), 2)
             engine_run = json.loads(
@@ -53,6 +62,62 @@ class CoreSqlEngineTests(unittest.TestCase):
             )
             self.assertFalse(engine_run["shell"])
             self.assertEqual(engine_run["command_argv"], command)
+            self.assertEqual(engine_run["rules_revision"], "test-rules-r1")
+            run_manifest = json.loads(job.manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                run_manifest["engine"]["rules_revision"],
+                "test-rules-r1",
+            )
+
+    def test_probe_reports_capability_and_rules_traceability(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = CoreSqlEngineAdapter(
+                CoreSqlEngineConfig(
+                    Path(sys.executable),
+                    self._fake_core(root, sleep_seconds=0),
+                    rules_revision="approved-r1",
+                    rules_sha256="b" * 64,
+                )
+            )
+
+            payload = adapter.probe()
+
+            self.assertTrue(payload["validation_available"])
+            self.assertEqual(payload["supported_standard"], "SDTMIG")
+            self.assertEqual(payload["rules_revision"], "approved-r1")
+            self.assertTrue(payload["rules_traceability_complete"])
+
+    def test_log_trimming_keeps_tail_and_adds_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = CoreSqlEngineAdapter(
+                CoreSqlEngineConfig(
+                    Path(sys.executable),
+                    self._fake_core(root, sleep_seconds=0),
+                )
+            )
+            log_path = root / "core.log"
+            log_path.write_bytes(b"first line\nsecond line\nlast line\n")
+
+            with patch("cdisc_rules_checker.engines.core_sql.MAX_LOG_BYTES", 20):
+                adapter._trim_log(log_path)
+
+            content = log_path.read_text(encoding="utf-8")
+            self.assertTrue(content.startswith("[Earlier log output was trimmed"))
+            self.assertTrue(content.endswith("last line\n"))
+            self.assertNotIn("first line", content)
+
+    def test_invalid_rules_hash_is_rejected_before_engine_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = CoreSqlEngineConfig(
+                Path(sys.executable),
+                self._fake_core(root, sleep_seconds=0),
+                rules_sha256="not-a-sha256",
+            )
+            with self.assertRaisesRegex(CoreEngineError, "64 hexadecimal"):
+                config.validate()
 
     def test_cancellation_terminates_running_engine(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

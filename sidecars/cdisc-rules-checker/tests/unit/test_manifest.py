@@ -12,7 +12,7 @@ SIDECAR_ROOT = Path(__file__).parents[2]
 class ManifestTests(unittest.TestCase):
     def test_probe_is_truthful_about_p1_capabilities(self) -> None:
         payload = probe_payload()
-        self.assertEqual(payload["development_phase"], "P3-development")
+        self.assertEqual(payload["development_phase"], "P5-development")
         self.assertEqual(payload["engine_mode"], "fake")
         self.assertFalse(payload["validation_available"])
         self.assertEqual(payload["supported_formats"], ["xpt", "sas7bdat"])
@@ -29,6 +29,7 @@ class ManifestTests(unittest.TestCase):
         )
         self.assertEqual(payload["target_platform"], "windows-11-x64")
         self.assertEqual(payload["executable_sha256"], "BUILD_TIME_REQUIRED")
+        self.assertIn("BUILD_TIME", payload["rules_path"])
         self.assertFalse(payload["validation_available"])
 
 

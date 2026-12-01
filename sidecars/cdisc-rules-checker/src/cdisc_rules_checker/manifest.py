@@ -18,10 +18,8 @@ def probe_payload(
     return {
         "component": "cdisc-rules-checker",
         "component_version": __version__,
-        "development_phase": "P3-development",
-        "engine_mode": (
-            "sql" if engine_probe and engine_probe.get("validation_available") else "fake"
-        ),
+        "development_phase": "P5-development",
+        "engine_mode": "sql" if engine_probe is not None else "fake",
         "protocol_version": PROTOCOL_VERSION,
         "target_platform": TARGET_PLATFORM,
         "validation_available": bool(

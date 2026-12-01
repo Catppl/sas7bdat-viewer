@@ -3,6 +3,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -28,6 +30,10 @@ class AppArgumentTests(unittest.TestCase):
                 r"C:\CORE Runtime\python.exe",
                 "--domain",
                 "DM",
+                "--rules-revision",
+                "approved-r1",
+                "--rules-sha256",
+                "c" * 64,
             ]
         )
         self.assertEqual(arguments.core_root, Path(r"C:\CORE Checkout"))
@@ -36,6 +42,8 @@ class AppArgumentTests(unittest.TestCase):
             Path(r"C:\CORE Runtime\python.exe"),
         )
         self.assertEqual(arguments.domain, "DM")
+        self.assertEqual(arguments.rules_revision, "approved-r1")
+        self.assertEqual(arguments.rules_sha256, "c" * 64)
 
     def test_smoke_mode_exits_without_starting_event_loop(self) -> None:
         self.assertEqual(main(["--smoke-test"]), 0)
@@ -48,6 +56,35 @@ class AppArgumentTests(unittest.TestCase):
         self.assertFalse(payload["validation_available"])
         self.assertEqual(payload["engine_mode"], "fake")
         self.assertEqual(payload["target_platform"], "windows-11-x64")
+
+    def test_probe_json_reports_explicit_developer_core_capabilities(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.joinpath("core.py").write_text(
+                "print('1.0.0')\n",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                exit_code = main(
+                    [
+                        "--probe-json",
+                        "--core-root",
+                        str(root),
+                        "--core-python",
+                        sys.executable,
+                        "--rules-revision",
+                        "approved-r1",
+                        "--rules-sha256",
+                        "d" * 64,
+                    ]
+                )
+
+        payload = json.loads(output.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertTrue(payload["validation_available"])
+        self.assertEqual(payload["engine_mode"], "sql")
+        self.assertEqual(payload["engine"]["rules_revision"], "approved-r1")
 
 
 if __name__ == "__main__":

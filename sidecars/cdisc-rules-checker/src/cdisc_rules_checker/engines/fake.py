@@ -85,5 +85,6 @@ class FakeEngineAdapter(EngineAdapter):
             outcomes=outcomes,
             started_at=started_at,
             finished_at=datetime.now(UTC),
+            source_sha256=job.source_sha256,
             run_dir=job.run_dir,
         )

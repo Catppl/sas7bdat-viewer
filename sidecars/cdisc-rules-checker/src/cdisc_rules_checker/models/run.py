@@ -104,6 +104,10 @@ class ValidationResult:
     finished_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     engine_id: str = "development-fake-engine"
     engine_version: str = "development"
+    rules_source: str = "development-fake-rules"
+    rules_revision: str = "development"
+    rules_sha256: str = ""
+    source_sha256: str = ""
     run_dir: Path | None = None
     native_report_paths: tuple[Path, ...] = ()
     result_store_path: Path | None = None

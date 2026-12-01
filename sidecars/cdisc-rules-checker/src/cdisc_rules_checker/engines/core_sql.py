@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import time
@@ -26,6 +27,7 @@ DICTIONARY_FLAGS = {
     "whodrug": "--whodrug",
 }
 MAX_LOG_BYTES = 2 * 1024 * 1024
+SHA256_PATTERN = re.compile(r"[0-9a-fA-F]{64}\Z")
 
 
 class CoreEngineError(RuntimeError):
@@ -36,6 +38,9 @@ class CoreEngineError(RuntimeError):
 class CoreSqlEngineConfig:
     python_executable: Path
     core_script: Path
+    rules_source: str = "core-contributor bundled cache"
+    rules_revision: str = "unverified-development-cache"
+    rules_sha256: str = ""
 
     def validate(self) -> None:
         if not self.python_executable.is_file():
@@ -44,6 +49,10 @@ class CoreSqlEngineConfig:
             )
         if not self.core_script.is_file():
             raise CoreEngineError(f"CORE script does not exist: {self.core_script}")
+        if not self.rules_revision.strip():
+            raise CoreEngineError("Rules revision must not be empty.")
+        if self.rules_sha256 and not SHA256_PATTERN.fullmatch(self.rules_sha256):
+            raise CoreEngineError("Rules SHA-256 must contain 64 hexadecimal digits.")
 
 
 class CoreSqlEngineAdapter(EngineAdapter):
@@ -85,6 +94,10 @@ class CoreSqlEngineAdapter(EngineAdapter):
             "supported_standard_versions": ["3.2", "3.3", "3.4"],
             "supported_formats": ["xpt", "sas7bdat"],
             "scope": "single-dataset-partial-validation",
+            "rules_source": self.config.rules_source,
+            "rules_revision": self.config.rules_revision,
+            "rules_sha256": self.config.rules_sha256,
+            "rules_traceability_complete": bool(self.config.rules_sha256),
         }
 
     def validate(
@@ -95,6 +108,7 @@ class CoreSqlEngineAdapter(EngineAdapter):
     ) -> ValidationResult:
         self.config.validate()
         cancellation.raise_if_cancelled()
+        self._record_engine_metadata(job)
         output_base = job.output_dir / "core-report"
         stdout_path = job.logs_dir / "core-stdout.log"
         stderr_path = job.logs_dir / "core-stderr.log"
@@ -150,6 +164,9 @@ class CoreSqlEngineAdapter(EngineAdapter):
             report_json,
             job,
             native_report_paths=native_reports,
+            rules_source=self.config.rules_source,
+            rules_revision=self.config.rules_revision,
+            rules_sha256=self.config.rules_sha256,
         )
         result_store_path = job.output_dir / "normalized-results.sqlite"
         self.result_store.write(result, result_store_path)
@@ -245,6 +262,9 @@ class CoreSqlEngineAdapter(EngineAdapter):
         payload = {
             "engine_id": "verisian-core-sql",
             "engine_version": engine_version,
+            "rules_source": self.config.rules_source,
+            "rules_revision": self.config.rules_revision,
+            "rules_sha256": self.config.rules_sha256,
             "command_argv": command,
             "shell": False,
         }
@@ -252,3 +272,18 @@ class CoreSqlEngineAdapter(EngineAdapter):
             json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
+
+    def _record_engine_metadata(self, job: StagedValidationJob) -> None:
+        payload = json.loads(job.manifest_path.read_text(encoding="utf-8"))
+        payload["engine"] = {
+            "engine_id": "verisian-core-sql",
+            "rules_source": self.config.rules_source,
+            "rules_revision": self.config.rules_revision,
+            "rules_sha256": self.config.rules_sha256,
+        }
+        temporary = job.manifest_path.with_suffix(".json.partial")
+        temporary.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(job.manifest_path)

@@ -1,6 +1,6 @@
 # CDISC Rules Checker Lazy Sidecar 施工计划
 
-状态：第一版范围已确认；Windows 11 P0 技术验证已批准并开始
+状态：P0-P5 开发机实现完成；P6 打包流程和组合测试完成，Windows 11 实际构建待执行
 
 更新日期：2026-12-01
 
@@ -8,7 +8,7 @@
 
 本文规划一个独立于 P21 Issue Explorer 的 `CDISC Rules Checker` lazy sidecar。第一版只使用 Verisian CORE SQL Engine 检查 SASDataViewer 当前打开的单个 SDTM 数据集，查看规则执行状态和问题明细，并在可能时定位回原始数据集记录。
 
-用户已批准进入 P0 技术验证。P0 只验证真实 Engine、单文件命令、输出合同、依赖和打包可行性；P0 通过前不接入 Viewer UI，不修改现有 P21 功能。
+P0-P5 已在开发机完成，P6 的独立打包工具、Windows 构建入口和四种组合测试已经实现。Viewer 仅在独立 manifest 完整性校验通过且明确声明校验可用时显示入口，sidecar 仍按需启动；现有 P21 功能未修改。Windows 11 是唯一最终交付和验收平台，实际 bundle 和干净机运行证据仍待生成。
 
 ## 2. 已确认的边界
 
@@ -123,7 +123,7 @@ P21 snapshot 是用于 issue 与 Viewer 当前记录匹配的中立 SQLite 合�
 
 staging 规则：
 
-- 优先使用只读 hardlink；不支持时再复制。
+- 始终使用隔离的流式复制，不使用 hardlink，避免 staging 中的写操作通过 inode 影响源文件。
 - 不修改原始数据集。
 - 以 domain/split-domain 生成 Engine 能识别的规范文件名。
 - 检测不支持的格式、非法文件名及无法确认 domain 的情况。
@@ -333,13 +333,15 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - CDISC sidecar 单元/离屏 UI 测试 15 项全部通过；其中 Qt-free core/engine/manifest/architecture 的 8 项另在隔离 Python 3.12.16 环境通过。
 - Viewer 主项目回归运行 535 项：533 项通过；2 项既有 Excel Export UI fixture 因缺少 `display_encodings` 属性失败。本阶段未修改该模块，不越界整改。
 
-进入 P2 前仍需：
+仍待 Windows 11 验证：
 
 - 在 Windows 11 使用现有 spec 完成 onedir build 和 packaged `--smoke-test`/`--probe-json`。
 - 在 Windows 11 人工确认窗口尺寸、字体、文件选择和取消流程。
-- P1 package 仍不得接入 Viewer，也不得显示真实校验可用。
+- 未打包真实 Engine 的 release manifest 仍不得显示真实校验可用。
 
 ### P2：Single-dataset staging 与 capability routing
+
+状态：开发机实现完成；Viewer 提供当前活动数据集的 host 接线属于 P5
 
 - 实现 Viewer 当前活动数据集的 source-file 输入合同。
 - 实现规范文件名、domain 确认和只读 staging。
@@ -347,7 +349,17 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - 实现 Define、CT、dictionary 和 rules revision 配置。
 - 生成 `run-manifest.json`。
 
+已完成证据：
+
+- 每次运行创建独立目录，并将任意源文件名规范化为 domain 文件名。
+- 流式复制同时计算 SHA-256；取消或异常会清理半成品和运行目录。
+- request、Engine 和 probe 均限制 SDTMIG 3.2/3.3/3.4 与 XPT/SAS7BDAT。
+- Define-XML、CT package、dictionary path、rules revision 和 rules SHA-256 均进入可追溯合同。
+- `run-manifest.json` 记录源文件指纹、staging 路径、配置和 Engine/rules 元数据。
+
 ### P3：Engine adapters 与结果标准化
+
+状态：开发机实现完成；Windows 11 子进程树终止行为待实机验收
 
 - 接入批准范围内的 Engine。
 - 使用参数数组启动进程，不使用 shell 字符串拼接。
@@ -355,7 +367,16 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - 解析 JSON，并保留原生报告。
 - 将不同 Engine 输出写入统一 SQLite result store。
 
+已完成证据：
+
+- CORE 仅通过 argv 数组和 `shell=False` 启动，输入路径不能注入额外命令。
+- 实现粗粒度 progress、取消、Windows/Unix 进程树终止、2 MB 日志裁剪和 worker 异常隔离。
+- 保留原生 JSON/XLSX，并标准化 Rules、Issues、variable/value 对和运行元数据到 SQLite。
+- 真实 CORE v1.0.0 DM fixture 回归得到 155 SUCCESS、12 ISSUE REPORTED、395 SKIPPED 和 385 条 issue details。
+
 ### P4：Result Explorer
+
+状态：开发机第一版实现完成；Windows 11 UI 人工验收待执行
 
 - 显示 Rules Report、Issue Summary、Issue Details。
 - 允许按 status、domain、CORE ID 和文本筛选。
@@ -363,7 +384,17 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - 显示 Engine/rules/standard/CT/Define/run manifest。
 - 实现导出 JSON/XLSX 和诊断包。
 
+已完成证据：
+
+- Rules Report、Issue Summary 和 Issue Details 分页页面已接入 sidecar。
+- 支持 status、domain、CORE ID 和全文筛选，并显示 skip reason。
+- 显示 Engine、rules revision/SHA-256、standard、CT 和 Define 配置。
+- 原生 JSON/XLSX 由用户明确选择位置后复制；默认诊断 ZIP 排除原生报告、SQLite 结果库和 CORE 日志，避免携带记录级值。
+- Issue Details 每页最多 500 条，不一次加载全部明细到 table widget。
+
 ### P5：Viewer Host 最小接入
+
+状态：开发机实现完成；Windows 11 进程、IPC 和人工定位验收待执行
 
 - manifest 存在且校验通过时注册 CDISC action。
 - 点击 action 后才启动 CDISC sidecar。
@@ -372,12 +403,45 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 - Viewer 关闭时安全结束 CDISC sidecar。
 - 不修改 P21 host、protocol、snapshot 或 sidecar 代码。
 
+已完成证据：
+
+- 新增独立 `clinical_data_viewer.integrations.cdisc` host、manifest 和 protocol；该 package 不导入 P21。
+- manifest 同时校验 protocol、`validation_available`、可执行文件 SHA-256、rules revision 和 rules SHA-256；缺失、不可用或被篡改时不注册 action。
+- Viewer 只把当前已打开数据集的原始 XPT/SAS7BDAT 路径和 domain 发送给 sidecar，不发送 Viewer SQLite cache。
+- host 使用带随机 session token 的本机 `QLocalServer`；协议支持拆包与粘包，未认证请求不能定位数据。
+- Issue Details 双击后由 sidecar 请求 Viewer 定位；Viewer 在定位前异步复核源文件 SHA-256，源文件变化时拒绝定位。
+- Viewer 关闭时通知并结束 CDISC sidecar；sidecar shutdown 与 socket 生命周期已有离屏测试。
+- CDISC/P21 接入保持独立；P5 未修改任何 P21 文件。
+- CDISC host 定向测试 8 项中 7 项常规通过，1 项真实本机 socket 往返因 macOS sandbox 限制默认跳过；该项在授权环境单独运行通过。
+- sidecar 自动化共 36 项：35 项通过，1 项真实 CORE 环境测试按条件跳过；真实 CORE DM fixture 另行验证通过。
+- Viewer 完整回归运行 543 项：538 项通过、3 项按条件跳过、2 项既有 Excel Export UI fixture 因缺少 `display_encodings` 属性失败；错误合同已存在于当前 `HEAD`，P5 未修改 Excel 导出模块，本阶段不越界整改。
+
 ### P6：独立打包与组合验证
+
+状态：构建工具与开发机模拟组合验证完成；Windows 11 bundle、packaged CORE probe 和人工组合验证待执行
 
 - 单独构建 `CdiscRulesChecker` bundle。
 - 生成独立 manifest 和 executable hash。
 - 验证 Base、P21、CDISC、P21+CDISC 组合中各 action 与进程相互独立。
 - 验证 sidecar 文件被篡改时拒绝启动，但 Viewer 仍能正常工作。
+
+已完成证据：
+
+- 新增独立 `scripts/cdisc_rules_bundle.py`，不复用或修改 P21 bundle 工具。
+- staging 强制要求完整 sidecar onedir、含 `core.py` 的 CORE 根目录、根目录含 `python.exe` 的可移植 Python 3.12 runtime、位于 CORE 根目录中的 rules/cache 和非空 rules revision。
+- 生成 manifest 时从打包后的文件计算 sidecar executable 和 rules tree SHA-256；Viewer discovery 会再次验证两者，任一内容被修改时不注册 CDISC action。
+- Windows 构建脚本新增显式 `-IncludeCdisc`，CDISC 扩展要求 Python 3.12；缺少任一 CORE/runtime/rules 输入即停止，不生成降级为 fake Engine 的发布包。
+- 打包流程会对冻结 sidecar 做 smoke test、验证 bundle，再使用 manifest 中的真实参数运行 packaged CORE probe；只有 Engine v1.0.0 返回 `validation_available=true` 才生成 CDISC ZIP。
+- Base、P21-only、CDISC-only、P21+CDISC 四种目录组合已用独立 manifest/目录模拟验证；两种 sidecar 的 verifier 互不替代。
+- executable 或 rules 内容被修改后 bundle verifier 均拒绝通过；基础包无 CDISC manifest 时仍通过并隐藏入口。
+- P6 定向测试 20 项中 19 项通过、1 项真实本机 socket 条件跳过；sidecar 36 项中 35 项通过、1 项真实 CORE 条件跳过。
+- Viewer 全量回归运行 549 项：544 项通过、3 项按条件跳过、2 项既有 Excel Export UI fixture 因缺少 `display_encodings` 属性失败；P6 未修改 Excel 导出模块。
+
+仍待 Windows 11：
+
+- 使用批准的 CORE v1.0.0、portable Python 3.12 runtime 和固定 rules/cache 实际执行 `build_windows.ps1 -IncludeCdisc`。
+- 保存 EXE、rules tree、ZIP SHA-256 和 packaged probe 输出。
+- 分别运行 CDISC-only 与 `-IncludeP21 -IncludeCdisc`，确认菜单、进程树和关闭行为。
 
 ### P7：Windows 11 人工验收
 
@@ -409,7 +473,7 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 
 - XPT、SAS7BDAT、不支持的格式和非法文件名。
 - Unicode、日文、空格和长路径。
-- hardlink 不可用时安全复制。
+- 隔离流式复制不能修改源文件，并能处理 Unicode、空格和长文件名。
 - 源文件变化时运行指纹变化。
 - 取消和异常后清理临时目录。
 
@@ -467,4 +531,4 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 
 ## 13. 批准门槛
 
-第一版范围已经确认，P0 技术验证已经批准并执行。开发机预验证用于提前发现 Engine 合同问题，不构成目标平台通过；接入 Viewer、发布或宣称 Windows 11 验收完成，仍必须分别提供 Windows 11 的直接证据。
+第一版范围已经确认，P0-P5 已在开发机实施。开发机预验证用于提前发现 Engine 合同问题，不构成目标平台通过；P6 独立打包、组合验证、发布或宣称 Windows 11 验收完成，仍必须分别提供 Windows 11 的直接证据。

@@ -34,6 +34,7 @@
   - [Compare Result 浏览和导出](#compare-result-浏览和导出)
   - [临时文件和安全限制](#临时文件和安全限制)
 - [P21 Issue Explorer 可选扩展](#p21-issue-explorer-可选扩展)
+- [CDISC Rules Checker 可选扩展](#cdisc-rules-checker-可选扩展)
 - [用户使用说明](#用户使用说明)
   - [启动程序](#启动程序)
   - [SAS Unicode 与 ENCODING=ANY](#sas-unicode-与-encodingany)
@@ -534,6 +535,14 @@ Explorer 可导入 P21 Excel report，自动定位 `Issue Details` worksheet 及
 
 用户可把候选记录打开为 Viewer 中的 `P21 Result View`，也可导出包含 P21 Record、Message、Match Status 和当前数据变量的 Excel。报告中引用 `DM:变量名` 时，结果视图与 Excel 可按 `USUBJID` 补充对应的 `DM_` 列，但这些补充列不参与 issue matching。扩展还支持比较 latest/previous report；所有数据交换均使用会话临时 snapshot，关闭进程后按生命周期清理。
 
+## CDISC Rules Checker 可选扩展
+
+CDISC Rules Checker 是另一个独立 lazy side-car，不属于 P21 Issue Explorer。第一版固定使用 Verisian CORE SQL Engine v1.0.0，对 Viewer 当前打开的单个 SDTM XPT/SAS7BDAT 执行 SDTMIG 3.2、3.3 或 3.4 partial validation，并保留 SUCCESS、ISSUE REPORTED、SKIPPED 和 EXECUTION ERROR。
+
+只有 Windows 扩展包同时包含经过验证的 side-car executable、CORE、可移植 Python 3.12 runtime、批准的 rules/cache，以及通过 SHA-256 校验的 manifest 时，`Tools > CDISC Rules Check` 才会显示。普通基础版和仅 P21 版不会显示该入口。用户点击入口前不启动 side-car；点击 `Run Validation` 前不启动 CORE/PostgreSQL worker。
+
+Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。记录定位使用带会话 token 的本机 IPC；定位前会重新核对原始数据集 SHA-256，源文件变化时拒绝跳转。单数据集结果不代表整个 study 已通过合规检查。详细范围和验收边界见 [CDISC Rules Checker 施工计划](docs/plans/cdisc-rules-checker-sidecar-implementation-plan.md)。
+
 ## 用户使用说明
 
 ### 启动程序
@@ -779,15 +788,30 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1 -IncludeP21
 ```
 
+CDISC 扩展必须使用 Python 3.12 构建，并显式提供已经准备好的 CORE v1.0.0、根目录含 `python.exe` 的可移植 CORE Python runtime、位于 CORE 根目录中的 rules/cache 路径和批准的 revision：
+
+```powershell
+.\scripts\build_windows.ps1 `
+  -PythonExe "C:\Python312\python.exe" `
+  -IncludeCdisc `
+  -CdiscCoreRoot "C:\approved\cdisc-rules-engine-1.0.0" `
+  -CdiscCorePythonRuntime "C:\approved\core-python-runtime" `
+  -CdiscRulesPath "C:\approved\cdisc-rules-engine-1.0.0\resources\cache" `
+  -CdiscRulesRevision "v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d"
+```
+
+同时加入两个独立 side-car 时，在同一命令中增加 `-IncludeP21`。脚本会另外生成组合包；P21 和 CDISC 仍使用各自的 manifest、目录、进程和 IPC。
+
 脚本会依次：
 
 1. 创建 `.venv`（不存在时）。
-2. 安装 PySide6、pyreadstat、SciPy、Ruff 和 PyInstaller；`-IncludeP21` 还会安装 side-car 自身声明的依赖。
+2. 安装 PySide6、pyreadstat、SciPy、Ruff 和 PyInstaller；扩展开关还会安装对应 side-car 自身声明的依赖。
 3. 运行 Ruff、格式、Python 编译和全部单元测试。
-4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证基础包没有 P21 manifest。
+4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证基础包没有 P21 或 CDISC manifest。
 5. 将基础版压缩为 `SASDataViewer-Windows-x64.zip`。
 6. 使用 `-IncludeP21` 时独立构建和 smoke-test side-car，将完整 onedir 放到 Viewer `_internal`，生成 executable SHA256 manifest，再生成 P21 ZIP。
-7. 输出 Viewer、side-car 和 ZIP 的完整路径、大小与 SHA256。
+7. 使用 `-IncludeCdisc` 时检查 Python 3.12、独立构建和 smoke-test side-car、复制 CORE/runtime、计算 executable/rules SHA-256，并运行打包后的真实 CORE probe。
+8. 输出 Viewer、side-car、rules 和 ZIP 的完整路径、大小与 SHA256。
 
 EXE、窗口标题栏和 Windows 任务栏图标使用 [assets/SASDataViewer.ico](assets/SASDataViewer.ico)。该文件由用户提供的 [原始 PNG](assets/SASDataViewer.png) 生成，内含 16、20、24、32、40、48、64、128 和 256 像素尺寸；正常构建无需再次手工转换图标。
 
@@ -814,6 +838,21 @@ dist\SASDataViewer-P21-Windows-x64.zip
 ```
 
 基础 ZIP 在注入 side-car 之前生成，因此不会包含 P21 manifest，`Tools` 菜单会隐藏入口。P21 ZIP 中只有 manifest 的协议版本、相对 executable 路径、启动参数和 SHA256，不包含患者数据或环境秘密。
+
+`-IncludeCdisc` 还会生成：
+
+```text
+dist\SASDataViewer\_internal\cdisc-rules-checker-manifest.json
+dist\SASDataViewer\_internal\cdisc-sidecar\
+  CdiscRulesChecker.exe
+  _internal\
+    core\
+    core-python\
+dist\SASDataViewer-CDISC-Windows-x64.zip
+dist\SASDataViewer-P21-CDISC-Windows-x64.zip  # 同时使用 -IncludeP21 时
+```
+
+构建工具会拒绝 rules 路径位于 CORE 根目录之外、runtime 缺少 `python.exe`、空 rules revision、hash 不一致或不完整的 bundle。Windows 11 干净机验收通过前，不能把开发机打包测试描述为正式发布可用。
 
 #### 方法二：手动打包
 
@@ -904,6 +943,7 @@ clinical_data_viewer/
   merge_datasets/      Merge 配置、join engine、来源追踪与临时结果
   workspace/           Folder Panel、非递归扫描、Workspace 收藏及 SQLite 增量保存
   integrations/p21/    P21 side-car host、snapshot、Result View、DM enrichment 与 Excel export
+  integrations/cdisc/  CDISC side-car manifest、lazy host、认证 IPC 与源记录定位
   codegen/
     sas/               各表模块的 SAS Generator、共享 filter renderer 与 Jinja2 模板
     r/                 PROC MEANS R Generator 与 Jinja2 模板
@@ -930,6 +970,7 @@ assets/               应用原始 PNG 与多尺寸 Windows ICO 图标
 docs/                 设计文档、施工手册、验收说明、shell DOCX 与界面截图
 sidecars/
   p21-issue-explorer/  可选 P21 report 导入、matching、比较及独立 PyInstaller 程序
+  cdisc-rules-checker/  可选 CORE SQL Engine 校验、结果浏览及独立 PyInstaller 程序
 tests/                Engine、JSON、codegen、Controller、Workspace、UI 与打包回归测试
 SASDataViewer.spec    Windows PyInstaller 打包配置
 ```

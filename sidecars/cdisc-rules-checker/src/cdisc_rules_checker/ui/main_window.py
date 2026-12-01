@@ -25,8 +25,10 @@ from PySide6.QtWidgets import (
 )
 
 from ..engines import CancellationToken, EngineAdapter, FakeEngineAdapter
+from ..integration import CdiscIpcClient
 from ..models import ValidationRequest, ValidationResult
 from ..staging import DatasetStager, infer_domain_from_path
+from .result_explorer import ResultExplorer
 from .run_worker import ValidationWorker
 
 
@@ -38,6 +40,7 @@ class CdiscRulesCheckerWindow(QMainWindow):
         stager: DatasetStager | None = None,
         initial_source: Path | None = None,
         initial_domain: str = "",
+        ipc_client: CdiscIpcClient | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -45,11 +48,13 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self.resize(1120, 760)
         self.engine = engine or FakeEngineAdapter()
         self.stager = stager or DatasetStager()
+        self.ipc_client = ipc_client
         self._thread: QThread | None = None
         self._worker: ValidationWorker | None = None
         self._cancellation: CancellationToken | None = None
         self._diagnostic_lines: list[str] = []
         self._retained_run_dirs: list[Path] = []
+        self._results: list[ValidationResult] = []
 
         page = QWidget()
         page.setObjectName("centralPage")
@@ -153,12 +158,22 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self.history_table.horizontalHeader().setStretchLastSection(True)
         self.tabs.addTab(self.history_table, "Run History")
 
+        self.result_explorer = ResultExplorer()
+        if self.ipc_client is not None:
+            self.result_explorer.record_location_requested.connect(
+                self.ipc_client.locate_record
+            )
+            self.ipc_client.location_succeeded.connect(self.statusBar().showMessage)
+            self.ipc_client.location_failed.connect(self._location_failed)
+        self.tabs.addTab(self.result_explorer, "Results")
+
         self.diagnostics_edit = QPlainTextEdit()
         self.diagnostics_edit.setReadOnly(True)
         self.diagnostics_edit.setPlaceholderText(
             "Lifecycle diagnostics will appear here. Patient values are not logged."
         )
         self.tabs.addTab(self.diagnostics_edit, "Diagnostics")
+        self.history_table.cellClicked.connect(self._history_row_selected)
         layout.addWidget(self.tabs, 1)
 
         self.setCentralWidget(page)
@@ -282,6 +297,15 @@ class CdiscRulesCheckerWindow(QMainWindow):
         )
         if result.run_dir is not None:
             self._retained_run_dirs.append(result.run_dir)
+        self._results.append(result)
+        self.result_explorer.set_result(result)
+        self.tabs.setCurrentWidget(self.result_explorer)
+
+    @Slot(int, int)
+    def _history_row_selected(self, row: int, _column: int) -> None:
+        if 0 <= row < len(self._results):
+            self.result_explorer.set_result(self._results[row])
+            self.tabs.setCurrentWidget(self.result_explorer)
 
     @Slot()
     def _validation_cancelled(self) -> None:
@@ -306,6 +330,11 @@ class CdiscRulesCheckerWindow(QMainWindow):
         line = f"{timestamp} | {event} | {detail}"
         self._diagnostic_lines.append(line)
         self.diagnostics_edit.setPlainText("\n".join(self._diagnostic_lines))
+
+    @Slot(str)
+    def _location_failed(self, message: str) -> None:
+        self.statusBar().showMessage(f"Source location failed: {message}")
+        self._append_diagnostic("location_failed", message)
 
     def _request_from_form(self) -> ValidationRequest:
         define_text = self.define_edit.text().strip()

@@ -20,6 +20,10 @@ class PackagingConfigurationTests(unittest.TestCase):
         script = (root / "scripts" / "build_windows.ps1").read_text(encoding="utf-8")
         self.assertIn("dist\\SASDataViewer\\SASDataViewer.exe", script)
         self.assertIn("SASDataViewer-Windows-x64.zip", script)
+        self.assertIn("SASDataViewer-CDISC-Windows-x64.zip", script)
+        self.assertIn("SASDataViewer-P21-CDISC-Windows-x64.zip", script)
+        self.assertIn("-IncludeCdisc", script)
+        self.assertIn("cdisc_rules_bundle.py", script)
         self.assertIn("Compress-Archive", script)
         self.assertIn("ZIP SHA256", script)
 
