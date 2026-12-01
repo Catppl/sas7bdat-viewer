@@ -1,6 +1,6 @@
 # P21 Issue Explorer — Record Match Mode 更新计划
 
-状态：已实现并通过本机回归；干净 Windows 实机验收待完成
+状态：已更新为共享值搜索合同并通过本机回归；干净 Windows 实机验收待完成
 
 日期：2026-11-09
 
@@ -8,41 +8,41 @@
 
 ## 1. 目标
 
-在现有 `Value Match` 之外增加可选的 `Record Match` 模式。
+在现有 `Value Match` 之外保留可选的 `Record Match` 模式。
 
-`Record Match` 仅用于以下前提成立的场景：生成 P21 report 时使用的 SDTM，与 SAS Viewer 当前打开的 SDTM 是同一版本、同一行顺序，P21 `Record` 与当前数据的物理记录位置一一对应。此时程序直接用：
+两种模式都必须使用同一套条件定位当前数据：
 
 ```text
-P21 Dataset + P21 Record
+P21 Dataset + P21 Variables + P21 Values
             ↓
-当前 domain + Viewer _source_row
+当前 domain 中满足条件的所有 records
 ```
 
-定位当前记录，不再使用 `Variables + Values` 搜索。
+P21 `Record` 只作为报告参考信息，不参与当前数据定位，也不映射为 `_source_row`。
 
-现有匹配逻辑继续保留，并明确命名为 `Value Match`。本次更新不改变现有 Value Match 的 exact、review、宽松字符比较、SEQ 排除、计数和不去重合同。
+现有匹配逻辑继续保留，并明确命名为 `Value Match`。本次更新不改变 Value Match 的 exact、review、宽松字符比较、SEQ 排除、计数和不去重合同；Record Match 复用同一核心逻辑。
 
 ## 2. 已确认的技术基础
 
 - SAS Viewer 在读取 SAS 数据时，为原始记录按文件顺序生成连续、唯一、从 1 开始的内部 `_source_row`。
 - P21 snapshot 已包含 `_source_row`、当前 domain、总行数和 source fingerprint。
 - P21 Result View 和 Domain Excel export 已能根据明确的 `_source_row` 列表回读当前数据。
-- 因此 Record Match 不需要在 Viewer 核心增加 P21 业务逻辑，只需由 side-car 把有效的 P21 `Record` 转成候选 `_source_row`。
+- 因此 Record Match 不需要在 Viewer 核心增加 P21 业务逻辑；side-car 继续用共享的 Dataset + Variables + Values matcher 产生候选 `_source_row`。
 
-注意：软件只能验证 Record 是否存在，不能自动证明当前 SDTM 与生成 P21 report 时的 SDTM 版本和行顺序一致。Record Match 界面必须持续显示这一前提。
+注意：Record 字段不用于当前数据定位；如果用户需要确认 P21 原始行号，只能把它作为参考信息与当前结果人工核对。
 
 ## 3. 两种模式的产品合同
 
 | 项目 | Value Match | Record Match |
 |---|---|---|
-| 定位依据 | Dataset + Variables + Values | Dataset + Record |
+| 定位依据 | Dataset + Variables + Values | Dataset + Variables + Values |
 | SEQ | 按现有合同排除 | 不参与 |
-| Variables / Values | 用于 exact/review 匹配 | 只作参考展示，不参与匹配 |
-| 成功结果 | Exact 或 Review candidates | 仅 Exact，最多一个 candidate/issue |
-| 黄色 Review | 保留现有逻辑 | 不产生 |
-| 找不到 | `Not Found in Current Data` | Record 合法但当前行不存在 |
-| 无法计算 | 缺变量、对齐失败等 | Record 为空、格式非法或 domain 不一致 |
-| 当前记录定位 | 匹配出的 `_source_row` | `_source_row == Record` |
+| Variables / Values | 用于 exact/review 匹配 | 用于 exact/review 匹配 |
+| 成功结果 | Exact 或 Review candidates | Exact 或 Review candidates |
+| 黄色 Review | 保留现有逻辑 | 保留现有逻辑 |
+| 找不到 | `Not Found in Current Data` | `Not Found in Current Data` |
+| 无法计算 | 缺变量、对齐失败等 | 缺变量、对齐失败等 |
+| 当前记录定位 | 匹配出的 `_source_row` | 匹配出的 `_source_row` |
 
 模式按当前 Explorer 会话统一生效：Rule ID Check、Issue Check、打开 SAS Viewer 结果和 Domain Excel export 必须使用同一个当前模式。
 
@@ -50,37 +50,23 @@ P21 Dataset + P21 Record
 
 ### 4.1 前置校验
 
-对每条 eligible issue 按以下顺序处理：
+对每条 eligible issue 按共享匹配合同处理：
 
 1. P21 `Dataset` 必须与当前 snapshot domain 一致，比较时忽略大小写。
-2. P21 `Record` 必须可解析为正整数。
-3. 允许 Excel 数值单元格和等价整数文本，例如 `104`、`104.0`；不允许 `104.5`、`0`、负数或非数字文本。
-4. 解析后的 Record 直接对应当前 snapshot 的 `_source_row`，不做 `+1`、`-1` 或其他偏移。
+2. Variables 与 Values 按现有对齐、当前数据类型和缺失值规则处理。
+3. `SEQ` 和跨域变量按现有合同排除。
+4. P21 `Record` 不做格式校验，也不参与定位。
 
 ### 4.2 匹配结果
 
-- `_source_row == Record` 存在：
-  - 状态为 `Matched – Exact`；
-  - 返回一个 candidate；
-  - candidate 的 `source_row` 等于 Record；
-  - 行背景为淡绿色。
-- Record 合法但 `_source_row` 不存在：
-  - 状态为 `Not Found in Current Data`；
-  - 不返回 candidate；
-  - 行背景为淡红色。
-- Record 无效或 domain 不一致：
-  - 状态为 `Cannot Evaluate`；
-  - 诊断信息写明具体原因；
-  - 行背景保持现有灰色合同。
-
-Record Match 不执行 partial、lenient 或 80% 搜索。它也不会用 Variables/Values 对命中的行做二次否决，否则该模式会变成含义不清的 hybrid match。
+Record Match 直接复用 Value Match 的 exact、review、not found 和 cannot evaluate 结果；唯一差别是结果中的 `match_mode` 标记为 `Record Match`，方便用户比较两种模式的结果。
 
 ### 4.3 重复与计数
 
-- 一条 issue 最多产生一个 current candidate。
+- 一条 issue 可以产生多个 current candidates。
 - 如果多条 P21 issue 指向同一个 Record，仍按 issue/candidate 关系全部保留，不去重。
 - Rule ID Check 的 Current Match Count、P21 Result View 和 Excel export 使用完全一致的不去重口径。
-- Record Match 下 Review Issue Count 和 Current Review Record Count 固定为 0。
+- Record Match 下 Review Issue Count 和 Current Review Record Count 与 Value Match 使用相同规则。
 
 ## 5. 界面更新
 
@@ -101,11 +87,11 @@ Record Match 不执行 partial、lenient 或 80% 搜索。它也不会用 Variab
 4. Excel 导出也随当前模式切换；
 5. 禁止旧任务完成后覆盖新模式结果。
 
-### 5.2 Record Match 风险提示
+### 5.2 Record Match 说明
 
-选择 Record Match 时，在顶部显示持续可见的浅黄色提示：
+选择 Record Match 时，在顶部显示持续可见的浅黄色说明：
 
-> Record Match assumes this P21 report and the current SDTM are the same version and row order. P21 Record is matched directly to the current source row.
+> Record Match uses Dataset + Variables + Values to find current records. P21 Record is retained as reference information only.
 
 提示不是一次性弹窗，避免用户切换 report 或 domain 后忘记当前前提。
 
@@ -114,20 +100,20 @@ Record Match 不执行 partial、lenient 或 80% 搜索。它也不会用 Variab
 Record Match 下详情重点显示：
 
 - P21 Record；
-- Current Source Row；
+- 所有按 Dataset + Variables + Values 找到的 Current Source Rows；
 - Match Result；
 - Reason；
-- 原始 Variables / Values（参考信息，不参与匹配）。
+- 原始 Variables / Values（当前数据搜索条件）。
 
-SAS `WHERE` 不能可靠表达“数据集第 N 条物理记录”，因此不生成假的 Record WHERE。界面同时显示定位说明和根据 P21 Variables/Values 生成的参考 WHERE：
+界面显示根据 P21 Variables/Values 生成的 Expected WHERE 和 Applied WHERE：
 
 ```text
-Record locator: P21 Record 104 → Current Source Row 104
-Selection method: Materialized source-row selection
-Reference WHERE: <generated from P21 Variables / Values; not used for matching>
+P21 Record (reference only): 104
+Selection method: Dataset + Variables + Values
+Applied WHERE: <generated from the matched candidate(s)>
 ```
 
-打开结果时继续使用现有 materialized source-row selection，不把内部 `_source_row` 伪装成 SAS 变量。参考 WHERE 放入 SAS Viewer 的 WHERE 输入框供用户手动核查，但不自动应用；参考 WHERE 无法生成时只显示诊断原因，不改变 Record Match 结果。
+打开结果时继续使用现有 materialized source-row selection，并把 Applied WHERE 放入 SAS Viewer 的 WHERE 输入框。
 
 ## 6. 架构设计
 
@@ -141,13 +127,13 @@ Reference WHERE: <generated from P21 Variables / Values; not used for matching>
 
 不建议在现有 `IssueMatcher.match()` 内堆叠大量 mode 分支。两个 matcher 共享 `IssueMatchResult`、`CandidateMatch`、Rule summary 和结果请求模型，从而保持 UI 和导出合同一致。
 
-`RecordMatcher` 通过 snapshot reader 的定点查询接口查找 `_source_row`，不扫描整个 domain，也不建立 Variables/Values 索引。
+`RecordMatcher` 复用 `IssueMatcher` 的 Dataset + Variables + Values 扫描，不按 P21 Record 定点查询。
 
 ### 6.2 Snapshot 与 Viewer adapter
 
 - Dataset Snapshot schema v1 已具备 Record Match 所需字段，原则上不升级 schema。
-- side-car snapshot reader 增加只读的 `record_by_source_row()` 或 `has_source_row()` 定点查询。
-- Record Match 为生成参考 WHERE 请求 P21 eligible local variables；这些变量只用于参考表达式，不参与 Record 命中或状态判定。
+- side-car snapshot reader 不增加 Record 定点查询；继续按 P21 eligible local variables 读取当前数据。
+- Record Match 的 Variables/Values 参与当前数据匹配和 WHERE 生成，P21 Record 只用于展示。
 - Viewer 不解析 P21 Record，也不决定匹配状态；它继续只负责生成 snapshot、构建结果视图和导出 Excel。
 
 ### 6.3 缓存与并发
@@ -170,7 +156,7 @@ Reference WHERE: <generated from P21 Variables / Values; not used for matching>
 - Rule 结果保持 P21 issue/candidate 顺序，不去重。
 - Domain Excel export 按当前模式重新匹配或复用同模式缓存。
 - `Export Info` 增加 `Match Mode`。
-- Record Match 导出的所有 matched rows 都属于 Exact；Review Export Rows 为 0。
+- Record Match 导出的 matched rows 按共享 matcher 保留 Exact/Review 状态。
 - source fingerprint 的过期检查继续保留，数据 Reload 后旧 Record 结果不得用于新数据。
 
 ## 7. 预计修改范围
@@ -181,9 +167,9 @@ Reference WHERE: <generated from P21 Variables / Values; not used for matching>
 - `matching/record_matcher.py`：实现 Record 定点匹配。
 - `matching/matcher.py`：保留现有 Value Match，不改变其合同。
 - `matching/cache.py`：缓存键纳入 match mode。
-- `integration/snapshot_reader.py`：增加 source-row 定点读取。
+- `integration/snapshot_reader.py`：继续使用现有按变量读取能力，不增加 Record 定点读取。
 - `ui/explorer_page.py`：模式选择、任务隔离、cache/export mode 传递。
-- `ui/issue_detail.py`：Record locator 详情和 WHERE 区切换。
+- `ui/issue_detail.py`：统一候选详情和 WHERE 展示，保留 P21 Record 参考字段。
 - `models/view_request.py`：携带 mode/selection description，保持 materialized selection。
 
 ### SAS Viewer adapter
@@ -211,21 +197,21 @@ Reference WHERE: <generated from P21 Variables / Values; not used for matching>
 
 验收：文档与 fixture 能完整表达两种模式，不含真实临床数据。
 
-### RM1 — 纯 Record Matcher
+### RM1 — 共享条件匹配
 
-- 实现 MatchMode、Record 解析、snapshot 定点查询和 RecordMatcher。
-- 覆盖成功、越界、非法格式、domain mismatch、取消任务等单元测试。
+- 实现 RecordMatcher 对 IssueMatcher 的共享条件适配。
+- 覆盖 Record 变化不影响结果、Dataset + Variables + Values 命中、Not Found、domain mismatch 和取消任务等单元测试。
 - 保持现有 Value Match 测试不变并全部通过。
 
-验收：无需 Qt、无需 Viewer 即可验证全部 Record Match 状态和计数。
+验收：无需 Qt、无需 Viewer 即可验证两种模式对同一 issue 产生相同 candidate/status，仅 mode 标记不同。
 
 ### RM2 — UI、缓存和后台任务
 
 - 增加 Match Mode 控件和持续风险提示。
 - 模式进入 Rule match、Domain export、cache key 和 stale-result guard。
-- Issue Check 显示 Record locator；Rule ID Check 复用现有汇总。
+- Issue Check 显示 P21 Record 参考字段和共享 WHERE；Rule ID Check 复用现有汇总。
 
-验收：快速切换模式、Rule 和 domain 时不会混入旧结果；Record 模式不出现 Review candidates。
+验收：快速切换模式、Rule 和 domain 时不会混入旧结果；两种模式的 candidate/status 与共享条件一致。
 
 ### RM3 — Result View 与 Excel export
 
@@ -259,14 +245,14 @@ Reference WHERE: <generated from P21 Variables / Values; not used for matching>
 | 两条 issue 指向同一 Record | 两条关联均保留，不去重 |
 | 切换 Value → Record | 不复用 Value cache，不显示旧结果 |
 | 匹配后 Reload 当前数据 | fingerprint 变化，旧结果不能打开或导出 |
-| Record 模式导出 | Export Info 标记 Record Match，Review 为 0 |
+| Record 模式导出 | Export Info 标记 Record Match，rows 与共享 matcher 状态一致 |
 | Value 模式回归 | 原有 exact/review/WHERE/导出结果不变 |
 
 ## 10. 风险与控制
 
 | 风险 | 控制 |
 |---|---|
-| 当前 SDTM 与 P21 版本或顺序不一致，Record 命中错误行 | Record Match 非默认；持续警告；由用户明确选择 |
+| P21 Record 与当前 source row 顺序不同 | 不影响匹配；Record 仅作为参考信息展示 |
 | 两种模式共用缓存导致结果串用 | cache key 纳入 mode，matcher version 升级 |
 | 切换模式时后台旧任务覆盖界面 | generation + mode + fingerprint 联合校验 |
 | 用 `_source_row` 生成不可执行 SAS WHERE | Record 模式显示 locator，不伪造 WHERE |
@@ -301,22 +287,22 @@ Reference WHERE: <generated from P21 Variables / Values; not used for matching>
 
 ### Q4. Record Match 的 WHERE 区域
 
-- [ ] A（推荐）：不生成假的 SAS WHERE，改为显示 `P21 Record → Current Source Row` locator 和 materialized selection 说明。
-- [x] B：仍显示根据 Variables/Values 生成的参考 WHERE，但明确标注它未参与匹配。
+- [x] A：使用根据 Variables/Values 生成的 Expected/Applied WHERE，并通过 materialized candidates 打开结果。
+- [ ] B：只显示 Record locator，不生成 WHERE。
 
-### Q5. 是否用 Variables/Values 二次核对 Record 命中
+### Q5. Record Match 的定位条件
 
-- [x] A（推荐）：不二次否决；Record 存在即为 Exact，Variables/Values 仅供人工参考。
-- [ ] B：Record 命中后再比较 Variables/Values，不一致时标黄。
+- [x] A：Value Match 和 Record Match 都直接使用 Dataset + Variables + Values 搜索。
+- [ ] B：Record Match 只使用 P21 Record 行号。
 
 ### Q6. 模式作用范围
 
 - [x] A（推荐）：一个 Explorer 会话只有一个当前模式，同时作用于两个 tab、结果视图和 Domain Excel export。
 - [ ] B：每个 Rule ID 单独选择模式。
 
-### Q7. Record Match 风险提示
+### Q7. Record Match 说明
 
-- [x] A（推荐）：只要选择 Record Match，就持续显示同版本、同行顺序警告。
+- [x] A：只要选择 Record Match，就持续显示“Dataset + Variables + Values 搜索；Record 仅供参考”的说明。
 - [ ] B：首次切换时弹窗提醒一次。
 
 ## 13. 授权边界

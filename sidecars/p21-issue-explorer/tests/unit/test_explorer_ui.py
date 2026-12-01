@@ -152,9 +152,11 @@ class ExplorerUiTests(unittest.TestCase):
         finally:
             page.close()
 
-    def test_record_match_mode_uses_record_and_keeps_where_as_reference(self) -> None:
+    def test_record_match_mode_uses_dataset_variables_and_values(self) -> None:
         source_issue = next(
-            issue for issue in self.report.issues if issue.dataset == "AE"
+            issue
+            for issue in self.report.issues
+            if issue.dataset == "AE" and issue.rule_id == "SYNTH-MULTIPLE"
         )
         issue = replace(
             source_issue,
@@ -181,29 +183,33 @@ class ExplorerUiTests(unittest.TestCase):
 
             result = page.current_results[0]
             self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
-            self.assertEqual(result.candidates[0].source_row, 1)
+            self.assertEqual(
+                [candidate.source_row for candidate in result.candidates], [7, 8]
+            )
             self.assertEqual(result.review_count, 0)
             self.assertFalse(page.record_match_warning.isHidden())
             self.assertEqual(
                 page.issue_detail.expected_where_label.text(),
-                "Reference WHERE (not used)",
+                "Expected WHERE",
             )
             self.assertIn(
-                "Current Source Row 1", page.issue_detail.applied_where.text()
+                "AETERM = 'Dizziness'", page.issue_detail.applied_where.text()
             )
-            self.assertIn("not used", page.issue_detail.where_diff_hint.text())
+            self.assertNotIn("not used", page.issue_detail.where_diff_hint.text())
 
             index = page.rule_issue_table.issue_model.index(0, 0)
             page.rule_issue_table.clicked.emit(index)
             self.application.processEvents()
-            self.assertEqual(requests[-1].source_rows, (1,))
+            self.assertEqual(requests[-1].source_rows, (7, 8))
             self.assertIs(requests[-1].match_mode, MatchMode.RECORD)
             self.assertTrue(requests[-1].where_text)
 
             page.export_domain_button.click()
             self._wait_until(lambda: bool(export_requests))
             self.assertIs(export_requests[0].match_mode, MatchMode.RECORD)
-            self.assertEqual(export_requests[0].rules[0].rows[0].source_row, 1)
+            self.assertEqual(
+                [row.source_row for row in export_requests[0].rules[0].rows], [7, 8]
+            )
         finally:
             page.close()
 
@@ -498,7 +504,7 @@ class ExplorerUiTests(unittest.TestCase):
             )
             self.assertIn("Previous Report", page.record_match_warning.text())
             self.assertIn(
-                "Previous Record may not match",
+                "P21 Record remains reference information only",
                 page.issue_detail.comparison_notice.text(),
             )
 

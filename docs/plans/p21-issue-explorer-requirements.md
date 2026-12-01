@@ -88,10 +88,9 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 ### 5.1 Match Mode
 
 - `Value Match` 是默认模式，继续使用既有 `Dataset + Variables + Values` exact/review 算法。其 80% 阈值、宽松字符比较、SEQ 排除、WHERE、状态、计数和不去重合同不得因 Record Match 施工而改变。
-- `Record Match` 仅用于 P21 report 与当前 SDTM 是同一版本、同一行顺序的场景；程序按 `Dataset + Record` 将 P21 Record 直接映射到当前 1-based `_source_row`。
-- Record Match 只产生 Exact、Not Found 或 Cannot Evaluate，不执行 partial/lenient 搜索，也不使用 Variables/Values 二次否决 Record 命中。
-- Record Match 接受正整数及整数等价值（例如 `104`、Excel numeric 104、`104.0`）；非整数、0、负数或非数字为 Cannot Evaluate；合法但超出当前数据范围为 Not Found。
-- 选择 Record Match 时持续显示“P21 与当前 SDTM 必须同版本、同行顺序”的警告。
+- `Record Match` 与 `Value Match` 都按 `Dataset + Variables + Values` 搜索当前数据；P21 `Record` 只作为参考信息，不映射到当前 `_source_row`。
+- 两种模式都使用相同的 exact、partial/lenient、SEQ 排除、WHERE、状态、计数和不去重规则；Record Match 仅保留不同的 mode 标记，方便用户对照。
+- 选择 Record Match 时持续显示“当前记录仍按 Dataset + Variables + Values 搜索，P21 Record 仅供参考”的说明。
 - 模式切换必须取消或隔离旧后台任务和缓存结果，不能把另一模式的结果写回页面或导出。
 
 ## 6. Rule ID 汇总
@@ -117,7 +116,7 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 
 - 当前显示状态
 - `Rule ID`
-- `Record`；Value Match 中仅作为 P21 历史参考，Record Match 中作为直接定位条件
+- `Record`；两种模式中都仅作为 P21 报告参考信息，不参与当前数据定位
 - `Variables`
 - `Values`
 - `Message`
@@ -156,7 +155,11 @@ Issue 行状态按以下优先级确定：
 
 ## 8. 类型和特殊值
 
-- Value Match 不把 `Record` 当作当前数据主键，也不假设当前行号与 P21 一致；只有用户明确选择 Record Match 时才采用 `Record = _source_row`。
+- `TS0012` 是数据集级缺失变量 issue。其 `Variables=DATASET, VARIABLE`、`Values=<domain>, <variable>` 用于检查当前 metadata，不搜索 records。
+- TS0012 目标变量不存在时显示 `Dataset Issue`；目标变量已经存在时显示 `Updated in Current Data`；两种情况的 current match count 都为 0。
+- TS0012 不生成 SAS WHERE、不打开 matched records，也不向 Domain Excel 导出 record rows。
+
+- 两种模式都不把 `Record` 当作当前数据主键，也不采用 `Record = _source_row`。
 - `--SEQ` 完全不参与第一版匹配，不进入匹配条件、80% 分母或 WHERE；解析 Values 时仍须消费其对应值，避免后续值错位。
 - `USUBJID` 或其他稳定信息用于缩小候选范围。
 - `DATASET:VARIABLE` 跨数据集字段第一版忽略，不写入匹配条件。
@@ -185,10 +188,10 @@ Where 搜索框中的条件必须可见、可编辑。用户可以修改并重�
 
 Record Match 下点击 issue 后：
 
-1. SAS Viewer 使用 P21 Record 对应的 materialized `_source_row` 打开结果，不自动执行参考 WHERE。
-2. P21 Issue Explorer 和结果视图明确显示 `P21 Record → Current Source Row` locator。
-3. 根据 Variables/Values 生成的参考 WHERE 仍写入结果视图的 Where 搜索框，但标明未参与匹配、默认不应用；用户可以手动执行核查。
-4. 参考 WHERE 无法生成时只显示原因，不影响合法 Record 的 Exact/Not Found 判定。
+1. SAS Viewer 使用 Dataset + Variables + Values 命中的 materialized `_source_row` 打开结果。
+2. P21 Issue Explorer 和结果视图显示 P21 Record 作为参考信息。
+3. Expected WHERE 和 Applied WHERE 与 Value Match 使用相同规则，并写入结果视图的 Where 搜索框。
+4. WHERE 无法生成时按共享 matcher 的 Cannot Evaluate 规则显示诊断。
 
 ## 10. P21 Result View
 
@@ -254,7 +257,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 - 每次打开要求导入 report。
 - 支持 domain 和 Rule ID 选择。
 - 汇总数量定义明确且可复核。
-- Value Match 不使用 P21 `Record` 定位；Record Match 按用户选择直接映射 `Record = _source_row`。
+- Value Match 和 Record Match 都不使用 P21 `Record` 定位，均使用 `Dataset + Variables + Values`。
 - 正确处理字符、数值、`null` 和 `*DTC`。
 - 不因 `Values` 中含逗号而错误拆分字符值。
 - 跨数据集字段第一版被忽略。
@@ -262,7 +265,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 - 多候选全部展示，不自动选择。
 - 点击 issue 后打开或复用 P21 Result View。
 - Applied WHERE 可见、可编辑，并能由现有 Where parser 执行。
-- Record Match 的参考 WHERE 可见、可编辑但默认不应用；Record locator 与实际 materialized selection 一致。
+- Record Match 的 Expected/Applied WHERE 可见、可编辑，并与实际 materialized candidate selection 一致。
 - 原始 dataset view 不被修改。
 - Rule ID 全部结果按 issue/candidate 对应关系保留，不按当前 record 去重。
 - Domain Excel 导出只包含各 Rule ID 的 strict exact 和黄色 review 匹配记录，不导出整个 domain 数据集。

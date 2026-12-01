@@ -479,9 +479,8 @@ class ExplorerPage(ImportPage):
         self.main_layout.addLayout(dm_row)
 
         self.record_match_warning = QLabel(
-            "Record Match assumes this P21 report and the current SDTM are the "
-            "same version and row order. P21 Record is matched directly to the "
-            "current source row."
+            "Record Match uses Dataset + Variables + Values to find current "
+            "records. P21 Record is retained as reference information only."
         )
         self.record_match_warning.setObjectName("recordMatchWarning")
         self.record_match_warning.setWordWrap(True)
@@ -521,7 +520,8 @@ class ExplorerPage(ImportPage):
         issue_layout.setSpacing(6)
         issue_legend = QLabel(
             "Select an issue to inspect current SDTM records and WHERE conditions. "
-            "Green = Exact, yellow = Review, red = Not Found, gray = Cannot Evaluate."
+            "Green = Exact/Updated, yellow = Review, red = Not Found/Dataset Issue, "
+            "gray = Cannot Evaluate."
         )
         issue_legend.setObjectName("issueCheckLegend")
         issue_legend.setWordWrap(True)
@@ -853,17 +853,16 @@ class ExplorerPage(ImportPage):
     def _update_record_match_warning(self) -> None:
         mode = self._current_match_mode()
         text = (
-            "Record Match assumes this P21 report and the current SDTM are the "
-            "same version and row order. P21 Record is matched directly to the "
-            "current source row."
+            "Record Match uses Dataset + Variables + Values to find current "
+            "records. P21 Record is retained as reference information only."
         )
         if mode is MatchMode.RECORD and any(
             entry.change_status is IssueChangeStatus.REMOVED
             for entry in self._active_entries()
         ):
             text += (
-                " Removed issues use Record from the Previous Report; that Record "
-                "may no longer correspond to the current SDTM."
+                " Removed issues still use the Previous Report's Dataset, "
+                "Variables, and Values for current-data matching."
             )
         self.record_match_warning.setText(text)
         self.record_match_warning.setVisible(mode is MatchMode.RECORD)
@@ -1229,9 +1228,7 @@ class ExplorerPage(ImportPage):
             ),
             change_status=(entry.change_status.value if entry is not None else ""),
         )
-        if request.source_rows or (
-            result.match_mode is MatchMode.VALUE and request.where_text
-        ):
+        if request.source_rows or request.where_text:
             self.open_issue_requested.emit(request)
 
     def _rule_issue_activated(self, result: IssueMatchResult) -> None:
@@ -1252,6 +1249,11 @@ class ExplorerPage(ImportPage):
             self._current_candidate_task.cancel()
             self._current_candidate_task = None
         self.candidate_table.clear()
+        if result.status in (IssueStatus.DATASET_ISSUE, IssueStatus.UPDATED):
+            self.candidate_status_label.setText(
+                "Dataset-level issue; record matching is not applicable."
+            )
+            return
         if not result.candidates:
             self.candidate_status_label.setText(
                 f"No current SDTM candidate records for {result.issue.rule_id}."

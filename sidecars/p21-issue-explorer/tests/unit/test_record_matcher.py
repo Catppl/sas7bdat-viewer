@@ -5,12 +5,17 @@ import unittest
 from pathlib import Path
 
 from p21_issue_explorer.integration import SnapshotReader
-from p21_issue_explorer.matching import RecordMatcher
+from p21_issue_explorer.matching import IssueMatcher, RecordMatcher
 from p21_issue_explorer.models import IssueStatus, MatchMode, P21Issue, summarize_rule
 from snapshot_factory import create_snapshot
 
 
-def _issue(record: str, *, issue_id: str = "record-issue") -> P21Issue:
+def _issue(
+    record: str,
+    *,
+    issue_id: str = "record-issue",
+    values: str = "CURRENT-1, Now",
+) -> P21Issue:
     return P21Issue(
         issue_id=issue_id,
         sheet_row=2,
@@ -18,7 +23,7 @@ def _issue(record: str, *, issue_id: str = "record-issue") -> P21Issue:
         record=record,
         count="",
         variables="USUBJID, AETERM",
-        values="OLD-SUBJECT, Old term",
+        values=values,
         rule_id="RECORD-RULE",
         message="Synthetic record issue",
         impact="Medium",
@@ -42,41 +47,48 @@ class RecordMatcherTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def test_record_is_direct_one_based_match_without_value_check(self) -> None:
+    def test_record_match_uses_dataset_variables_and_values_not_record(self) -> None:
         with SnapshotReader().open(self.root) as snapshot:
-            result = RecordMatcher().match(_issue("1"), snapshot)
+            result = RecordMatcher().match(_issue("999"), snapshot)
 
         self.assertIs(result.match_mode, MatchMode.RECORD)
         self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
         self.assertEqual([item.source_row for item in result.candidates], [1])
         self.assertEqual(result.review_count, 0)
-        self.assertIn("USUBJID = 'OLD-SUBJECT'", result.expected_where)
-        self.assertEqual(result.applied_where, "")
+        self.assertIn("USUBJID = 'CURRENT-1'", result.expected_where)
+        self.assertIn("USUBJID = 'CURRENT-1'", result.applied_where)
 
-    def test_integer_equivalent_decimal_is_accepted(self) -> None:
+    def test_record_and_value_modes_share_candidates_and_where(self) -> None:
         with SnapshotReader().open(self.root) as snapshot:
-            result = RecordMatcher().match(_issue("2.0"), snapshot)
+            value_result = IssueMatcher().match(_issue("999"), snapshot)
+            record_result = RecordMatcher().match(_issue("1"), snapshot)
 
-        self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
-        self.assertEqual(result.candidates[0].source_row, 2)
+        self.assertIs(value_result.status, record_result.status)
+        self.assertEqual(
+            [item.source_row for item in value_result.candidates],
+            [item.source_row for item in record_result.candidates],
+        )
+        self.assertEqual(value_result.expected_where, record_result.expected_where)
+        self.assertEqual(value_result.applied_where, record_result.applied_where)
 
-    def test_out_of_range_record_is_not_found(self) -> None:
+    def test_nonmatching_values_are_not_found_even_when_record_exists(self) -> None:
         with SnapshotReader().open(self.root) as snapshot:
-            result = RecordMatcher().match(_issue("99"), snapshot)
+            result = RecordMatcher().match(
+                _issue("1", values="OLD-SUBJECT, Old term"), snapshot
+            )
 
         self.assertIs(result.status, IssueStatus.NOT_FOUND)
         self.assertEqual(result.candidates, ())
-        self.assertIn("does not exist", " ".join(result.diagnostics))
 
-    def test_invalid_records_cannot_be_evaluated(self) -> None:
+    def test_blank_or_invalid_records_are_reference_only(self) -> None:
         for record in ("", "0", "-1", "1.5", "not-a-row"):
             with (
                 self.subTest(record=record),
                 SnapshotReader().open(self.root) as snapshot,
             ):
                 result = RecordMatcher().match(_issue(record), snapshot)
-            self.assertIs(result.status, IssueStatus.CANNOT_EVALUATE)
-            self.assertEqual(result.candidates, ())
+            self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
+            self.assertEqual([item.source_row for item in result.candidates], [1])
 
     def test_domain_mismatch_cannot_be_evaluated(self) -> None:
         issue = _issue("1")

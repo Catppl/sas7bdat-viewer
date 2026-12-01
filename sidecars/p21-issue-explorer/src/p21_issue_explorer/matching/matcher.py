@@ -34,6 +34,8 @@ class MatchCancelled(RuntimeError):
 class IssueMatcher:
     """Pure matching core; it intentionally has no Qt or Viewer dependency."""
 
+    DATASET_VARIABLE_RULE_ID = "TS0012"
+
     def match(
         self,
         issue: P21Issue,
@@ -47,6 +49,8 @@ class IssueMatcher:
                 f"Issue domain {issue.dataset!r} does not match snapshot domain "
                 f"{snapshot.manifest.domain!r}.",
             )
+        if issue.rule_id.casefold() == self.DATASET_VARIABLE_RULE_ID.casefold():
+            return self._match_dataset_variable_issue(issue, snapshot)
         try:
             classified = classify_variables(issue.variables, snapshot)
         except AlignmentError as error:
@@ -144,6 +148,56 @@ class IssueMatcher:
             issue=issue,
             status=IssueStatus.CANNOT_EVALUATE,
             diagnostics=(reason,),
+        )
+
+    @staticmethod
+    def _match_dataset_variable_issue(
+        issue: P21Issue, snapshot: DatasetSnapshot
+    ) -> IssueMatchResult:
+        try:
+            metadata_fields = tuple(
+                field.strip().casefold() for field in issue.variables.split(",")
+            )
+            metadata_values = tuple(value.strip() for value in issue.values.split(","))
+            dataset_index = metadata_fields.index("dataset")
+            variable_index = metadata_fields.index("variable")
+            target_dataset = metadata_values[dataset_index]
+            target_variable = metadata_values[variable_index]
+            if not target_dataset or not target_variable:
+                raise ValueError("DATASET and VARIABLE values must not be blank")
+        except (ValueError, IndexError) as error:
+            return IssueMatcher._cannot_evaluate(
+                issue,
+                f"TS0012 metadata fields cannot be read: {error}.",
+            )
+
+        if target_dataset.casefold() != snapshot.manifest.domain.casefold():
+            return IssueMatcher._cannot_evaluate(
+                issue,
+                f"TS0012 targets dataset {target_dataset!r}, but the current "
+                f"snapshot is {snapshot.manifest.domain!r}.",
+            )
+        variable_exists = any(
+            variable.name.casefold() == target_variable.casefold()
+            for variable in snapshot.manifest.variables
+        )
+        if variable_exists:
+            return IssueMatchResult(
+                issue=issue,
+                status=IssueStatus.UPDATED,
+                diagnostics=(
+                    (
+                        f"{target_dataset} dataset contains variable {target_variable}; "
+                        "the TS0012 issue is updated in current data."
+                    ),
+                ),
+            )
+        return IssueMatchResult(
+            issue=issue,
+            status=IssueStatus.DATASET_ISSUE,
+            diagnostics=(
+                f"{target_dataset} dataset is missing variable {target_variable}.",
+            ),
         )
 
     def _search_exact(

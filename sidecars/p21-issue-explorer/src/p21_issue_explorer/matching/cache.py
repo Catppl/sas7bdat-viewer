@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..models import IssueMatchResult, MatchMode, RuleMatchSummary
 
-MATCHER_VERSION = "2"
+MATCHER_VERSION = "3"
 
 
 @dataclass(frozen=True, slots=True)

@@ -103,7 +103,7 @@ class RuleOpenRequest:
             exact_record_count=summary.current_exact_record_count,
             review_record_count=summary.current_review_record_count,
             selection_description=(
-                "Materialized P21 Record selection; reference WHERE is not applied"
+                "Materialized P21 candidate selection from Dataset + Variables + Values"
                 if results and results[0].match_mode is MatchMode.RECORD
                 else "Materialized P21 candidate selection"
             ),

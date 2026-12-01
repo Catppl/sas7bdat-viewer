@@ -27,6 +27,8 @@ STATUS_COLORS = {
     IssueStatus.REVIEW: QColor(REVIEW_COLOR),
     IssueStatus.NOT_FOUND: QColor(NOT_FOUND_COLOR),
     IssueStatus.CANNOT_EVALUATE: QColor(CANNOT_EVALUATE_COLOR),
+    IssueStatus.DATASET_ISSUE: QColor(NOT_FOUND_COLOR),
+    IssueStatus.UPDATED: QColor(EXACT_COLOR),
 }
 CHANGE_STATUS_COLORS = {
     IssueChangeStatus.NEW: QColor("#dceeff"),

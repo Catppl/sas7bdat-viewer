@@ -24,8 +24,6 @@ from ..models import (
     IssueComparisonEntry,
     IssueMatchResult,
     IssueOpenRequest,
-    IssueStatus,
-    MatchMode,
 )
 from .theme import (
     APPLIED_DIFF_COLOR,
@@ -276,21 +274,12 @@ class IssueDetailWidget(QGroupBox):
                     self.comparison_notice.text()
                     + "\nRemoved from latest report — possibly resolved; rerun the "
                     "validation rule to confirm."
-                    + (
-                        " Previous Record may not match the current SDTM version."
-                        if result.match_mode is MatchMode.RECORD
-                        else ""
-                    )
+                    + " P21 Record remains reference information only."
                 )
             self.comparison_notice.show()
         else:
             self.comparison_notice.hide()
-        record_mode = result.match_mode is MatchMode.RECORD
-        record_label = (
-            f"Record Match locator: P21 Record {issue.record}"
-            if record_mode
-            else f"Record (P21 reference only): {issue.record}"
-        )
+        record_label = f"Record (P21 reference only): {issue.record}"
         self.issue_text.setPlainText(
             f"Rule ID: {issue.rule_id} · {record_label}\n"
             f"Message: {issue.message}"
@@ -303,12 +292,7 @@ class IssueDetailWidget(QGroupBox):
             for comparison in path.comparisons
             if comparison.result is not ComparisonResult.STRICT
         ]
-        if record_mode:
-            self.difference_hint.setText(
-                "Record Match uses P21 Record directly; Variables/Values are "
-                "reference only and were not compared."
-            )
-        elif rows:
+        if rows:
             self.difference_hint.setText(
                 f"{len(rows)} differing or lenient variable comparison(s) shown."
             )
@@ -342,48 +326,23 @@ class IssueDetailWidget(QGroupBox):
                 self.candidate_table.setItem(row, column, item)
         self.candidate_table.resizeColumnsToContents()
         self._resize_candidate_table(len(rows))
-        if record_mode:
-            self.where_diff_hint.setText(
-                "Reference WHERE is generated from P21 Variables/Values and was "
-                "not used for Record Match."
-            )
-            self.expected_where_label.setText("Reference WHERE (not used)")
-            self.applied_where_label.setText("Record Locator")
-            if result.candidates:
-                locator = (
-                    f"P21 Record {issue.record} → Current Source Row "
-                    f"{result.candidates[0].source_row}"
-                )
-            elif result.status is IssueStatus.NOT_FOUND:
-                locator = f"P21 Record {issue.record} → no current source row"
-            else:
-                locator = f"P21 Record {issue.record} → cannot evaluate"
-            self.expected_where.set_diff_text(
-                result.expected_where, (), EXPECTED_DIFF_COLOR
-            )
-            self.applied_where.set_diff_text(locator, (), APPLIED_DIFF_COLOR)
-        else:
-            self.where_diff_hint.setText(
-                "WHERE differences: Expected only/different = orange; "
-                "Applied only/different = green."
-            )
-            self.expected_where_label.setText("Expected WHERE")
-            self.applied_where_label.setText("Applied WHERE")
-            expected_ranges, applied_ranges = _difference_ranges(
-                result.expected_where, result.applied_where
-            )
-            self.expected_where.set_diff_text(
-                result.expected_where, expected_ranges, EXPECTED_DIFF_COLOR
-            )
-            self.applied_where.set_diff_text(
-                result.applied_where, applied_ranges, APPLIED_DIFF_COLOR
-            )
-        request = IssueOpenRequest.from_result(result)
-        self.open_button.setEnabled(
-            bool(request.source_rows)
-            if record_mode
-            else bool(request.where_text or request.source_rows)
+        self.where_diff_hint.setText(
+            "WHERE differences: Expected only/different = orange; "
+            "Applied only/different = green."
         )
+        self.expected_where_label.setText("Expected WHERE")
+        self.applied_where_label.setText("Applied WHERE")
+        expected_ranges, applied_ranges = _difference_ranges(
+            result.expected_where, result.applied_where
+        )
+        self.expected_where.set_diff_text(
+            result.expected_where, expected_ranges, EXPECTED_DIFF_COLOR
+        )
+        self.applied_where.set_diff_text(
+            result.applied_where, applied_ranges, APPLIED_DIFF_COLOR
+        )
+        request = IssueOpenRequest.from_result(result)
+        self.open_button.setEnabled(bool(request.where_text or request.source_rows))
 
     def _resize_candidate_table(self, row_count: int) -> None:
         visible_rows = min(max(row_count, 1), 4)

@@ -102,6 +102,38 @@ class MatchingRuleTests(unittest.TestCase):
         )
         self.assertIs(different_precision.status, IssueStatus.NOT_FOUND)
 
+    def test_ts0012_is_a_dataset_issue_without_record_candidates(self) -> None:
+        result = self._match(
+            {"AETERM": "character"},
+            [{"_source_row": 1, "AETERM": "Headache"}],
+            issue(
+                "DATASET, VARIABLE",
+                "AE, AESEV",
+                rule_id="TS0012",
+            ),
+        )
+
+        self.assertIs(result.status, IssueStatus.DATASET_ISSUE)
+        self.assertEqual(result.candidates, ())
+        self.assertEqual(result.current_match_count, 0)
+        self.assertIn("AESEV", result.diagnostics[0])
+
+    def test_ts0012_is_updated_when_variable_exists(self) -> None:
+        result = self._match(
+            {"AETERM": "character", "AESEV": "character"},
+            [{"_source_row": 1, "AETERM": "Headache", "AESEV": "MILD"}],
+            issue(
+                "DATASET, VARIABLE",
+                "AE, AESEV",
+                rule_id="TS0012",
+            ),
+        )
+
+        self.assertIs(result.status, IssueStatus.UPDATED)
+        self.assertEqual(result.candidates, ())
+        self.assertEqual(result.current_match_count, 0)
+        self.assertIn("updated in current data", result.diagnostics[0])
+
     def test_comma_alignment_handles_multiple_commas(self) -> None:
         for value in ("Headache, severe", "Pain, head, intermittent"):
             with self.subTest(value=value):

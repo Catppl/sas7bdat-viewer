@@ -446,9 +446,9 @@ Export Info
 ### 已确认合同
 
 - 默认仍为 `Value Match`；现有 `IssueMatcher`、fixtures 和算法合同冻结，不修改 exact/review、80% 阈值、lenient、SEQ、WHERE、计数或不去重逻辑。
-- `Record Match` 使用独立 `RecordMatcher`，按 `Dataset + Record` 直接查询当前 snapshot 的 1-based `_source_row`。
-- 正整数及整数等价值可用；非法 Record 为 Cannot Evaluate，合法但不存在为 Not Found；存在时为 Exact，不运行 review，也不以 Variables/Values 二次否决。
-- Variables/Values 只生成 Reference WHERE。结果页显示该 WHERE 但默认不应用；实际结果由 materialized source row 生成。
+- `Record Match` 使用独立 `RecordMatcher` 适配器，但复用 `IssueMatcher`，按 `Dataset + Variables + Values` 搜索当前 snapshot。
+- 两种模式都使用相同的 exact/review、类型、SEQ、WHERE、状态、计数和不去重规则；P21 Record 只作为参考信息。
+- Expected/Applied WHERE 与 Value Match 相同；实际结果由 materialized candidates 生成并写入结果视图。
 - mode 同时作用于 Rule ID Check、Issue Check、结果视图和 Domain Excel export，并进入 cache key 与迟到任务校验。
 - 多条 issue 指向同一 Record 时保留全部 issue/candidate 关联，不去重。
 
@@ -456,7 +456,7 @@ Export Info
 
 1. `RM0`：同步四份主文档和合成测试合同。
 2. `RM1`：MatchMode、RecordMatcher、snapshot source-row 定点查询和纯单元测试。
-3. `RM2`：UI mode 控件、持续风险提示、cache/background generation 隔离和 Record locator。
+3. `RM2`：UI mode 控件、共享匹配说明、cache/background generation 隔离和 P21 Record 参考信息。
 4. `RM3`：Viewer 结果页 Reference WHERE 非自动应用、IPC mode 传递和 Excel Export Info。
 5. `RM4`：Value Match 全量回归、side-car/Viewer 测试、静态检查及 Windows 实机验收。
 

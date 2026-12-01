@@ -16,6 +16,8 @@ class IssueStatus(StrEnum):
     REVIEW = "Review – Partial/Lenient Match"
     NOT_FOUND = "Not Found in Current Data"
     CANNOT_EVALUATE = "Cannot Evaluate"
+    DATASET_ISSUE = "Dataset Issue"
+    UPDATED = "Updated in Current Data"
 
 
 class ComparisonResult(StrEnum):
