@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cdisc_rules_checker.app import build_parser, main
 
@@ -85,6 +86,45 @@ class AppArgumentTests(unittest.TestCase):
         self.assertTrue(payload["validation_available"])
         self.assertEqual(payload["engine_mode"], "sql")
         self.assertEqual(payload["engine"]["rules_revision"], "approved-r1")
+
+    def test_managed_pip_probe_reports_runtime_not_ready_without_installing(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = root / "core"
+            core.mkdir()
+            (core / "core.py").write_text("print('1.0.0')\n", encoding="utf-8")
+            requirements = core / "requirements.txt"
+            requirements.write_text("pgserver==0.1.4\n", encoding="utf-8")
+            output = io.StringIO()
+            with (
+                patch.dict("os.environ", {"LOCALAPPDATA": str(root / "local")}),
+                contextlib.redirect_stdout(output),
+            ):
+                exit_code = main(
+                    [
+                        "--probe-json",
+                        "--core-root",
+                        str(core),
+                        "--runtime-mode",
+                        "managed-pip",
+                        "--runtime-requirements",
+                        str(requirements),
+                        "--runtime-id",
+                        "core-1.0.0-test",
+                        "--trusted-host",
+                        "pypi.org",
+                        "--trusted-host",
+                        "files.pythonhosted.org",
+                    ]
+                )
+
+        payload = json.loads(output.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["engine_mode"], "managed-pip")
+        self.assertFalse(payload["managed_runtime_ready"])
+        self.assertFalse(payload["validation_available"])
 
 
 if __name__ == "__main__":

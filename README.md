@@ -788,19 +788,65 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1 -IncludeP21
 ```
 
-CDISC 扩展必须使用 Python 3.12 构建，并显式提供已经准备好的 CORE v1.0.0、根目录含 `python.exe` 的可移植 CORE Python runtime、位于 CORE 根目录中的 rules/cache 路径和批准的 revision：
+CDISC 扩展必须使用 Python 3.12 构建，并准备 CORE v1.0.0 和固定 rules/cache。默认的 Thin 模式不再把 Python runtime 放进 ZIP；目标机第一次打开 CDISC Rules Checker 时，使用已安装的 Python 3.12 建立专用环境并现场安装固定依赖。为了避免每次输入一长串参数，先把这些不进入 Git 的文件按以下固定结构放入项目：
 
-```powershell
-.\scripts\build_windows.ps1 `
-  -PythonExe "C:\Python312\python.exe" `
-  -IncludeCdisc `
-  -CdiscCoreRoot "C:\approved\cdisc-rules-engine-1.0.0" `
-  -CdiscCorePythonRuntime "C:\approved\core-python-runtime" `
-  -CdiscRulesPath "C:\approved\cdisc-rules-engine-1.0.0\resources\cache" `
-  -CdiscRulesRevision "v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d"
+```text
+vendor\cdisc\
+  RULES_REVISION.txt
+  core\
+    core.py
+    requirements.txt
+    resources\cache\
+    ...
 ```
 
-同时加入两个独立 side-car 时，在同一命令中增加 `-IncludeP21`。脚本会另外生成组合包；P21 和 CDISC 仍使用各自的 manifest、目录、进程和 IPC。
+`RULES_REVISION.txt` 只写一行批准版本，例如：
+
+```text
+v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d
+```
+
+上述 `vendor\cdisc` 目录已被 `.gitignore` 排除。`requirements.txt` 必须来自批准的 CORE v1.0.0，不要在打包前临时升级其中版本。
+
+准备完成后，CDISC-only 日常打包只需：
+
+```powershell
+.\scripts\build_windows_cdisc.ps1
+```
+
+同时打包 P21 + CDISC：
+
+```powershell
+.\scripts\build_windows_cdisc.ps1 -IncludeP21
+```
+
+包装脚本会优先用 Windows `py -3.12` 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。如果现有 `.venv` 不是 Python 3.12，可执行：
+
+```powershell
+.\scripts\build_windows_cdisc.ps1 -RecreateVenv
+```
+
+包装脚本最终仍调用完整的 `build_windows.ps1`，因此不会跳过 Ruff、单元测试、PyInstaller 或 manifest/hash 验证。Thin 模式的真实 CORE probe 会在目标机首次安装依赖后执行；只有返回 Engine `1.0.0` 才写入 runtime 完成标记。需要临时使用其他目录或制作完全离线 portable 包时，仍可直接调用 `build_windows.ps1` 的完整参数版本。
+
+目标机第一次点击 `Tools > CDISC Rules Check` 时：
+
+1. 检查 Windows Python 3.12 x64。
+2. 询问是否安装一次性 CDISC runtime。
+3. 在 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\<runtime-id>` 创建专用 venv。
+4. 执行固定 requirements 安装，命令包含 `--trusted-host pypi.org` 和 `--trusted-host files.pythonhosted.org`。
+5. 执行 `core.py version`；只有结果严格为 `1.0.0` 才启动 CDISC 界面。
+6. 后续启动核对 requirements SHA-256 后直接复用，不重复安装。Viewer 更新也不会重复安装相同 runtime。
+
+如果安装失败或被取消，不写完成标记，并清理不完整环境。目标机必须能从 pip 下载依赖；无法联网时应改用完整 portable 模式。
+
+Windows 11 首次验收步骤：
+
+1. 在打包机执行 `.\scripts\build_windows_cdisc.ps1`，取得 `dist\SASDataViewer-CDISC-Windows-x64.zip`。
+2. 在目标机完整解压 ZIP，确认目标机已安装 64 位 Python 3.12，然后启动 `SASDataViewer.exe`。
+3. 打开一个 SDTM 数据集，点击 `Tools > CDISC Rules Check`，在安装提示中选择 **Yes**。
+4. 确认安装窗口完成且 CDISC Rules Checker 正常打开；目录 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\` 下应出现版本化 runtime 和 `runtime-manifest.json`。
+5. 关闭 CDISC Rules Checker 后再次打开同一功能；第二次应直接打开，不再执行 pip 安装。
+6. 如需重新测试首次安装，可仅删除 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\` 下对应的 `core-1.0.0-*` 目录，再重新打开功能。不要删除 Viewer 或其他组件目录。
 
 脚本会依次：
 
@@ -810,7 +856,7 @@ CDISC 扩展必须使用 Python 3.12 构建，并显式提供已经准备好的 
 4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证基础包没有 P21 或 CDISC manifest。
 5. 将基础版压缩为 `SASDataViewer-Windows-x64.zip`。
 6. 使用 `-IncludeP21` 时独立构建和 smoke-test side-car，将完整 onedir 放到 Viewer `_internal`，生成 executable SHA256 manifest，再生成 P21 ZIP。
-7. 使用 `-IncludeCdisc` 时检查 Python 3.12、独立构建和 smoke-test side-car、复制 CORE/runtime、计算 executable/rules SHA-256，并运行打包后的真实 CORE probe。
+7. 使用 CDISC Thin 模式时检查 Python 3.12、独立构建和 smoke-test side-car、复制 CORE/rules，并计算 executable、requirements 和 rules SHA-256。真实 CORE probe 在目标机首次安装后执行。
 8. 输出 Viewer、side-car、rules 和 ZIP 的完整路径、大小与 SHA256。
 
 EXE、窗口标题栏和 Windows 任务栏图标使用 [assets/SASDataViewer.ico](assets/SASDataViewer.ico)。该文件由用户提供的 [原始 PNG](assets/SASDataViewer.png) 生成，内含 16、20、24、32、40、48、64、128 和 256 像素尺寸；正常构建无需再次手工转换图标。
@@ -847,12 +893,11 @@ dist\SASDataViewer\_internal\cdisc-sidecar\
   CdiscRulesChecker.exe
   _internal\
     core\
-    core-python\
 dist\SASDataViewer-CDISC-Windows-x64.zip
 dist\SASDataViewer-P21-CDISC-Windows-x64.zip  # 同时使用 -IncludeP21 时
 ```
 
-构建工具会拒绝 rules 路径位于 CORE 根目录之外、runtime 缺少 `python.exe`、空 rules revision、hash 不一致或不完整的 bundle。Windows 11 干净机验收通过前，不能把开发机打包测试描述为正式发布可用。
+构建工具会拒绝 rules 路径位于 CORE 根目录之外、缺少固定 `requirements.txt`、空 rules revision、hash 不一致或不完整的 bundle。完整 portable 模式仍要求包内 runtime 含 `python.exe`。Windows 11 首次 pip 安装与真实 CORE 验收通过前，不能把开发机打包测试描述为正式发布可用。
 
 #### 方法二：手动打包
 

@@ -3,6 +3,7 @@ param(
     [switch]$RecreateVenv,
     [switch]$IncludeP21,
     [switch]$IncludeCdisc,
+    [switch]$CdiscManagedPip,
     [string]$CdiscCoreRoot = "",
     [string]$CdiscCorePythonRuntime = "",
     [string]$CdiscRulesPath = "",
@@ -121,8 +122,11 @@ if ($IncludeP21) {
 }
 
 if ($IncludeCdisc) {
-    if (-not $CdiscCoreRoot -or -not $CdiscCorePythonRuntime -or -not $CdiscRulesPath -or -not $CdiscRulesRevision) {
-        throw "-IncludeCdisc requires -CdiscCoreRoot, -CdiscCorePythonRuntime, -CdiscRulesPath, and -CdiscRulesRevision."
+    if (-not $CdiscCoreRoot -or -not $CdiscRulesPath -or -not $CdiscRulesRevision) {
+        throw "-IncludeCdisc requires -CdiscCoreRoot, -CdiscRulesPath, and -CdiscRulesRevision."
+    }
+    if (-not $CdiscManagedPip -and -not $CdiscCorePythonRuntime) {
+        throw "Portable mode requires -CdiscCorePythonRuntime. Use -CdiscManagedPip for first-run installation instead."
     }
     & $VenvPython -c "import sys; assert sys.version_info[:2] == (3, 12), 'CDISC side-car build requires Python 3.12.x'"
     & $VenvPython -m pip install .\sidecars\cdisc-rules-checker
@@ -150,15 +154,23 @@ if ($IncludeCdisc) {
         throw "CDISC side-car packaged smoke test failed with exit code $($CdiscSmoke.ExitCode)."
     }
     $ResolvedCdiscCoreRoot = (Resolve-Path $CdiscCoreRoot).Path
-    $ResolvedCdiscCorePythonRuntime = (Resolve-Path $CdiscCorePythonRuntime).Path
     $ResolvedCdiscRulesPath = (Resolve-Path $CdiscRulesPath).Path
-    & $VenvPython $CdiscBundleVerifier stage `
-        --viewer-bundle $BundleDirectory `
-        --sidecar-bundle $CdiscSidecarBundle `
-        --core-root $ResolvedCdiscCoreRoot `
-        --core-python-runtime $ResolvedCdiscCorePythonRuntime `
-        --rules-path $ResolvedCdiscRulesPath `
-        --rules-revision $CdiscRulesRevision
+    $CdiscStageArguments = @(
+        "stage",
+        "--viewer-bundle", $BundleDirectory,
+        "--sidecar-bundle", $CdiscSidecarBundle,
+        "--core-root", $ResolvedCdiscCoreRoot,
+        "--rules-path", $ResolvedCdiscRulesPath,
+        "--rules-revision", $CdiscRulesRevision
+    )
+    if ($CdiscManagedPip) {
+        $CdiscStageArguments += @("--runtime-mode", "managed-pip")
+    }
+    else {
+        $ResolvedCdiscCorePythonRuntime = (Resolve-Path $CdiscCorePythonRuntime).Path
+        $CdiscStageArguments += @("--core-python-runtime", $ResolvedCdiscCorePythonRuntime)
+    }
+    & $VenvPython $CdiscBundleVerifier @CdiscStageArguments
     & $VenvPython $CdiscBundleVerifier verify --viewer-bundle $BundleDirectory --edition cdisc
     if ($IncludeP21) {
         & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition p21
@@ -172,14 +184,19 @@ if ($IncludeCdisc) {
     $CdiscManifestPath = Resolve-Path "dist\SASDataViewer\_internal\cdisc-rules-checker-manifest.json"
     $CdiscManifest = Get-Content $CdiscManifestPath -Raw | ConvertFrom-Json
     $PackagedCdiscExecutable = Join-Path (Split-Path $CdiscManifestPath) $CdiscManifest.executable
-    $ProbeArguments = @($CdiscManifest.arguments) + @("--probe-json")
-    $ProbeJson = & $PackagedCdiscExecutable $ProbeArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Packaged CDISC CORE probe failed with exit code $LASTEXITCODE."
+    if (-not $CdiscManagedPip) {
+        $ProbeArguments = @($CdiscManifest.arguments) + @("--probe-json")
+        $ProbeJson = & $PackagedCdiscExecutable $ProbeArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Packaged CDISC CORE probe failed with exit code $LASTEXITCODE."
+        }
+        $Probe = $ProbeJson | ConvertFrom-Json
+        if (-not $Probe.validation_available -or $Probe.engine.engine_version -ne "1.0.0") {
+            throw "Packaged CDISC CORE probe did not confirm Engine v1.0.0."
+        }
     }
-    $Probe = $ProbeJson | ConvertFrom-Json
-    if (-not $Probe.validation_available -or $Probe.engine.engine_version -ne "1.0.0") {
-        throw "Packaged CDISC CORE probe did not confirm Engine v1.0.0."
+    else {
+        Write-Host "Managed-pip mode: the first target-machine launch installs dependencies and runs the CORE probe."
     }
 
     $CdiscArchivePath = Join-Path (Resolve-Path "dist").Path $CdiscArchiveName

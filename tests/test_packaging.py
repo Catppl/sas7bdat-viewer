@@ -27,6 +27,25 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("Compress-Archive", script)
         self.assertIn("ZIP SHA256", script)
 
+    def test_short_cdisc_build_wrapper_uses_fixed_vendor_layout(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "scripts" / "build_windows_cdisc.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"vendor\\cdisc"', script)
+        self.assertIn('"RULES_REVISION.txt"', script)
+        self.assertIn('"resources\\cache"', script)
+        self.assertIn('"build_windows.ps1"', script)
+        self.assertIn("IncludeCdisc = $true", script)
+        self.assertIn("CdiscManagedPip = $true", script)
+        self.assertIn("py -3.12 -m venv .venv", script)
+        self.assertIn(
+            '$env:PIP_TRUSTED_HOST = "pypi.org files.pythonhosted.org"', script
+        )
+        self.assertIn("$env:PIP_TRUSTED_HOST = $PreviousPipTrustedHost", script)
+        gitignore = (root / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("/vendor/cdisc/", gitignore)
+
     def test_build_requirements_include_runtime_dependencies(self) -> None:
         root = Path(__file__).resolve().parents[1]
         requirements = (root / "requirements-build.txt").read_text(encoding="utf-8")

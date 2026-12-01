@@ -23,6 +23,9 @@ class CdiscSidecarManifest:
     rules_revision: str
     rules_path: Path
     rules_sha256: str
+    runtime_mode: str = "bundled"
+    runtime_requirements_path: Path | None = None
+    runtime_requirements_sha256: str = ""
 
     def verify_integrity(self) -> None:
         if not self.executable.is_file() or not self.rules_path.exists():
@@ -33,6 +36,15 @@ class CdiscSidecarManifest:
             )
         if _sha256_tree(self.rules_path).casefold() != self.rules_sha256.casefold():
             raise ManifestError("CDISC rules failed integrity validation.")
+        if self.runtime_mode == "managed-pip" and (
+            self.runtime_requirements_path is None
+            or not self.runtime_requirements_path.is_file()
+            or _sha256_file(self.runtime_requirements_path).casefold()
+            != self.runtime_requirements_sha256.casefold()
+        ):
+            raise ManifestError(
+                "CDISC managed runtime requirements failed integrity validation."
+            )
 
     @classmethod
     def read(cls, path: Path | str) -> CdiscSidecarManifest:
@@ -55,6 +67,9 @@ class CdiscSidecarManifest:
         rules_revision = value.get("rules_revision")
         raw_rules_path = value.get("rules_path")
         rules_sha256 = value.get("rules_sha256")
+        runtime_mode = value.get("runtime_mode", "bundled")
+        raw_runtime_requirements = value.get("runtime_requirements_path", "")
+        runtime_requirements_sha256 = value.get("runtime_requirements_sha256", "")
         if not isinstance(raw_executable, str) or not raw_executable.strip():
             raise ManifestError("CDISC side-car executable is missing.")
         if not _is_sha256(raw_hash):
@@ -69,6 +84,8 @@ class CdiscSidecarManifest:
             raise ManifestError("CDISC rules path is missing.")
         if not _is_sha256(rules_sha256):
             raise ManifestError("CDISC rules SHA-256 is invalid.")
+        if runtime_mode not in {"bundled", "managed-pip"}:
+            raise ManifestError("CDISC runtime mode is invalid.")
         executable = (manifest_path.parent / raw_executable).resolve()
         try:
             executable.relative_to(manifest_path.parent)
@@ -87,6 +104,25 @@ class CdiscSidecarManifest:
             ) from error
         if not rules_path.exists():
             raise ManifestError("CDISC rules path does not exist.")
+        runtime_requirements_path = None
+        if runtime_mode == "managed-pip":
+            if (
+                not isinstance(raw_runtime_requirements, str)
+                or not raw_runtime_requirements.strip()
+                or not _is_sha256(runtime_requirements_sha256)
+            ):
+                raise ManifestError(
+                    "CDISC managed runtime requirements metadata is invalid."
+                )
+            runtime_requirements_path = (
+                manifest_path.parent / raw_runtime_requirements
+            ).resolve()
+            try:
+                runtime_requirements_path.relative_to(manifest_path.parent)
+            except ValueError as error:
+                raise ManifestError(
+                    "CDISC managed runtime requirements must stay beside the manifest."
+                ) from error
         manifest = cls(
             manifest_path,
             executable,
@@ -96,6 +132,9 @@ class CdiscSidecarManifest:
             rules_revision.strip(),
             rules_path,
             rules_sha256.casefold(),
+            runtime_mode,
+            runtime_requirements_path,
+            runtime_requirements_sha256.casefold(),
         )
         manifest.verify_integrity()
         return manifest

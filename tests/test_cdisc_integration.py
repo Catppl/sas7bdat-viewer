@@ -127,6 +127,39 @@ class CdiscIntegrationTests(unittest.TestCase):
                 CdiscSidecarManifest.read(manifest_path)
             self.assertIsNone(discover_sidecar_manifest(root))
 
+    def test_managed_manifest_rejects_modified_requirements(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "CdiscRulesChecker.exe"
+            executable.write_bytes(b"sidecar")
+            rules = root / "rules"
+            rules.mkdir()
+            (rules / "rules.json").write_text("{}\n", encoding="utf-8")
+            requirements = root / "requirements.txt"
+            requirements.write_text("pgserver==0.1.4\n", encoding="utf-8")
+            value = {
+                "protocol_version": PROTOCOL_VERSION,
+                "validation_available": True,
+                "executable": executable.name,
+                "executable_sha256": hashlib.sha256(b"sidecar").hexdigest(),
+                "arguments": [],
+                "rules_revision": "approved-r1",
+                "rules_path": "rules",
+                "rules_sha256": self._tree_digest(rules),
+                "runtime_mode": "managed-pip",
+                "runtime_requirements_path": requirements.name,
+                "runtime_requirements_sha256": hashlib.sha256(
+                    requirements.read_bytes()
+                ).hexdigest(),
+            }
+            manifest_path = root / "cdisc-rules-checker-manifest.json"
+            manifest_path.write_text(json.dumps(value), encoding="utf-8")
+            CdiscSidecarManifest.read(manifest_path)
+
+            requirements.write_text("pgserver==9.9.9\n", encoding="utf-8")
+            with self.assertRaisesRegex(ManifestError, "requirements failed"):
+                CdiscSidecarManifest.read(manifest_path)
+
     def test_launch_passes_only_current_source_and_authenticated_ipc(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

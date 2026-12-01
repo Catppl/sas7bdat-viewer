@@ -63,6 +63,7 @@ class ExcelExportUiTests(unittest.TestCase):
                 ),
                 current_where_text=lambda: "",
                 manual_highlights_for_export=dict,
+                display_encodings={},
             )
             window = MainWindow(
                 TestSettings(),
@@ -161,6 +162,7 @@ class ExcelExportUiTests(unittest.TestCase):
                 ),
                 current_where_text=lambda: "AGE > 40",
                 manual_highlights_for_export=dict,
+                display_encodings={},
             )
             window = MainWindow(
                 TestSettings(),

@@ -428,18 +428,28 @@ Engine progress 不需要经过 Viewer；由 CDISC sidecar 自己展示。IPC �
 已完成证据：
 
 - 新增独立 `scripts/cdisc_rules_bundle.py`，不复用或修改 P21 bundle 工具。
-- staging 强制要求完整 sidecar onedir、含 `core.py` 的 CORE 根目录、根目录含 `python.exe` 的可移植 Python 3.12 runtime、位于 CORE 根目录中的 rules/cache 和非空 rules revision。
+- staging 强制要求完整 sidecar onedir、含 `core.py` 与固定 `requirements.txt` 的 CORE 根目录、位于 CORE 根目录中的 rules/cache 和非空 rules revision；仅完整 portable 模式额外要求根目录含 `python.exe` 的 runtime。
 - 生成 manifest 时从打包后的文件计算 sidecar executable 和 rules tree SHA-256；Viewer discovery 会再次验证两者，任一内容被修改时不注册 CDISC action。
-- Windows 构建脚本新增显式 `-IncludeCdisc`，CDISC 扩展要求 Python 3.12；缺少任一 CORE/runtime/rules 输入即停止，不生成降级为 fake Engine 的发布包。
-- 打包流程会对冻结 sidecar 做 smoke test、验证 bundle，再使用 manifest 中的真实参数运行 packaged CORE probe；只有 Engine v1.0.0 返回 `validation_available=true` 才生成 CDISC ZIP。
+- Windows 构建脚本新增显式 `-IncludeCdisc`，CDISC 扩展要求 Python 3.12；缺少 CORE/rules 或对应 runtime mode 的必要输入即停止，不生成降级为 fake Engine 的发布包。
+- 打包流程会对冻结 sidecar 做 smoke test 并验证 bundle；portable 模式在构建机运行 packaged CORE probe，Thin 模式在目标机首次安装后运行同一版本门槛。
 - Base、P21-only、CDISC-only、P21+CDISC 四种目录组合已用独立 manifest/目录模拟验证；两种 sidecar 的 verifier 互不替代。
 - executable 或 rules 内容被修改后 bundle verifier 均拒绝通过；基础包无 CDISC manifest 时仍通过并隐藏入口。
-- P6 定向测试 20 项中 19 项通过、1 项真实本机 socket 条件跳过；sidecar 36 项中 35 项通过、1 项真实 CORE 条件跳过。
+- P6 原定向测试 20 项中 19 项通过、1 项真实本机 socket 条件跳过；加入 Thin 模式后 sidecar 41 项中 40 项通过、1 项真实 CORE 条件跳过，打包定向测试 10 项全部通过。
 - Viewer 全量回归运行 549 项：544 项通过、3 项按条件跳过、2 项既有 Excel Export UI fixture 因缺少 `display_encodings` 属性失败；P6 未修改 Excel 导出模块。
+
+Thin 现场安装扩展：
+
+- 新增 `managed-pip` runtime mode；默认简化打包脚本不再复制约数百 MB 的 Python runtime，完整 `bundled` 模式仍保留。
+- 首次使用时只在 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\<runtime-id>` 创建专用 venv，不修改系统 Python site-packages。
+- pip 安装固定 CORE `requirements.txt`，显式使用 `--trusted-host pypi.org` 与 `--trusted-host files.pythonhosted.org`。
+- runtime ID 和完成标记绑定 requirements SHA-256、Python 3.12 与 CORE 1.0.0；依赖未变化时跨 Viewer 更新复用。
+- 安装后必须运行 `core.py version` 并严格返回 `1.0.0`；失败或取消时不写完成标记并清理不完整 runtime。
+- Thin bundle manifest 记录 runtime mode、requirements SHA-256、trusted hosts 与固定安装参数；bundle verifier 检查该合同且确认包内没有 `core-python`。
 
 仍待 Windows 11：
 
-- 使用批准的 CORE v1.0.0、portable Python 3.12 runtime 和固定 rules/cache 实际执行 `build_windows.ps1 -IncludeCdisc`。
+- 使用批准的 CORE v1.0.0 和固定 rules/cache 实际执行 `build_windows_cdisc.ps1`。
+- 在目标机验证 Python 3.12 检测、trusted-host pip 安装、CORE 1.0.0 probe、第二次启动不重复安装，以及 requirements 改变后不误复用旧 runtime。
 - 保存 EXE、rules tree、ZIP SHA-256 和 packaged probe 输出。
 - 分别运行 CDISC-only 与 `-IncludeP21 -IncludeCdisc`，确认菜单、进程树和关闭行为。
 

@@ -38,17 +38,21 @@ The checked-in manifest template intentionally keeps
 executable and rules hashes, and pass combination testing before the action is
 available in a release installation.
 
-The P6 bundle tool is `scripts/cdisc_rules_bundle.py`. It stages an independently
-frozen side-car together with an approved CORE v1.0.0 source tree, a portable
-Python 3.12 runtime whose root contains `python.exe`, and a rules/cache path
-inside that CORE tree. It writes hashes from the packaged executable and rules
-files; Viewer rechecks both before exposing the action. The tool deliberately
-does not manufacture or download the approved CORE runtime.
+The P6 bundle tool is `scripts/cdisc_rules_bundle.py`. It supports two explicit
+runtime modes. `bundled` stages a portable Python 3.12 runtime whose root
+contains `python.exe`. `managed-pip` is the default Windows wrapper mode: it
+stages the approved CORE v1.0.0 tree and rules but installs fixed dependencies
+into a private Local AppData venv on first use. It writes hashes from the
+packaged executable, requirements and rules files; Viewer rechecks executable
+and rules integrity before exposing the action.
 
-On Windows 11, `scripts/build_windows.ps1 -IncludeCdisc` runs side-car tests,
-freezes it, stages the supplied Engine bundle, verifies the manifest, and runs
-the packaged CORE probe before creating a ZIP. The actual Windows bundle and
-clean-machine acceptance remain pending.
+On Windows 11, `scripts/build_windows_cdisc.ps1` builds the smaller managed-pip
+edition. First use runs pip with trusted hosts `pypi.org` and
+`files.pythonhosted.org`, then accepts the runtime only when `core.py version`
+returns `1.0.0`. The runtime marker is bound to the exact requirements SHA-256,
+so the same dependencies are reused while a changed requirements file requires
+a new installation. The actual Windows bundle and clean-machine acceptance
+remain pending.
 
 ## Run with the fake engine
 

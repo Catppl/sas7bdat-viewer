@@ -32,6 +32,9 @@ class CdiscPackagingTests(unittest.TestCase):
         rules = core / "resources" / "cache"
         rules.mkdir(parents=True)
         (core / "core.py").write_text("print('1.0.0')\n", encoding="utf-8")
+        (core / "requirements.txt").write_text(
+            "pgserver==0.1.4\npyreadstat==1.2.7\n", encoding="utf-8"
+        )
         (rules / "rules.json").write_text('{"rules": []}\n', encoding="utf-8")
         runtime = root / "core-python"
         runtime.mkdir()
@@ -75,6 +78,31 @@ class CdiscPackagingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "rules.*SHA-256"):
                 cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
 
+    def test_managed_pip_bundle_excludes_python_and_pins_install_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            viewer, sidecar, core, _runtime, rules = self._bundles(Path(temporary))
+            manifest = cdisc_bundle.stage_cdisc_sidecar(
+                viewer,
+                sidecar,
+                core,
+                None,
+                rules,
+                "approved-r1",
+                runtime_mode="managed-pip",
+            )
+            cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+            value = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(value["runtime_mode"], "managed-pip")
+            self.assertEqual(len(value["runtime_requirements_sha256"]), 64)
+            self.assertTrue(
+                value["runtime_requirements_path"].endswith("requirements.txt")
+            )
+            self.assertIn("--trusted-host", value["arguments"])
+            self.assertIn("pypi.org", value["arguments"])
+            self.assertFalse(
+                (viewer / "_internal/cdisc-sidecar/_internal/core-python").exists()
+            )
+
     def test_stage_rejects_rules_outside_core_and_incomplete_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -85,6 +113,16 @@ class CdiscPackagingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Rules path"):
                 cdisc_bundle.stage_cdisc_sidecar(
                     viewer, sidecar, core, runtime, outside, "approved-r1"
+                )
+            (runtime / "python.exe").unlink()
+            with self.assertRaisesRegex(ValueError, "python.exe"):
+                cdisc_bundle.stage_cdisc_sidecar(
+                    viewer,
+                    sidecar,
+                    core,
+                    runtime,
+                    core / "resources/cache",
+                    "approved-r1",
                 )
 
     def test_base_p21_cdisc_and_combined_editions_stay_independent(self) -> None:
@@ -113,16 +151,6 @@ class CdiscPackagingTests(unittest.TestCase):
             shutil.rmtree(viewer / "_internal/p21-sidecar")
             p21_bundle.verify_bundle(viewer, "base")
             cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
-            (runtime / "python.exe").unlink()
-            with self.assertRaisesRegex(ValueError, "python.exe"):
-                cdisc_bundle.stage_cdisc_sidecar(
-                    viewer,
-                    sidecar,
-                    core,
-                    runtime,
-                    core / "resources/cache",
-                    "approved-r1",
-                )
 
 
 if __name__ == "__main__":

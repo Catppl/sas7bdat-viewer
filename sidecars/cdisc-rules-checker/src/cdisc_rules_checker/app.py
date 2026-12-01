@@ -18,7 +18,14 @@ from .engines import (
 )
 from .integration import CdiscIpcClient
 from .manifest import probe_payload
+from .runtime import (
+    DEFAULT_TRUSTED_HOSTS,
+    ManagedRuntimeConfig,
+    ManagedRuntimeManager,
+    RuntimeSetupError,
+)
 from .ui import CdiscRulesCheckerWindow
+from .ui.runtime_setup import ensure_managed_runtime
 from .ui.theme import STYLE
 
 
@@ -35,6 +42,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--core-python",
         type=Path,
         help="Developer mode: Python 3.12 executable for Verisian CORE",
+    )
+    parser.add_argument(
+        "--runtime-mode",
+        choices=("bundled", "managed-pip"),
+        default="bundled",
+        help="Use a bundled Python runtime or install a managed runtime once",
+    )
+    parser.add_argument(
+        "--runtime-requirements",
+        type=Path,
+        help="Fixed CORE requirements used by managed-pip mode",
+    )
+    parser.add_argument("--runtime-id", help="Versioned managed runtime identifier")
+    parser.add_argument(
+        "--trusted-host",
+        action="append",
+        default=[],
+        help="Host trusted by pip while installing the managed runtime",
     )
     parser.add_argument(
         "--rules-revision",
@@ -86,12 +111,56 @@ def engine_from_arguments(arguments: argparse.Namespace) -> EngineAdapter:
     return FakeEngineAdapter()
 
 
+def managed_runtime_from_arguments(
+    arguments: argparse.Namespace,
+) -> ManagedRuntimeManager | None:
+    if arguments.runtime_mode != "managed-pip":
+        return None
+    if (
+        arguments.core_root is None
+        or arguments.runtime_requirements is None
+        or not arguments.runtime_id
+    ):
+        raise RuntimeSetupError(
+            "managed-pip mode requires --core-root, --runtime-requirements, "
+            "and --runtime-id"
+        )
+    if arguments.core_python is not None:
+        raise RuntimeSetupError(
+            "managed-pip mode cannot be combined with --core-python"
+        )
+    return ManagedRuntimeManager(
+        ManagedRuntimeConfig(
+            core_root=arguments.core_root,
+            requirements_path=arguments.runtime_requirements,
+            runtime_id=arguments.runtime_id,
+            trusted_hosts=tuple(arguments.trusted_host) or DEFAULT_TRUSTED_HOSTS,
+        )
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     if arguments.smoke_test:
         return 0
-    engine = engine_from_arguments(arguments)
+    try:
+        runtime_manager = managed_runtime_from_arguments(arguments)
+    except RuntimeSetupError as error:
+        raise SystemExit(str(error)) from error
     if arguments.probe_json:
+        if runtime_manager is not None and not runtime_manager.is_ready():
+            payload = probe_payload()
+            payload.update(
+                {
+                    "engine_mode": "managed-pip",
+                    "managed_runtime_ready": False,
+                }
+            )
+            print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+            return 0
+        if runtime_manager is not None:
+            arguments.core_python = runtime_manager.config.python_executable
+        engine = engine_from_arguments(arguments)
         engine_probe = None
         if isinstance(engine, CoreSqlEngineAdapter):
             engine_probe = engine.probe()
@@ -107,6 +176,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_application(application)
     application.setStyle("Fusion")
     application.setStyleSheet(STYLE)
+    if runtime_manager is not None:
+        runtime_python = ensure_managed_runtime(runtime_manager)
+        if runtime_python is None:
+            return 2
+        arguments.core_python = runtime_python
+    engine = engine_from_arguments(arguments)
     if bool(arguments.server_name) != bool(arguments.session_token):
         raise SystemExit("--server-name and --session-token must be used together")
     ipc_client = None

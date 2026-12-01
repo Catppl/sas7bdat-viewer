@@ -14,6 +14,7 @@ MANIFEST_NAME = "cdisc-rules-checker-manifest.json"
 SIDECAR_DIRECTORY = "cdisc-sidecar"
 CORE_DIRECTORY = "_internal/core"
 CORE_PYTHON_DIRECTORY = "_internal/core-python"
+MANAGED_TRUSTED_HOSTS = ("pypi.org", "files.pythonhosted.org")
 
 
 def digest_file(path: Path) -> str:
@@ -64,9 +65,11 @@ def stage_cdisc_sidecar(
     viewer_bundle: Path,
     sidecar_bundle: Path,
     core_root: Path,
-    core_python_runtime: Path,
+    core_python_runtime: Path | None,
     rules_path: Path,
     rules_revision: str,
+    *,
+    runtime_mode: str = "bundled",
 ) -> Path:
     internal = _viewer_internal(viewer_bundle)
     source = sidecar_bundle.resolve()
@@ -81,9 +84,18 @@ def stage_cdisc_sidecar(
     core_source = core_root.resolve()
     if not (core_source / "core.py").is_file():
         raise ValueError("CORE root must contain core.py.")
-    runtime_source = core_python_runtime.resolve()
-    if not (runtime_source / "python.exe").is_file():
-        raise ValueError("Portable CORE Python runtime must contain python.exe.")
+    if runtime_mode not in {"bundled", "managed-pip"}:
+        raise ValueError("Runtime mode must be bundled or managed-pip.")
+    runtime_source = None
+    if runtime_mode == "bundled":
+        if core_python_runtime is None:
+            raise ValueError("Bundled mode requires a portable CORE Python runtime.")
+        runtime_source = core_python_runtime.resolve()
+        if not (runtime_source / "python.exe").is_file():
+            raise ValueError("Portable CORE Python runtime must contain python.exe.")
+    requirements_source = core_source / "requirements.txt"
+    if runtime_mode == "managed-pip" and not requirements_source.is_file():
+        raise ValueError("Managed-pip mode requires CORE requirements.txt.")
     rules_source = rules_path.resolve()
     rules_relative = _relative_child(rules_source, core_source, "Rules path")
     if not rules_revision.strip():
@@ -94,9 +106,10 @@ def stage_cdisc_sidecar(
         shutil.rmtree(target)
     shutil.copytree(source, target)
     packaged_core = target / CORE_DIRECTORY
-    packaged_runtime = target / CORE_PYTHON_DIRECTORY
     shutil.copytree(core_source, packaged_core)
-    shutil.copytree(runtime_source, packaged_runtime)
+    if runtime_source is not None:
+        packaged_runtime = target / CORE_PYTHON_DIRECTORY
+        shutil.copytree(runtime_source, packaged_runtime)
 
     executable = target / SIDECAR_EXECUTABLE
     packaged_rules = packaged_core / rules_relative
@@ -105,6 +118,33 @@ def stage_cdisc_sidecar(
     core_relative = f"{SIDECAR_DIRECTORY}/{CORE_DIRECTORY}"
     python_relative = f"{SIDECAR_DIRECTORY}/{CORE_PYTHON_DIRECTORY}/python.exe"
     rules_manifest_path = f"{core_relative}/{rules_relative.as_posix()}"
+    requirements_relative = f"{core_relative}/requirements.txt"
+    requirements_sha256 = (
+        digest_file(packaged_core / "requirements.txt")
+        if runtime_mode == "managed-pip"
+        else ""
+    )
+    runtime_id = (
+        f"core-1.0.0-{requirements_sha256[:12]}"
+        if runtime_mode == "managed-pip"
+        else ""
+    )
+    if runtime_mode == "managed-pip":
+        runtime_arguments = [
+            "--runtime-mode",
+            "managed-pip",
+            "--runtime-requirements",
+            requirements_relative,
+            "--runtime-id",
+            runtime_id,
+            *(
+                argument
+                for host in MANAGED_TRUSTED_HOSTS
+                for argument in ("--trusted-host", host)
+            ),
+        ]
+    else:
+        runtime_arguments = ["--core-python", python_relative]
     manifest = internal / MANIFEST_NAME
     manifest.write_text(
         json.dumps(
@@ -114,13 +154,18 @@ def stage_cdisc_sidecar(
                 "development_phase": "P6-windows-bundle",
                 "engine_mode": "verisian-core-sql",
                 "engine_version": "1.0.0",
+                "runtime_mode": runtime_mode,
+                "runtime_id": runtime_id,
+                "runtime_requirements_path": (
+                    requirements_relative if runtime_mode == "managed-pip" else ""
+                ),
+                "runtime_requirements_sha256": requirements_sha256,
                 "executable": executable_relative,
                 "executable_sha256": digest_file(executable),
                 "arguments": [
                     "--core-root",
                     core_relative,
-                    "--core-python",
-                    python_relative,
+                    *runtime_arguments,
                     "--rules-revision",
                     rules_revision.strip(),
                     "--rules-sha256",
@@ -175,21 +220,62 @@ def verify_bundle(viewer_bundle: Path, *, expect_cdisc: bool) -> None:
         raise ValueError("CDISC side-car arguments are invalid.")
     expected_core = f"{SIDECAR_DIRECTORY}/{CORE_DIRECTORY}"
     expected_python = f"{SIDECAR_DIRECTORY}/{CORE_PYTHON_DIRECTORY}/python.exe"
-    required = {
-        "--core-root": expected_core,
-        "--core-python": expected_python,
-        "--rules-revision": value.get("rules_revision"),
-        "--rules-sha256": value.get("rules_sha256"),
-    }
-    pairs = dict(zip(arguments[::2], arguments[1::2], strict=True))
-    if pairs != required:
+    expected_arguments = [
+        "--core-root",
+        expected_core,
+    ]
+    runtime_mode = value.get("runtime_mode")
+    if runtime_mode == "bundled":
+        expected_arguments.extend(["--core-python", expected_python])
+    elif runtime_mode == "managed-pip":
+        requirements = _manifest_file(
+            internal, f"{expected_core}/requirements.txt", "CORE requirements"
+        )
+        requirements_sha256 = digest_file(requirements)
+        runtime_id = f"core-1.0.0-{requirements_sha256[:12]}"
+        if (
+            value.get("runtime_id") != runtime_id
+            or value.get("runtime_requirements_path")
+            != f"{expected_core}/requirements.txt"
+            or value.get("runtime_requirements_sha256") != requirements_sha256
+        ):
+            raise ValueError("CDISC managed runtime metadata is invalid.")
+        expected_arguments.extend(
+            [
+                "--runtime-mode",
+                "managed-pip",
+                "--runtime-requirements",
+                f"{expected_core}/requirements.txt",
+                "--runtime-id",
+                runtime_id,
+                *(
+                    argument
+                    for host in MANAGED_TRUSTED_HOSTS
+                    for argument in ("--trusted-host", host)
+                ),
+            ]
+        )
+    else:
+        raise ValueError("CDISC runtime mode is invalid.")
+    expected_arguments.extend(
+        [
+            "--rules-revision",
+            value.get("rules_revision"),
+            "--rules-sha256",
+            value.get("rules_sha256"),
+        ]
+    )
+    if arguments != expected_arguments:
         raise ValueError("CDISC side-car arguments do not match the bundle contract.")
     core = _manifest_path(internal, expected_core, "CORE root")
-    runtime = _manifest_path(
-        internal, f"{SIDECAR_DIRECTORY}/{CORE_PYTHON_DIRECTORY}", "CORE runtime"
-    )
-    if not (core / "core.py").is_file() or not (runtime / "python.exe").is_file():
+    if not (core / "core.py").is_file():
         raise ValueError("CDISC Engine bundle is incomplete.")
+    if runtime_mode == "bundled":
+        runtime = _manifest_path(
+            internal, f"{SIDECAR_DIRECTORY}/{CORE_PYTHON_DIRECTORY}", "CORE runtime"
+        )
+        if not (runtime / "python.exe").is_file():
+            raise ValueError("CDISC Engine bundle is incomplete.")
 
 
 def _manifest_path(root: Path, value: object, description: str) -> Path:
@@ -218,7 +304,12 @@ def build_parser() -> argparse.ArgumentParser:
     stage.add_argument("--viewer-bundle", required=True, type=Path)
     stage.add_argument("--sidecar-bundle", required=True, type=Path)
     stage.add_argument("--core-root", required=True, type=Path)
-    stage.add_argument("--core-python-runtime", required=True, type=Path)
+    stage.add_argument("--core-python-runtime", type=Path)
+    stage.add_argument(
+        "--runtime-mode",
+        choices=("bundled", "managed-pip"),
+        default="bundled",
+    )
     stage.add_argument("--rules-path", required=True, type=Path)
     stage.add_argument("--rules-revision", required=True)
     verify = subparsers.add_parser("verify")
@@ -237,6 +328,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.core_python_runtime,
             arguments.rules_path,
             arguments.rules_revision,
+            runtime_mode=arguments.runtime_mode,
         )
         print(f"CDISC manifest: {manifest}")
     else:
