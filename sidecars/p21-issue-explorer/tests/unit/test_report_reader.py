@@ -25,11 +25,11 @@ class P21ReportReaderTests(unittest.TestCase):
 
         self.assertEqual(report.worksheet_name, "Issue Details")
         self.assertEqual(report.diagnostics.header_row, 6)
-        self.assertEqual(report.diagnostics.eligible_issue_rows, 9)
+        self.assertEqual(report.diagnostics.eligible_issue_rows, 10)
         self.assertEqual(report.diagnostics.ignored_count_present_rows, 1)
-        self.assertEqual(report.diagnostics.ignored_record_blank_rows, 1)
+        self.assertEqual(report.diagnostics.ignored_record_blank_rows, 0)
         self.assertEqual(report.domains, ("AE", "LB"))
-        self.assertEqual(len(report.issues), 9)
+        self.assertEqual(len(report.issues), 10)
         self.assertTrue(report.issues[0].issue_id.endswith(":7"))
         self.assertEqual(len(report.fingerprint), 64)
 
@@ -61,7 +61,7 @@ class P21ReportReaderTests(unittest.TestCase):
             )
             values = (
                 "CM",
-                1,
+                None,
                 1,
                 "CMDECODE",
                 "ROOT:PINELLA TERNATA;TUBER:POLYPORUS",
@@ -81,11 +81,95 @@ class P21ReportReaderTests(unittest.TestCase):
 
         self.assertEqual(len(report.issues), 1)
         self.assertEqual(report.issues[0].rule_id, "SD1344")
+        self.assertEqual(report.issues[0].record, "")
         self.assertEqual(
             report.issues[0].values,
             "ROOT:PINELLA TERNATA;TUBER:POLYPORUS",
         )
         self.assertEqual(report.diagnostics.ignored_count_present_rows, 0)
+
+    def test_ct2005_without_record_is_eligible_for_value_matching(self) -> None:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "ct2005.xlsx"
+            workbook = Workbook()
+            worksheet = workbook.active
+            worksheet.title = "Issue Details"
+            headers = (
+                "Dataset",
+                "Record",
+                "Count",
+                "Variables",
+                "Values",
+                "Rule ID",
+                "Message",
+                "Impact",
+                "Type",
+            )
+            values = (
+                "DS",
+                None,
+                None,
+                "DSCAT, DSSCAT",
+                "DISPOSITION EVENT, END OF STUDY",
+                "CT2005",
+                "DSSCAT value not found in codelist",
+                "Medium",
+                "Warning",
+            )
+            for column, value in enumerate(headers, start=2):
+                worksheet.cell(6, column, value)
+            for column, value in enumerate(values, start=2):
+                worksheet.cell(7, column, value)
+            workbook.save(source)
+            workbook.close()
+
+            report = self.reader.read(source)
+
+        self.assertEqual(len(report.issues), 1)
+        self.assertEqual(report.issues[0].rule_id, "CT2005")
+        self.assertEqual(report.issues[0].record, "")
+
+    def test_blank_record_ignores_count_value(self) -> None:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "sd0037.xlsx"
+            workbook = Workbook()
+            worksheet = workbook.active
+            worksheet.title = "Issue Details"
+            headers = (
+                "Dataset",
+                "Record",
+                "Count",
+                "Variables",
+                "Values",
+                "Rule ID",
+                "Message",
+                "Impact",
+                "Type",
+            )
+            values = (
+                "DM",
+                None,
+                16,
+                "RACE",
+                "MULTIPLE",
+                "SD0037",
+                "Value for RACE not found in codelist",
+                "Medium",
+                "Error",
+            )
+            for column, value in enumerate(headers, start=2):
+                worksheet.cell(6, column, value)
+            for column, value in enumerate(values, start=2):
+                worksheet.cell(7, column, value)
+            workbook.save(source)
+            workbook.close()
+
+            report = self.reader.read(source)
+
+        self.assertEqual(len(report.issues), 1)
+        self.assertEqual(report.issues[0].rule_id, "SD0037")
+        self.assertEqual(report.issues[0].record, "")
+        self.assertEqual(report.issues[0].count, "16")
 
     def test_requires_exact_issue_details_worksheet_name(self) -> None:
         with self.assertRaisesRegex(

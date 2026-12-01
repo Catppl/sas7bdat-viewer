@@ -14,7 +14,6 @@ from ..models import P21ImportDiagnostics, P21Issue, P21Report
 from .header_detection import REQUIRED_COLUMNS, HeaderMatch, normalize_header
 
 ISSUE_DETAILS_SHEET = "Issue Details"
-COUNT_EXCEPTION_RULE_IDS = frozenset({"SD1344"})
 ISSUE_DETAILS_HEADER_ROW = 6
 ISSUE_DETAILS_FIRST_COLUMN = 2
 ISSUE_DETAILS_COLUMN_INDEXES = {
@@ -97,14 +96,8 @@ class P21ReportReader:
                 for name, index in header.column_indexes.items()
             }
             rule_id = _text(values["Rule ID"]).strip()
-            count_exception = rule_id.casefold() in {
-                item.casefold() for item in COUNT_EXCEPTION_RULE_IDS
-            }
-            if not _is_blank(values["Count"]) and not count_exception:
+            if not _is_blank(values["Count"]) and not _is_blank(values["Record"]):
                 ignored_count_present_rows += 1
-                continue
-            if _is_blank(values["Record"]):
-                ignored_record_blank_rows += 1
                 continue
 
             issues.append(

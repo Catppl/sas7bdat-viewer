@@ -59,6 +59,13 @@
       "rule_id": "SYNTH-LB-NULL",
       "status": "Matched – Exact",
       "candidate_source_rows": [1]
+    },
+    {
+      "sheet_row": 17,
+      "rule_id": "SYNTH-NONROW-IGNORED",
+      "status": "Matched – Exact",
+      "candidate_source_rows": [1],
+      "expected_where": "AETERM = 'Headache'"
     }
   ]
 }

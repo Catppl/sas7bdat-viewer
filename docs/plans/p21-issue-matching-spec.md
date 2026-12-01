@@ -49,15 +49,16 @@
 通常仅保留：
 
 ```text
-Count is blank AND Record is not blank
+Record is blank OR Count is blank
 ```
 
-第一版对 `SD1344` 增加一个明确例外：`Record` 有值时，即使 `Count` 有值也保留该 issue；其 `Values` 整个单元格作为一个完整字符值，不拆分。
+因此所有 `Record` 为空的 issue 都进入两种匹配模式；P21 `Record` 不参与当前数据定位。
 
 以下内容直接标记为第一版忽略，不进入匹配：
 
-- `Count` 有值且 Rule ID 不是 `SD1344`。
-- `Count` 为空且 `Record` 也为空。
+- `Count` 有值且 `Record` 也有值。
+
+`Record` 为空的 issue 可以是 record-level codelist issue，也可以是 dataset-level issue；具体是否生成 records 由 Rule ID 的匹配类型决定。
 
 每条 issue 生成内部 `issue_id`：
 
@@ -398,7 +399,7 @@ Variables: USUBJID, RFICDTC, DM:RFICDTC
 - `Issue Details` 不在第一个 worksheet，但 `B6:J6` 固定布局有效。
 - 固定表头中任一单元格缺失、重复或错位。
 - 缺少或重复必需列。
-- Count/Record 第一版范围过滤。
+- `Record` 为空且 `Count` 有值仍可导入；仅过滤 `Count` 和 `Record` 都有值的行。
 - exact character、numeric 和 missing 匹配。
 - numeric 表示差异。
 - DTC 字符精确匹配。

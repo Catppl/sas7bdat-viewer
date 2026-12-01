@@ -28,13 +28,11 @@ P21 Issue Explorer 用于读取 Pinnacle 21（P21）验证报告，在每天更�
 第一版只处理同时满足以下条件的 P21 issue：
 
 - 来源 worksheet 的逻辑名称匹配 `Issue Details`；识别时忽略首尾空格、大小写和不间断空格。
-- `Count` 为空，或 Rule ID 为 `SD1344`。
-- `Record` 有值。
+- `Record` 为空，或 `Count` 为空。
 
 第一版明确忽略：
 
-- `Count` 有值且 Rule ID 不是 `SD1344` 的汇总类 issue。
-- `Count` 和 `Record` 都为空的非行级 issue。
+- `Count` 和 `Record` 都有值的汇总类 issue。
 - `Issue Details` 以外的 worksheets。
 - `DATASET:VARIABLE` 格式的跨数据集引用字段，例如 `DM:RFICDTC`。
 - 自动判断 issue 是否已解决。
@@ -158,6 +156,7 @@ Issue 行状态按以下优先级确定：
 - `TS0012` 是数据集级缺失变量 issue。其 `Variables=DATASET, VARIABLE`、`Values=<domain>, <variable>` 用于检查当前 metadata，不搜索 records。
 - TS0012 目标变量不存在时显示 `Dataset Issue`；目标变量已经存在时显示 `Updated in Current Data`；两种情况的 current match count 都为 0。
 - TS0012 不生成 SAS WHERE、不打开 matched records，也不向 Domain Excel 导出 record rows。
+- `Record` 为空的 codelist issue（例如 CT2005、SD0037）也按 `Dataset + Variables + Values` 匹配 records；TS0012 仍按 dataset-level metadata 逻辑处理。
 
 - 两种模式都不把 `Record` 当作当前数据主键，也不采用 `Record = _source_row`。
 - `--SEQ` 完全不参与第一版匹配，不进入匹配条件、80% 分母或 WHERE；解析 Values 时仍须消费其对应值，避免后续值错位。
@@ -253,7 +252,7 @@ Rule ID 汇总筛选包含 strict exact 和黄色 review candidates；页面记�
 ## 14. 第一版验收标准
 
 - 只读取 `Issue Details`，并验证固定 `B6:J6` 布局。
-- 忽略 `Count` 有值且 Rule ID 不是 `SD1344`，以及 `Record`/`Count` 都为空的 issue。
+- 忽略 `Count` 和 `Record` 都有值的汇总类 issue；`Record` 为空时不因 `Count` 的具体数值而过滤。
 - 每次打开要求导入 report。
 - 支持 domain 和 Rule ID 选择。
 - 汇总数量定义明确且可复核。

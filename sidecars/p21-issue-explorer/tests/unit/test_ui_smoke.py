@@ -91,7 +91,7 @@ class P21UiSmokeTests(unittest.TestCase):
             self.assertEqual(page.domain_combo.count(), 2)
             self.assertEqual(page.domain_combo.itemText(0), "AE")
             self.assertEqual(page.domain_combo.itemText(1), "LB")
-            self.assertIn("Imported 9 eligible issues", page.status_label.text())
+            self.assertIn("Imported 10 eligible issues", page.status_label.text())
             self.assertTrue(page.import_button.isEnabled())
         finally:
             page.close()

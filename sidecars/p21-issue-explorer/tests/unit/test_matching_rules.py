@@ -160,6 +160,37 @@ class MatchingRuleTests(unittest.TestCase):
         self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
         self.assertEqual([item.source_row for item in result.candidates], [1])
 
+    def test_ct2005_matches_codelist_values_without_a_record_reference(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = create_snapshot(
+            Path(temporary.name),
+            "DS",
+            {"DSCAT": "character", "DSSCAT": "character"},
+            [
+                {
+                    "_source_row": 1,
+                    "DSCAT": "DISPOSITION EVENT",
+                    "DSSCAT": "END OF STUDY",
+                }
+            ],
+        )
+        snapshot = SnapshotReader().open(root)
+        self.addCleanup(snapshot.close)
+
+        result = IssueMatcher().match(
+            issue(
+                "DSCAT, DSSCAT",
+                "DISPOSITION EVENT, END OF STUDY",
+                rule_id="CT2005",
+                dataset="DS",
+            ),
+            snapshot,
+        )
+
+        self.assertIs(result.status, IssueStatus.MATCHED_EXACT)
+        self.assertEqual([item.source_row for item in result.candidates], [1])
+
     def test_comma_alignment_handles_multiple_commas(self) -> None:
         for value in ("Headache, severe", "Pain, head, intermittent"):
             with self.subTest(value=value):
