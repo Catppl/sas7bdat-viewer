@@ -21,6 +21,9 @@ from .protocol import (
     encode_message,
 )
 
+SUPPORTED_DATASET_SUFFIXES = frozenset({".xpt", ".sas7bdat"})
+HASH_CHUNK_SIZE = 4 * 1024 * 1024
+
 
 class CdiscHostController(QObject):
     """Own only the optional CDISC process and its narrow Viewer contract."""
@@ -48,6 +51,7 @@ class CdiscHostController(QObject):
         self.session_token = ""
         self._authenticated = False
         self._shutting_down = False
+        self._process_error_reported = False
         self._launched_source: Path | None = None
         self._launched_domain = ""
         self._workers: set[Worker] = set()
@@ -55,9 +59,7 @@ class CdiscHostController(QObject):
         self.process.started.connect(
             lambda: self.status_changed.emit("CDISC Rules Checker started.")
         )
-        self.process.errorOccurred.connect(
-            lambda _error: self.launch_failed.emit(self.process.errorString())
-        )
+        self.process.errorOccurred.connect(self._process_error)
         self.process.finished.connect(self._process_finished)
 
     @property
@@ -74,6 +76,7 @@ class CdiscHostController(QObject):
             self.launch_failed.emit(str(error))
             return
         self._shutting_down = False
+        self._process_error_reported = False
         self._reset_transport()
         # Keep the Unix test/development socket name short because Qt prepends
         # the platform temporary directory before creating the local socket.
@@ -99,6 +102,7 @@ class CdiscHostController(QObject):
             str(PROTOCOL_VERSION),
         ]
         self.process.setWorkingDirectory(str(self.manifest.path.parent))
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.start(str(self.manifest.executable), arguments)
 
     def shutdown(self) -> None:
@@ -164,38 +168,57 @@ class CdiscHostController(QObject):
 
     def _locate_requested(self, message: ProtocolMessage) -> None:
         payload = message.payload
-        if self._launched_source is None:
-            raise ValueError(
-                "Record location is deferred for full-study CDISC validation."
-            )
-        domain = payload.get("domain")
+        dataset = payload.get("dataset")
+        source_directory = payload.get("source_directory")
+        source_path = payload.get("source_path")
         row = payload.get("row")
         source_sha256 = payload.get("source_sha256")
-        if (
-            not isinstance(domain, str)
-            or domain.strip().upper() != self._launched_domain
-        ):
-            raise ValueError("The locate request domain does not match this run.")
+        define_xml = payload.get("define_xml")
+        if not isinstance(dataset, str) or not dataset.strip():
+            raise ValueError("The locate request dataset is missing.")
+        if not isinstance(source_directory, str) or not source_directory.strip():
+            raise ValueError("The locate request source directory is missing.")
+        if not isinstance(source_path, str) or not source_path.strip():
+            raise ValueError("The locate request source file is missing.")
         if not isinstance(row, int) or row < 1:
             raise ValueError("The locate request row must be a positive integer.")
         if not isinstance(source_sha256, str) or len(source_sha256) != 64:
             raise ValueError("The locate request source SHA-256 is invalid.")
-        if self._launched_source is None or not self._launched_source.is_file():
-            raise ValueError("The source dataset is no longer available.")
-        source = self._launched_source
-        worker = Worker(lambda owner: _sha256_file(source, owner))
+        if define_xml is not None and not isinstance(define_xml, str):
+            raise ValueError("The locate request Define-XML path is invalid.")
+        directory = Path(source_directory).expanduser().resolve()
+        source = Path(source_path).expanduser().resolve()
+        if not directory.is_dir():
+            raise ValueError("The validated SDTM source directory is unavailable.")
+        if (
+            source.parent != directory
+            or not source.is_file()
+            or source.suffix.casefold() not in SUPPORTED_DATASET_SUFFIXES
+        ):
+            raise ValueError("The validated source dataset is unavailable.")
+        if define_xml:
+            define = Path(define_xml).expanduser().resolve()
+            if not define.is_file():
+                raise ValueError("The validated Define-XML is unavailable.")
+        else:
+            define = None
+        worker = Worker(lambda owner: _sha256_study_directory(directory, define, owner))
         self._workers.add(worker)
 
         def completed(current_sha256: str) -> None:
             if not secrets.compare_digest(current_sha256, source_sha256.casefold()):
                 self._send_error(
                     message.request_id,
-                    "The source dataset changed after validation; record location was blocked.",
+                    "The SDTM source changed after validation; record location was blocked.",
                 )
                 return
             try:
                 result = self.locate_handler(
-                    {**payload, "verified_source_path": str(source)}
+                    {
+                        **payload,
+                        "verified_source_path": str(source),
+                        "verified_source_directory": str(directory),
+                    }
                 )
             except Exception as error:  # noqa: BLE001 - IPC boundary
                 self._send_error(message.request_id, str(error))
@@ -238,7 +261,34 @@ class CdiscHostController(QObject):
         self.socket = None
         self._authenticated = False
 
-    def _process_finished(self) -> None:
+    def _process_error(self, error: QProcess.ProcessError) -> None:
+        if error == QProcess.ProcessError.FailedToStart:
+            self._process_error_reported = True
+            self.launch_failed.emit(
+                f"{self.process.errorString()} "
+                f"(working directory: {self.manifest.path.parent})"
+            )
+
+    def _process_finished(
+        self,
+        exit_code: int = 0,
+        exit_status: QProcess.ExitStatus = QProcess.ExitStatus.NormalExit,
+    ) -> None:
+        if (
+            not self._shutting_down
+            and exit_status == QProcess.ExitStatus.CrashExit
+            and not self._process_error_reported
+        ):
+            self._process_error_reported = True
+            output = (
+                bytes(self.process.readAllStandardOutput())
+                .decode("utf-8", errors="replace")
+                .strip()
+            )
+            detail = f" Output: {output[-1000:]}" if output else ""
+            self.launch_failed.emit(
+                f"CDISC side-car crashed with exit code {exit_code}.{detail}"
+            )
         self._reset_transport()
         if not self._shutting_down:
             self.status_changed.emit(
@@ -260,11 +310,28 @@ class CdiscHostController(QObject):
         self._launched_domain = ""
 
 
-def _sha256_file(path: Path, worker: Worker) -> str:
+def _sha256_study_directory(
+    directory: Path,
+    define_xml: Path | None,
+    worker: Worker,
+) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while block := stream.read(4 * 1024 * 1024):
-            if worker.cancelled:
-                raise RuntimeError("Source verification was cancelled.")
-            digest.update(block)
+    paths = [
+        path
+        for path in directory.iterdir()
+        if path.is_file()
+        and not path.name.startswith("._")
+        and path.suffix.casefold() in SUPPORTED_DATASET_SUFFIXES
+    ]
+    framed_paths = [(path.name, path) for path in paths]
+    if define_xml is not None:
+        framed_paths.append(("__define__.xml", define_xml))
+    for name, path in sorted(framed_paths, key=lambda item: item[0].casefold()):
+        encoded_name = name.encode("utf-8")
+        digest.update(len(encoded_name).to_bytes(8, "big"))
+        digest.update(encoded_name)
+        with path.open("rb") as stream:
+            while chunk := stream.read(HASH_CHUNK_SIZE):
+                worker.report_data(None)
+                digest.update(chunk)
     return digest.hexdigest()

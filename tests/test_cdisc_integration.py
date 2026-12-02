@@ -51,6 +51,9 @@ class FakeProcess:
     def setWorkingDirectory(self, path: str) -> None:
         self.working_directory = path
 
+    def setProcessChannelMode(self, _mode) -> None:
+        return None
+
     def start(self, program: str, arguments: list[str]) -> None:
         self.program = program
         self.arguments = arguments
@@ -229,16 +232,19 @@ class CdiscIntegrationTests(unittest.TestCase):
             host._send = lambda kind, payload, request_id=None: sent.append(
                 (kind, payload, request_id)
             )
-            digest = hashlib.sha256(source.source_path.read_bytes()).hexdigest()
+            digest = self._study_digest(source.source_path.parent)
             message = ProtocolMessage(
                 PROTOCOL_VERSION,
                 "locate-1",
                 "locate_record",
                 "token",
                 {
-                    "domain": "DM",
+                    "dataset": "DM",
+                    "source_directory": str(source.source_path.parent),
+                    "source_path": str(source.source_path),
                     "row": 1,
                     "source_sha256": digest,
+                    "define_xml": "",
                     "variable": "USUBJID",
                 },
             )
@@ -248,7 +254,7 @@ class CdiscIntegrationTests(unittest.TestCase):
 
             self.assertEqual(sent[0][0], "location_result")
             self.assertEqual(
-                located[0]["verified_source_path"], str(source.source_path)
+                located[0]["verified_source_path"], str(source.source_path.resolve())
             )
 
             source.source_path.write_bytes(b"changed")
@@ -307,8 +313,10 @@ class CdiscIntegrationTests(unittest.TestCase):
                     )
                     client.locate_record(
                         "DM",
+                        str(source.source_path.parent),
                         1,
-                        hashlib.sha256(source.source_path.read_bytes()).hexdigest(),
+                        self._study_digest(source.source_path.parent),
+                        "",
                         "USUBJID",
                     )
                     self._spin_until(lambda: bool(messages) or bool(failures))
@@ -368,7 +376,9 @@ class CdiscIntegrationTests(unittest.TestCase):
                 with patch.object(window, "_locate_source_observation") as locate:
                     result = window._handle_cdisc_locate_request(
                         {
-                            "domain": "DM",
+                            "dataset": "DM",
+                            "source_directory": str(source.source_path.parent),
+                            "source_path": str(source.source_path),
                             "row": 1,
                             "variable": "USUBJID",
                             "verified_source_path": str(source.source_path.resolve()),
@@ -381,6 +391,36 @@ class CdiscIntegrationTests(unittest.TestCase):
                     allow_clear_prompt=True,
                 )
                 self.assertTrue(result["located"])
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_main_window_opens_unloaded_cdisc_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = TempManager(root / "temp")
+            window = MainWindow(
+                TestSettings(),
+                manager,
+                FilterHistory(root / "history.sqlite"),
+                cdisc_manifest=self._manifest(root),
+            )
+            source = self._source(root)
+            try:
+                with patch.object(window, "_open_path") as open_path:
+                    result = window._handle_cdisc_locate_request(
+                        {
+                            "dataset": "DM",
+                            "source_directory": str(source.source_path.parent),
+                            "source_path": str(source.source_path),
+                            "row": 1,
+                            "variable": "USUBJID",
+                            "verified_source_path": str(source.source_path.resolve()),
+                        }
+                    )
+                self.assertTrue(result["opening"])
+                open_path.assert_called_once()
+                self.assertEqual(open_path.call_args.args[0], source.source_path.resolve())
             finally:
                 window.close()
                 self.application.processEvents()
@@ -411,6 +451,23 @@ class CdiscIntegrationTests(unittest.TestCase):
             digest.update(len(relative).to_bytes(8, "big"))
             digest.update(relative)
             digest.update(hashlib.sha256(path.read_bytes()).digest())
+        return digest.hexdigest()
+
+    @staticmethod
+    def _study_digest(root: Path) -> str:
+        digest = hashlib.sha256()
+        for path in sorted(
+            (
+                item
+                for item in root.iterdir()
+                if item.is_file() and item.suffix.casefold() in {".xpt", ".sas7bdat"}
+            ),
+            key=lambda item: item.name.casefold(),
+        ):
+            name = path.name.encode("utf-8")
+            digest.update(len(name).to_bytes(8, "big"))
+            digest.update(name)
+            digest.update(path.read_bytes())
         return digest.hexdigest()
 
     def _source(self, root: Path) -> DatasetHandle:

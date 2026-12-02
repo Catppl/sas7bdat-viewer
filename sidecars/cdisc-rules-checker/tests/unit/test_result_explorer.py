@@ -8,6 +8,8 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
+from PySide6.QtCore import Qt
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from cdisc_rules_checker.engines import CancellationToken
@@ -79,6 +81,29 @@ class ResultExplorerTests(unittest.TestCase):
                     f"{DETAIL_PAGE_SIZE + 1}-{DETAIL_PAGE_SIZE + 1}",
                     explorer.page_label.text(),
                 )
+            finally:
+                explorer.close()
+
+    def test_issue_detail_location_contains_resolved_dataset_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result = self._result(Path(directory))
+            explorer = ResultExplorer()
+            try:
+                explorer.set_result(result)
+                item = explorer.details_table.item(0, 0)
+                self.assertIsNotNone(item)
+                location = item.data(Qt.ItemDataRole.UserRole)
+                self.assertEqual(location[0], "DM")
+                self.assertEqual(
+                    location[1],
+                    str((Path(directory) / "SDTM" / "dm.xpt").resolve()),
+                )
+                self.assertEqual(location[2], 1)
+                self.assertEqual(location[5], "DTHFL")
+                events: list[tuple[object, ...]] = []
+                explorer.record_location_requested.connect(lambda *args: events.append(args))
+                explorer._detail_double_clicked(0, 0)
+                self.assertEqual(events, [tuple(location)])
             finally:
                 explorer.close()
 

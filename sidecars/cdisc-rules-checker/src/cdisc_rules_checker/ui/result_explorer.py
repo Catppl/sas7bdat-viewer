@@ -29,7 +29,7 @@ DETAIL_PAGE_SIZE = 500
 
 
 class ResultExplorer(QWidget):
-    record_location_requested = Signal(str, int, str, str)
+    record_location_requested = Signal(str, str, int, str, str, str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -234,11 +234,16 @@ class ResultExplorer(QWidget):
             return
         item = self.details_table.item(row, 0)
         location = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-        if not isinstance(location, tuple) or len(location) != 4:
+        if not isinstance(location, tuple) or len(location) != 6:
             return
-        domain, source_row, source_sha256, variable = location
+        dataset, source_path, source_row, source_sha256, define_xml, variable = location
         self.record_location_requested.emit(
-            str(domain), int(source_row), str(source_sha256), str(variable)
+            str(dataset),
+            str(source_path),
+            int(source_row),
+            str(source_sha256),
+            str(define_xml),
+            str(variable),
         )
 
     def _log_inventory(self, run_dir: Path) -> list[dict[str, object]]:
@@ -346,8 +351,15 @@ class ResultExplorer(QWidget):
                     Qt.ItemDataRole.UserRole,
                     (
                         issue.dataset,
+                        self._dataset_path(issue.dataset),
                         issue.row,
                         self.result.source_sha256 if self.result else "",
+                        (
+                            str(self.result.request.define_xml_path.resolve())
+                            if self.result
+                            and self.result.request.define_xml_path is not None
+                            else ""
+                        ),
                         issue.variables[0] if issue.variables else "",
                     ),
                 )
@@ -357,6 +369,12 @@ class ResultExplorer(QWidget):
             last = min(start + DETAIL_PAGE_SIZE, len(self._detail_rows))
             self.page_label.setText(f"{start + 1}-{last} of {len(self._detail_rows)}")
         self._update_paging_buttons()
+
+    def _dataset_path(self, dataset: str) -> str:
+        if self.result is None:
+            return ""
+        source = self.result.request.dataset_path_for_name(dataset)
+        return str(source.resolve()) if source is not None else ""
 
     def _update_paging_buttons(self) -> None:
         self.previous_button.setEnabled(self._detail_page > 0)

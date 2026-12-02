@@ -681,12 +681,18 @@ class MainWindow(QMainWindow):
         self,
         payload: dict[str, object],
     ) -> dict[str, object]:
-        domain = payload.get("domain")
+        dataset = payload.get("dataset")
+        raw_source_directory = payload.get("source_directory")
+        raw_source_path = payload.get("source_path")
         row = payload.get("row")
         variable = payload.get("variable", "")
         raw_source = payload.get("verified_source_path")
-        if not isinstance(domain, str) or not domain.strip():
-            raise ValueError("CDISC record location requires a domain.")
+        if not isinstance(dataset, str) or not dataset.strip():
+            raise ValueError("CDISC record location requires a dataset.")
+        if not isinstance(raw_source_directory, str) or not raw_source_directory:
+            raise ValueError("CDISC record location source directory is missing.")
+        if not isinstance(raw_source_path, str) or not raw_source_path:
+            raise ValueError("CDISC record location source file is missing.")
         if not isinstance(row, int) or row < 1:
             raise ValueError("CDISC record location requires a positive row.")
         if not isinstance(variable, str):
@@ -694,6 +700,14 @@ class MainWindow(QMainWindow):
         if not isinstance(raw_source, str) or not raw_source:
             raise ValueError("CDISC record location source was not verified.")
         source = Path(raw_source).resolve()
+        expected_directory = Path(raw_source_directory).resolve()
+        expected_source = Path(raw_source_path).resolve()
+        if (
+            source != expected_source
+            or source.parent != expected_directory
+            or not source.is_file()
+        ):
+            raise ValueError("The verified CDISC source file does not match the issue.")
         source_tab = next(
             (
                 tab
@@ -701,12 +715,38 @@ class MainWindow(QMainWindow):
                 if isinstance((tab := self.tabs.widget(index)), DatasetTab)
                 and tab.handle.kind == "sas"
                 and tab.handle.source_path.resolve() == source
-                and tab.handle.metadata.name.casefold() == domain.casefold()
             ),
             None,
         )
+
+        def locate_in_tab(tab: DatasetTab) -> None:
+            target_variable = variable.strip()
+            source_variables = {item.name for item in tab.handle.metadata.variables}
+            if target_variable not in source_variables:
+                if not tab.visible_columns:
+                    raise ValueError("The source dataset has no visible variables.")
+                target_variable = tab.visible_columns[0]
+            self._locate_source_observation(
+                tab,
+                row,
+                target_variable,
+                allow_clear_prompt=True,
+            )
+
         if source_tab is None:
-            raise ValueError("The validated source dataset is not open in Viewer.")
+            self._open_path(source, locate_in_tab)
+            return {
+                "located": False,
+                "opening": True,
+                "message": f"Opening {source.name} to locate row {row}.",
+            }
+        if not source_tab.cache_complete:
+            self._continue_cache(source_tab, locate_in_tab)
+            return {
+                "located": False,
+                "opening": True,
+                "message": f"Loading {source.name} to locate row {row}.",
+            }
         target_variable = variable.strip()
         source_variables = {item.name for item in source_tab.handle.metadata.variables}
         if target_variable not in source_variables:
@@ -721,7 +761,7 @@ class MainWindow(QMainWindow):
         )
         return {
             "located": True,
-            "message": f"Located {domain.upper()} source row {row}.",
+            "message": f"Located {dataset.upper()} source row {row}.",
         }
 
     def _resolve_p21_dataset(self, domain: str) -> DatasetHandle | None:

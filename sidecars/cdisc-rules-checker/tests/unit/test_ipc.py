@@ -19,9 +19,12 @@ class IpcProtocolTests(unittest.TestCase):
             "locate_record",
             "secret-token",
             {
-                "domain": "AE",
+                "dataset": "AE",
+                "source_directory": "C:/study",
+                "source_path": "C:/study/ae.xpt",
                 "row": 7,
                 "source_sha256": "a" * 64,
+                "define_xml": "",
                 "variable": "有害事象",
             },
         )

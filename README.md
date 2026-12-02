@@ -541,7 +541,7 @@ CDISC Rules Checker 是另一个独立 lazy side-car，不属于 P21 Issue Explo
 
 只有 Windows 扩展包同时包含经过验证的 side-car executable、CORE、可移植 Python 3.12 runtime、批准的 rules/cache，以及通过 SHA-256 校验的 manifest 时，`Tools > CDISC Rules Check` 才会显示。普通基础版和仅 P21 版不会显示该入口。用户点击入口前不启动 side-car；点击 `Run Validation` 前不启动 CORE/PostgreSQL worker。
 
-Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。第一阶段不实现从 issue 回到 Viewer 的记录定位；该能力后续单独规划。Define-XML 保持可选，未提供时不阻止运行，但依赖 Define-XML 的规则可能被 CORE 标记为 SKIPPED 或 NOT APPLICABLE。详细范围和验收边界见 [CDISC Rules Checker 施工计划](docs/plans/cdisc-rules-checker-sidecar-implementation-plan.md)。
+Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。第二阶段支持核对整套 study 源文件后定位到已打开或自动打开的具体数据集记录。源文件已变化、记录号不可核实或问题属于 dataset-level 时会保留问题明细并说明无法定位。Define-XML 保持可选，未提供时不阻止运行，但依赖 Define-XML 的规则可能被 CORE 标记为 SKIPPED 或 NOT APPLICABLE。详细范围和验收边界见 [CDISC Rules Checker 第二阶段更新计划](docs/plans/cdisc-rules-checker-phase-2-plan.md)。
 
 ## 用户使用说明
 

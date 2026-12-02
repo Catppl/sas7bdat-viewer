@@ -75,6 +75,20 @@ class ValidationRequest:
             )
         )
 
+    def dataset_path_for_name(self, dataset: str) -> Path | None:
+        """Resolve a CORE dataset identifier to one source file."""
+
+        candidate = Path(dataset.strip()).name.casefold()
+        if not candidate:
+            return None
+        matches = tuple(
+            path
+            for path in self.dataset_paths
+            if path.name.casefold() == candidate
+            or path.stem.casefold() == Path(candidate).stem.casefold()
+        )
+        return matches[0] if len(matches) == 1 else None
+
     @property
     def normalized_domain(self) -> str:
         return self.domain.strip().upper()

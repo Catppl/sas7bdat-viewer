@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -49,25 +50,31 @@ class CdiscIpcClient(QObject):
     def connect_to_viewer(self) -> None:
         self.socket.connectToServer(self.server_name)
 
-    @Slot(str, int, str, str)
+    @Slot(str, str, int, str, str, str)
     def locate_record(
         self,
-        domain: str,
+        dataset: str,
+        source_path: str,
         row: int,
         source_sha256: str,
+        define_xml: str,
         variable: str,
     ) -> None:
         if not self._authenticated:
             self.location_failed.emit("Viewer connection is not ready.")
             return
+        resolved_source = Path(source_path).expanduser().resolve()
         request_id = uuid.uuid4().hex
         self._pending_locations.add(request_id)
         self._send(
             "locate_record",
             {
-                "domain": domain,
+                "dataset": dataset,
+                "source_directory": str(resolved_source.parent),
+                "source_path": str(resolved_source),
                 "row": row,
                 "source_sha256": source_sha256,
+                "define_xml": define_xml,
                 "variable": variable,
             },
             request_id=request_id,

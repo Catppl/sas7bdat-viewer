@@ -25,15 +25,14 @@ the P21 side-car.
 Implemented development capabilities include direct read-only SDTM folder
 validation, source-folder and optional Define-XML SHA-256, run manifests, CORE
 JSON/XLSX preservation, normalized SQLite results, cancellation, Rules/Issue
-Summary/paged Issue Details views, filters, native report export and a minimized
-diagnostics ZIP.
+Summary/paged Issue Details views, filters, native report export, source
+verification and Viewer record-location requests.
 
-The Viewer host integration is only a launcher in this phase. The Viewer
-discovers and verifies the independent manifest at startup but does not start
-this process until the user selects **Tools > CDISC Rules Check**. The CDISC
-window then selects the SDTM folder directly; the Viewer does not need an open
-dataset and does not send its SQLite cache as validation input. Source-record
-navigation through IPC is deferred to a later phase.
+The Viewer discovers and verifies the independent manifest at startup but does
+not start this process until the user selects **Tools > CDISC Rules Check**.
+The CDISC window then selects the SDTM folder directly. Issue Details carry the
+resolved dataset file and source-folder digest, and the Viewer verifies that
+the study is unchanged before opening or locating the requested source row.
 
 The checked-in manifest template intentionally keeps
 `validation_available=false`. P6 must build the Windows 11 bundle, replace the
