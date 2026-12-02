@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Slot
+from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -56,6 +56,11 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self._diagnostic_lines: list[str] = []
         self._retained_run_dirs: list[Path] = []
         self._results: list[ValidationResult] = []
+        self._run_started_at: datetime | None = None
+        self._run_status_message = ""
+        self._elapsed_timer = QTimer(self)
+        self._elapsed_timer.setInterval(1000)
+        self._elapsed_timer.timeout.connect(self._update_elapsed_status)
 
         page = QWidget()
         page.setObjectName("centralPage")
@@ -225,8 +230,12 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self._thread = thread
         self._worker = worker
         self._cancellation = cancellation
+        self._run_started_at = datetime.now().astimezone()
+        self._run_status_message = "Preparing validation"
+        self._elapsed_timer.start()
         self.run_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
+        self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self._append_diagnostic(
             "run_started",
@@ -246,8 +255,13 @@ class CdiscRulesCheckerWindow(QMainWindow):
 
     @Slot(int, str)
     def _progress_changed(self, percent: int, message: str) -> None:
+        self._run_status_message = message
+        if percent == 45:
+            self.progress_bar.setRange(0, 0)
+        elif self.progress_bar.minimum() == 0 and self.progress_bar.maximum() == 0:
+            self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(percent)
-        self.statusBar().showMessage(message)
+        self._update_elapsed_status()
 
     @Slot(object)
     def _validation_completed(self, result: object) -> None:
@@ -310,11 +324,27 @@ class CdiscRulesCheckerWindow(QMainWindow):
 
     @Slot()
     def _thread_finished(self) -> None:
+        self._elapsed_timer.stop()
+        self._run_started_at = None
         self._thread = None
         self._worker = None
         self._cancellation = None
         self.run_button.setEnabled(True)
         self.cancel_button.setEnabled(False)
+        if self.progress_bar.minimum() == 0 and self.progress_bar.maximum() == 0:
+            self.progress_bar.setRange(0, 100)
+
+    def _update_elapsed_status(self) -> None:
+        if self._run_started_at is None:
+            return
+        elapsed = int(
+            (datetime.now().astimezone() - self._run_started_at).total_seconds()
+        )
+        hours, remainder = divmod(max(0, elapsed), 3600)
+        minutes, seconds = divmod(remainder, 60)
+        self.statusBar().showMessage(
+            f"{self._run_status_message} | Elapsed {hours:02d}:{minutes:02d}:{seconds:02d}"
+        )
 
     def _append_diagnostic(self, event: str, detail: str) -> None:
         timestamp = datetime.now().astimezone().isoformat(timespec="seconds")

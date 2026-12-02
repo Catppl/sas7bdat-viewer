@@ -38,12 +38,18 @@ class CoreSqlEngineTests(unittest.TestCase):
                 poll_interval=0.01,
             )
             output_base = job.output_dir / "core-report"
+            (job.request.source_path / "notes.xlsx").write_bytes(b"not an SDTM dataset")
+            (job.request.source_path / "run.log").write_text("ignore me", encoding="utf-8")
 
             command = adapter.build_command(job, output_base)
             self.assertIsInstance(command, list)
-            self.assertIn(str(job.staged_dataset_path), command)
-            self.assertIn("-d", command)
-            self.assertNotIn("-dp", command)
+            self.assertIn(str(job.request.dataset_paths[0].resolve()), command)
+            self.assertIn("-dp", command)
+            self.assertNotIn(str(job.request.source_path / "notes.xlsx"), command)
+            self.assertNotIn(str(job.request.source_path / "run.log"), command)
+            self.assertEqual(command[command.index("-p") + 1], "percents")
+            self.assertEqual(command[command.index("-l") + 1], "info")
+            self.assertNotIn("-d", command)
             self.assertNotIn(" ".join(command), command)
 
             result = adapter.validate(

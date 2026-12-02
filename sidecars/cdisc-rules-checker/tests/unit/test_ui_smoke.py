@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -98,6 +99,21 @@ class UiSmokeTests(unittest.TestCase):
             finally:
                 window.close()
                 self.application.processEvents()
+
+    def test_core_phase_uses_busy_progress_and_elapsed_status(self) -> None:
+        window = CdiscRulesCheckerWindow()
+        try:
+            window._run_started_at = datetime.now().astimezone()
+            window._progress_changed(45, "CORE is validating the SDTM study folder")
+            self.assertEqual(window.progress_bar.minimum(), 0)
+            self.assertEqual(window.progress_bar.maximum(), 0)
+            self.assertIn("Elapsed 00:00:", window.statusBar().currentMessage())
+
+            window._progress_changed(90, "Normalizing CORE JSON results")
+            self.assertEqual(window.progress_bar.maximum(), 100)
+        finally:
+            window.close()
+            self.application.processEvents()
 
     def test_cancel_reaches_running_worker_without_waiting_for_thread_queue(
         self,

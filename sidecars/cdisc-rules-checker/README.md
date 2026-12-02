@@ -26,7 +26,10 @@ Implemented development capabilities include direct read-only SDTM folder
 validation, source-folder and optional Define-XML SHA-256, run manifests, CORE
 JSON/XLSX preservation, normalized SQLite results, cancellation, Rules/Issue
 Summary/paged Issue Details views, filters, native report export, source
-verification and Viewer record-location requests.
+verification and Viewer record-location requests. During a real CORE run, the
+side-car streams CORE progress so the UI can show the current loading domain,
+rule-validation percentage and an estimated completion time when enough timing
+data is available.
 
 The Viewer discovers and verifies the independent manifest at startup but does
 not start this process until the user selects **Tools > CDISC Rules Check**.
