@@ -820,6 +820,41 @@ v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d
 .\scripts\build_windows_cdisc.ps1 -IncludeP21
 ```
 
+一次生成四个唯一发布包（Base、P21-only、CDISC-only、P21 + CDISC）：
+
+```powershell
+.\scripts\build_windows_all.ps1
+```
+
+该命令复用完整的 CDISC + P21 构建流程，只执行一次 Viewer 和 side-car 的测试、PyInstaller 构建及完整性检查；随后从已验证的组合包生成并再次验证 CDISC-only 包。最终文件为：
+
+```text
+dist\SASDataViewer-Windows-x64.zip
+dist\SASDataViewer-P21-Windows-x64.zip
+dist\SASDataViewer-CDISC-Windows-x64.zip
+dist\SASDataViewer-P21-CDISC-Windows-x64.zip
+```
+
+需要重建 Python 3.12 虚拟环境时：
+
+```powershell
+.\scripts\build_windows_all.ps1 -RecreateVenv
+```
+
+现有的 `build_windows.ps1`、`build_windows_cdisc.ps1` 仍可继续用于单个版本或指定组合的构建。
+
+构建命令与输出包对照：
+
+| 命令 | 生成的 ZIP |
+| --- | --- |
+| `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
+| `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip` |
+| `.\scripts\build_windows_cdisc.ps1` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-CDISC-Windows-x64.zip` |
+| `.\scripts\build_windows_cdisc.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip`、`SASDataViewer-P21-CDISC-Windows-x64.zip` |
+| `.\scripts\build_windows_all.ps1` | 以上四个 ZIP |
+
+其中 Base 和 P21-only 在多个组合命令中可能会被重新生成并覆盖；如果需要四个唯一发布包，直接使用 `build_windows_all.ps1`。
+
 包装脚本会优先用 Windows `py -3.12` 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。如果现有 `.venv` 不是 Python 3.12，可执行：
 
 ```powershell

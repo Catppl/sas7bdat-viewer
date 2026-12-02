@@ -27,6 +27,24 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("Compress-Archive", script)
         self.assertIn("ZIP SHA256", script)
 
+    def test_all_editions_wrapper_builds_four_unique_release_archives(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "scripts" / "build_windows_all.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("build_windows_cdisc.ps1", script)
+        self.assertIn("IncludeP21 = $true", script)
+        for archive_name in (
+            "SASDataViewer-Windows-x64.zip",
+            "SASDataViewer-P21-Windows-x64.zip",
+            "SASDataViewer-CDISC-Windows-x64.zip",
+            "SASDataViewer-P21-CDISC-Windows-x64.zip",
+        ):
+            self.assertIn(archive_name, script)
+        self.assertIn("p21-sidecar-manifest.json", script)
+        self.assertIn("p21_bundle.py", script)
+        self.assertIn("cdisc_rules_bundle.py", script)
+
     def test_short_cdisc_build_wrapper_uses_fixed_vendor_layout(self) -> None:
         root = Path(__file__).resolve().parents[1]
         script = (root / "scripts" / "build_windows_cdisc.ps1").read_text(

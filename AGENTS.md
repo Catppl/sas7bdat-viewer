@@ -237,6 +237,15 @@ QT_QPA_PLATFORM=offscreen \
 
 真实 CORE 集成测试需要明确设置 CORE_ROOT、CORE_PYTHON 和 fixture；跳过时必须在交付说明中注明，不能将其描述为真实 CORE 已验证。
 
+基础 Viewer 的日常修改至少运行 side-car 隔离回归：
+
+```bash
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest \
+  tests.test_sidecar_isolation tests.test_packaging -v
+```
+
+该回归必须确认 Base 不加载或启动任何 side-car，P21 与 CDISC 的启动入口互不调用，并验证 Base、P21-only、CDISC-only、P21 + CDISC 四种 bundle contract。涉及发布脚本或 side-car 本身时，仍须执行完整的基础及对应 side-car 测试。
+
 Windows 环境以 `scripts/build_windows.ps1` 为准执行对应的 Ruff、format、compileall、unittest 和 side-car smoke test；不得用 macOS/Linux 命令替代 Windows 打包验收。
 
 ## 10. Windows 打包及验收

@@ -417,6 +417,41 @@ The default command builds the base package. To build both the base and optional
 
 The base ZIP is created before the side-car is injected and contains no P21 manifest, so its Tools menu does not expose P21 Issue Explorer. The P21 build places the independently packaged side-car under `_internal\p21-sidecar`, writes a protocol/executable/SHA256 manifest, and produces `dist\SASDataViewer-P21-Windows-x64.zip`. The manifest contains no patient data or environment secrets.
 
+To create all four unique release packages (Base, P21-only, CDISC-only, and P21 + CDISC) in one command, use:
+
+```powershell
+.\scripts\build_windows_all.ps1
+```
+
+This reuses the full CDISC + P21 build once, then derives and re-verifies the CDISC-only package from the verified combined bundle. It produces:
+
+```text
+dist\SASDataViewer-Windows-x64.zip
+dist\SASDataViewer-P21-Windows-x64.zip
+dist\SASDataViewer-CDISC-Windows-x64.zip
+dist\SASDataViewer-P21-CDISC-Windows-x64.zip
+```
+
+Use `-RecreateVenv` when the existing build environment must be recreated:
+
+```powershell
+.\scripts\build_windows_all.ps1 -RecreateVenv
+```
+
+The existing `build_windows.ps1` and `build_windows_cdisc.ps1` scripts remain available for single-edition or selected-combination builds.
+
+Command-to-package mapping:
+
+| Command | ZIP packages |
+| --- | --- |
+| `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
+| `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-P21-Windows-x64.zip` |
+| `.\scripts\build_windows_cdisc.ps1` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-CDISC-Windows-x64.zip` |
+| `.\scripts\build_windows_cdisc.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-P21-Windows-x64.zip`, `SASDataViewer-P21-CDISC-Windows-x64.zip` |
+| `.\scripts\build_windows_all.ps1` | All four ZIP files above |
+
+Base and P21-only may be regenerated and overwritten by combination builds. Use `build_windows_all.ps1` when all four unique release packages are required.
+
 The script accepts any Python 3.11+ interpreter without hard-coding a patch version:
 
 ```powershell
