@@ -42,6 +42,13 @@ class ResultExplorerTests(unittest.TestCase):
                 self.assertEqual(explorer.rules_table.rowCount(), 3)
                 self.assertEqual(explorer.summary_table.rowCount(), 1)
                 self.assertEqual(explorer.details_table.rowCount(), 1)
+                self.assertEqual(
+                    explorer.rules_table.horizontalHeaderItem(2).text(), "Domain"
+                )
+                self.assertEqual(
+                    explorer.details_table.horizontalHeaderItem(2).text(), "Message"
+                )
+                self.assertEqual(explorer.details_table.item(0, 2).text(), "DTHFL is not equal to Y or empty.")
 
                 explorer.status_filter.setCurrentIndex(
                     explorer.status_filter.findData(RuleStatus.SKIPPED.value)
@@ -52,6 +59,12 @@ class ResultExplorerTests(unittest.TestCase):
                 explorer.clear_filters()
                 explorer.text_filter.setText("UNI101")
                 self.assertEqual(explorer.rules_table.rowCount(), 1)
+                self.assertEqual(explorer.details_table.rowCount(), 1)
+
+                explorer.clear_filters()
+                explorer._summary_cell_clicked(0, 1)
+                self.assertEqual(explorer.core_filter.text(), "CORE-000006")
+                self.assertEqual(explorer.result_tabs.currentIndex(), 2)
                 self.assertEqual(explorer.details_table.rowCount(), 1)
             finally:
                 explorer.close()

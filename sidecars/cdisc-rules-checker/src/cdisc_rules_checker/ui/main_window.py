@@ -71,17 +71,6 @@ class CdiscRulesCheckerWindow(QMainWindow):
         layout.addWidget(title)
 
         using_fake_engine = isinstance(self.engine, FakeEngineAdapter)
-        banner_text = (
-            "Development Fake Engine — no CDISC rules are executed. "
-            "Results are for P1 UI and lifecycle testing only."
-            if using_fake_engine
-            else "Developer CORE SQL Engine mode — not yet a Windows 11 "
-            "release build. Results remain local to this side-car."
-        )
-        banner = QLabel(banner_text)
-        banner.setObjectName("developmentBanner")
-        banner.setWordWrap(True)
-        layout.addWidget(banner)
 
         setup_group = QGroupBox("Full SDTM study validation setup")
         setup_form = QFormLayout(setup_group)

@@ -66,15 +66,24 @@ class ResultExplorer(QWidget):
 
         self.result_tabs = QTabWidget()
         self.rules_table = self._table(
-            ["CORE ID", "Status", "Message", "Skip reason", "Issues"]
+            ["CORE ID", "Status", "Domain", "Message", "Skip reason", "Issues"]
         )
         self.summary_table = self._table(
             ["Dataset", "CORE ID", "Message", "Issue records"]
         )
+        self.summary_table.cellClicked.connect(self._summary_cell_clicked)
         details_page = QWidget()
         details_layout = QVBoxLayout(details_page)
         self.details_table = self._table(
-            ["CORE ID", "Dataset", "Row", "USUBJID", "Variables", "Values"]
+            [
+                "CORE ID",
+                "Dataset",
+                "Message",
+                "Row",
+                "USUBJID",
+                "Variables",
+                "Values",
+            ]
         )
         self.details_table.cellDoubleClicked.connect(self._detail_double_clicked)
         details_layout.addWidget(self.details_table)
@@ -164,6 +173,16 @@ class ResultExplorer(QWidget):
         if (self._detail_page + 1) * DETAIL_PAGE_SIZE < len(self._detail_rows):
             self._detail_page += 1
             self._fill_details_page()
+
+    @Slot(int, int)
+    def _summary_cell_clicked(self, row: int, column: int) -> None:
+        if column != 1:
+            return
+        item = self.summary_table.item(row, column)
+        if item is None or not item.text().strip():
+            return
+        self.core_filter.setText(item.text().strip())
+        self.result_tabs.setCurrentIndex(2)
 
     @Slot()
     def save_native_json(self) -> None:
@@ -307,6 +326,9 @@ class ResultExplorer(QWidget):
             (
                 outcome.core_id,
                 outcome.status.value,
+                ", ".join(
+                    sorted({issue.dataset for issue in outcome.issues}, key=str.casefold)
+                ),
                 outcome.message,
                 outcome.skip_reason,
                 str(len(outcome.issues)),
@@ -336,6 +358,7 @@ class ResultExplorer(QWidget):
             (
                 outcome.core_id,
                 issue.dataset,
+                outcome.message,
                 str(issue.row),
                 issue.usubjid,
                 ", ".join(issue.variables),
