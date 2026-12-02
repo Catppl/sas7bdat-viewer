@@ -42,6 +42,13 @@ The checked-in manifest template intentionally keeps
 executable and rules hashes, and pass combination testing before the action is
 available in a release installation.
 
+The optional `SDTMIG Content` result tab reads a build-time CORE rule catalog.
+It is generated from the exact rules cache with
+`scripts/build_core_rule_catalog.py` and can be supplied with
+`--rule-catalog path\to\core-rule-catalog.json`. If the catalog is absent or
+does not match the run's SDTMIG version and rules revision, validation results
+remain usable and the tab reports that local metadata is unavailable.
+
 The P6 bundle tool is `scripts/cdisc_rules_bundle.py`. It supports two explicit
 runtime modes. `bundled` stages a portable Python 3.12 runtime whose root
 contains `python.exe`. `managed-pip` is the default Windows wrapper mode: it
@@ -99,4 +106,17 @@ PYTHONPATH=sidecars/cdisc-rules-checker/src \
 QT_QPA_PLATFORM=offscreen \
   .venv/bin/python -m unittest discover \
   -s sidecars/cdisc-rules-checker/tests -v
+```
+
+## Build the local CORE-to-SDTMIG catalog
+
+```bash
+PYTHONPATH=sidecars/cdisc-rules-checker/src \
+  .venv/bin/python sidecars/cdisc-rules-checker/scripts/build_core_rule_catalog.py \
+  --core-python /path/to/python3.12 \
+  --core-script /path/to/verisian-core/core.py \
+  --cache-path /path/to/verisian-core/resources/cache \
+  --rules-revision approved-revision \
+  --rules-sha256 <64-hex-build-time-digest> \
+  --output /path/to/resources/core-rule-catalog.json
 ```

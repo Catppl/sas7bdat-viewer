@@ -47,6 +47,15 @@ class AppArgumentTests(unittest.TestCase):
         self.assertEqual(arguments.rules_revision, "approved-r1")
         self.assertEqual(arguments.rules_sha256, "c" * 64)
 
+    def test_rule_catalog_argument_is_a_path(self) -> None:
+        arguments = build_parser().parse_args(
+            ["--rule-catalog", r"C:\Bundle\core-rule-catalog.json"]
+        )
+        self.assertEqual(
+            arguments.rule_catalog,
+            Path(r"C:\Bundle\core-rule-catalog.json"),
+        )
+
     def test_smoke_mode_exits_without_starting_event_loop(self) -> None:
         self.assertEqual(main(["--smoke-test"]), 0)
 

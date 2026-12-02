@@ -3,6 +3,8 @@ from pathlib import Path
 
 sidecar_root = Path(SPECPATH).resolve()
 repository_root = sidecar_root.parents[1]
+catalog_path = sidecar_root / "resources" / "core-rule-catalog.json"
+catalog_datas = [(str(catalog_path), "resources")] if catalog_path.is_file() else []
 
 a = Analysis(
     [str(sidecar_root / "run_cdisc.py")],
@@ -11,6 +13,7 @@ a = Analysis(
     datas=[
         (str(repository_root / "assets" / "SASDataViewer.ico"), "assets"),
         (str(sidecar_root / "sidecar-manifest.template.json"), "."),
+        *catalog_datas,
     ],
     hiddenimports=[],
     hookspath=[],

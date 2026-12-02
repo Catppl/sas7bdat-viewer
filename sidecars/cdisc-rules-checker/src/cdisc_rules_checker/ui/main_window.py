@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from ..engines import CancellationToken, EngineAdapter, FakeEngineAdapter
 from ..integration import CdiscIpcClient
 from ..models import ValidationFailure, ValidationRequest, ValidationResult
+from ..rule_catalog import RuleCatalog
 from ..staging import DatasetStager
 from .result_explorer import ResultExplorer
 from .run_worker import ValidationWorker
@@ -42,6 +43,7 @@ class CdiscRulesCheckerWindow(QMainWindow):
         initial_source: Path | None = None,
         initial_domain: str = "",
         ipc_client: CdiscIpcClient | None = None,
+        rule_catalog: RuleCatalog | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -145,7 +147,7 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self.history_table.horizontalHeader().setStretchLastSection(True)
         self.tabs.addTab(self.history_table, "Run History")
 
-        self.result_explorer = ResultExplorer()
+        self.result_explorer = ResultExplorer(rule_catalog=rule_catalog)
         if self.ipc_client is not None:
             self.result_explorer.record_location_requested.connect(
                 self.ipc_client.locate_record

@@ -18,6 +18,7 @@ from .engines import (
 )
 from .integration import CdiscIpcClient
 from .manifest import probe_payload
+from .rule_catalog import RuleCatalog
 from .runtime import (
     DEFAULT_TRUSTED_HOSTS,
     ManagedRuntimeConfig,
@@ -78,6 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="Build-time SHA-256 for the approved bundled rules/cache",
     )
+    parser.add_argument(
+        "--rule-catalog",
+        type=Path,
+        help="Optional local CORE-to-SDTMIG metadata catalog",
+    )
     parser.add_argument("--server-name", help=argparse.SUPPRESS)
     parser.add_argument("--session-token", help=argparse.SUPPRESS)
     parser.add_argument(
@@ -101,6 +107,21 @@ def icon_path() -> Path:
 def configure_application(application: QApplication) -> None:
     application.setApplicationName("CDISC Rules Checker")
     application.setWindowIcon(QIcon(str(icon_path())))
+
+
+def rule_catalog_from_arguments(arguments: argparse.Namespace) -> RuleCatalog:
+    catalog_path = arguments.rule_catalog
+    if catalog_path is None:
+        bundle_root = getattr(sys, "_MEIPASS", None)
+        if bundle_root:
+            catalog_path = Path(bundle_root) / "resources" / "core-rule-catalog.json"
+        else:
+            catalog_path = (
+                Path(__file__).resolve().parents[2]
+                / "resources"
+                / "core-rule-catalog.json"
+            )
+    return RuleCatalog.load(catalog_path)
 
 
 def engine_from_arguments(arguments: argparse.Namespace) -> EngineAdapter:
@@ -204,6 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     window = CdiscRulesCheckerWindow(
         engine=engine,
+        rule_catalog=rule_catalog_from_arguments(arguments),
         initial_source=arguments.source,
         initial_domain=arguments.domain or "",
         ipc_client=ipc_client,

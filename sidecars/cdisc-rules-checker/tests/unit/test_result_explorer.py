@@ -20,10 +20,12 @@ from cdisc_rules_checker.models import (
     ValidationRequest,
 )
 from cdisc_rules_checker.results import CoreJsonResultParser
+from cdisc_rules_checker.rule_catalog import RuleCatalog
 from cdisc_rules_checker.staging import DatasetStager
 from cdisc_rules_checker.ui.result_explorer import DETAIL_PAGE_SIZE, ResultExplorer
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "core_report.json"
+CATALOG_FIXTURE = Path(__file__).parents[1] / "fixtures" / "core_rule_catalog.json"
 
 
 class ResultExplorerTests(unittest.TestCase):
@@ -36,7 +38,7 @@ class ResultExplorerTests(unittest.TestCase):
     def test_result_tables_and_filters_use_normalized_model(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result = self._result(Path(directory))
-            explorer = ResultExplorer()
+            explorer = ResultExplorer(rule_catalog=RuleCatalog.load(CATALOG_FIXTURE))
             try:
                 explorer.set_result(result)
                 self.assertEqual(explorer.rules_table.rowCount(), 3)
@@ -49,6 +51,7 @@ class ResultExplorerTests(unittest.TestCase):
                     explorer.details_table.horizontalHeaderItem(2).text(), "Message"
                 )
                 self.assertEqual(explorer.details_table.item(0, 2).text(), "DTHFL is not equal to Y or empty.")
+                self.assertEqual(explorer.catalog_table.rowCount(), 4)
 
                 explorer.status_filter.setCurrentIndex(
                     explorer.status_filter.findData(RuleStatus.SKIPPED.value)
@@ -64,8 +67,14 @@ class ResultExplorerTests(unittest.TestCase):
                 explorer.clear_filters()
                 explorer._summary_cell_clicked(0, 1)
                 self.assertEqual(explorer.core_filter.text(), "CORE-000006")
-                self.assertEqual(explorer.result_tabs.currentIndex(), 2)
-                self.assertEqual(explorer.details_table.rowCount(), 1)
+                self.assertEqual(explorer.result_tabs.currentIndex(), 3)
+                self.assertEqual(explorer.catalog_table.rowCount(), 2)
+                self.assertIn("Death Flag", explorer.catalog_details.toPlainText())
+
+                explorer.clear_filters()
+                explorer._rules_cell_clicked(1, 0)
+                self.assertEqual(explorer.result_tabs.currentIndex(), 3)
+                self.assertEqual(explorer.catalog_table.rowCount(), 4)
             finally:
                 explorer.close()
 
@@ -115,7 +124,7 @@ class ResultExplorerTests(unittest.TestCase):
                 self.assertEqual(location[5], "DTHFL")
                 events: list[tuple[object, ...]] = []
                 explorer.record_location_requested.connect(lambda *args: events.append(args))
-                explorer._detail_double_clicked(0, 0)
+                explorer._detail_double_clicked(0, 1)
                 self.assertEqual(events, [tuple(location)])
             finally:
                 explorer.close()

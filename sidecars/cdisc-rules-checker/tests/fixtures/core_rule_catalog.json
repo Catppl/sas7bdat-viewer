@@ -1,0 +1,43 @@
+{
+  "catalog_version": 1,
+  "entries": [
+    {
+      "core_id": "CORE-000006",
+      "standard": "SDTMIG",
+      "standard_version": "3.4",
+      "rules_revision": "unverified-development-cache",
+      "rules_sha256": "",
+      "description": "DTHFL is not equal to Y or empty.",
+      "authorities": [{"Organization": "CDISC"}],
+      "document": "SDTMIG",
+      "section": "DM",
+      "item": "Death Flag",
+      "cited_guidance": "DM domain assumptions",
+      "rule_identifier": "SDTM-CORE-000006",
+      "domains": ["DM"],
+      "conditions": {"all": [{"variable": "DTHFL"}]},
+      "actions": {"message": "DTHFL is not equal to Y or empty."},
+      "reference": {"Document": "SDTMIG", "Section": "DM", "Item": "Death Flag"},
+      "mapping_status": "MAPPED"
+    },
+    {
+      "core_id": "CORE-000006",
+      "standard": "SDTMIG",
+      "standard_version": "3.4",
+      "rules_revision": "unverified-development-cache",
+      "rules_sha256": "",
+      "description": "DTHFL is not equal to Y or empty.",
+      "authorities": [{"Organization": "CDISC"}],
+      "document": "SDTMIG",
+      "section": "DM.3",
+      "item": "Variables",
+      "cited_guidance": "",
+      "rule_identifier": "SDTM-CORE-000006",
+      "domains": ["DM"],
+      "conditions": {"all": [{"variable": "DTHFL"}]},
+      "actions": {"message": "DTHFL is not equal to Y or empty."},
+      "reference": {"Document": "SDTMIG", "Section": "DM.3", "Item": "Variables"},
+      "mapping_status": "MAPPED"
+    }
+  ]
+}

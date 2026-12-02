@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..models import RuleOutcome, RuleStatus, ValidationIssue, ValidationResult
+from ..rule_catalog import RuleCatalog, RuleCatalogEntry
 
 DETAIL_PAGE_SIZE = 500
 
@@ -31,9 +32,19 @@ DETAIL_PAGE_SIZE = 500
 class ResultExplorer(QWidget):
     record_location_requested = Signal(str, str, int, str, str, str)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(
+        self,
+        *,
+        rule_catalog: RuleCatalog | None = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self.result: ValidationResult | None = None
+        self.rule_catalog = rule_catalog or RuleCatalog.empty(
+            "No local rule catalog was configured."
+        )
+        self._catalog_selected_core_id = ""
+        self._catalog_entries: list[RuleCatalogEntry | None] = []
         self._detail_rows: list[tuple[RuleOutcome, ValidationIssue]] = []
         self._detail_page = 0
 
@@ -68,6 +79,7 @@ class ResultExplorer(QWidget):
         self.rules_table = self._table(
             ["CORE ID", "Status", "Domain", "Message", "Skip reason", "Issues"]
         )
+        self.rules_table.cellClicked.connect(self._rules_cell_clicked)
         self.summary_table = self._table(
             ["Dataset", "CORE ID", "Message", "Issue records"]
         )
@@ -99,9 +111,36 @@ class ResultExplorer(QWidget):
         paging_row.addWidget(self.next_button)
         paging_row.addStretch(1)
         details_layout.addLayout(paging_row)
+        catalog_page = QWidget()
+        catalog_layout = QVBoxLayout(catalog_page)
+        self.catalog_status = QLabel("No matching local rule metadata")
+        catalog_layout.addWidget(self.catalog_status)
+        self.catalog_table = self._table(
+            [
+                "CORE ID",
+                "SDTMIG",
+                "Document",
+                "Section",
+                "Item",
+                "Domain(s)",
+                "Mapping",
+            ]
+        )
+        self.catalog_table.cellClicked.connect(self._catalog_cell_clicked)
+        catalog_layout.addWidget(self.catalog_table, 1)
+        self.catalog_details = QPlainTextEdit()
+        self.catalog_details.setReadOnly(True)
+        self.catalog_details.setPlaceholderText(
+            "Select a CORE ID to view SDTMIG traceability metadata."
+        )
+        self.catalog_details.setMaximumHeight(220)
+        catalog_layout.addWidget(self.catalog_details)
         self.result_tabs.addTab(self.rules_table, "Rules Report")
         self.result_tabs.addTab(self.summary_table, "Issue Summary")
         self.result_tabs.addTab(details_page, "Issue Details")
+        self.catalog_tab_index = self.result_tabs.addTab(
+            catalog_page, "SDTMIG Content"
+        )
         layout.addWidget(self.result_tabs, 1)
 
         export_row = QHBoxLayout()
@@ -144,6 +183,10 @@ class ResultExplorer(QWidget):
             self._clear_table(self.rules_table)
             self._clear_table(self.summary_table)
             self._clear_table(self.details_table)
+            self._clear_table(self.catalog_table)
+            self._catalog_entries = []
+            self.catalog_status.setText("No validation result is available")
+            self.catalog_details.clear()
             return
         matching_outcomes = [
             outcome
@@ -158,6 +201,7 @@ class ResultExplorer(QWidget):
             if self._matches_issue(outcome, issue)
         ]
         self._fill_summary(self._detail_rows)
+        self._fill_catalog(matching_outcomes)
         max_page = max(0, (len(self._detail_rows) - 1) // DETAIL_PAGE_SIZE)
         self._detail_page = min(self._detail_page, max_page)
         self._fill_details_page()
@@ -175,14 +219,29 @@ class ResultExplorer(QWidget):
             self._fill_details_page()
 
     @Slot(int, int)
+    def _rules_cell_clicked(self, row: int, column: int) -> None:
+        if column != 0:
+            return
+        item = self.rules_table.item(row, column)
+        if item is not None:
+            self._navigate_to_catalog(item.text())
+
+    @Slot(int, int)
     def _summary_cell_clicked(self, row: int, column: int) -> None:
         if column != 1:
             return
         item = self.summary_table.item(row, column)
         if item is None or not item.text().strip():
             return
-        self.core_filter.setText(item.text().strip())
-        self.result_tabs.setCurrentIndex(2)
+        self._navigate_to_catalog(item.text().strip(), filter_results=True)
+
+    @Slot(int, int)
+    def _catalog_cell_clicked(self, row: int, column: int) -> None:
+        item = self.catalog_table.item(row, 0)
+        if item is None:
+            return
+        self._catalog_selected_core_id = item.text().strip()
+        self._show_catalog_entry(row)
 
     @Slot()
     def save_native_json(self) -> None:
@@ -248,8 +307,13 @@ class ResultExplorer(QWidget):
                     archive.write(source, relative.as_posix())
 
     @Slot(int, int)
-    def _detail_double_clicked(self, row: int, _column: int) -> None:
+    def _detail_double_clicked(self, row: int, column: int) -> None:
         if self.result is None:
+            return
+        if column == 0:
+            item = self.details_table.item(row, column)
+            if item is not None:
+                self._navigate_to_catalog(item.text())
             return
         item = self.details_table.item(row, 0)
         location = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
@@ -264,6 +328,140 @@ class ResultExplorer(QWidget):
             str(define_xml),
             str(variable),
         )
+
+    def _navigate_to_catalog(
+        self,
+        core_id: str,
+        *,
+        filter_results: bool = False,
+    ) -> None:
+        core_id = core_id.strip()
+        if not core_id:
+            return
+        self._catalog_selected_core_id = core_id
+        if filter_results and self.core_filter.text().strip() != core_id:
+            self.core_filter.setText(core_id)
+        else:
+            self._fill_catalog(
+                [
+                    outcome
+                    for outcome in (self.result.outcomes if self.result else ())
+                    if self._matches_outcome(outcome)
+                ]
+            )
+        self.result_tabs.setCurrentIndex(self.catalog_tab_index)
+        self._select_catalog_core(core_id)
+
+    def _fill_catalog(self, outcomes: list[RuleOutcome]) -> None:
+        self._clear_table(self.catalog_table)
+        self._catalog_entries = []
+        self.catalog_details.clear()
+        if self.result is None:
+            self.catalog_status.setText("No validation result is available")
+            return
+        rows: list[tuple[str, ...]] = []
+        row_entries: list[RuleCatalogEntry | None] = []
+        for outcome in outcomes:
+            entries = self.rule_catalog.lookup(
+                outcome.core_id,
+                standard_version=self.result.request.standard_version,
+                rules_revision=self.result.rules_revision,
+                rules_sha256=self.result.rules_sha256,
+            )
+            if not entries:
+                rows.append(
+                    (
+                        outcome.core_id,
+                        self.result.request.standard_version,
+                        "",
+                        "",
+                        "",
+                        "",
+                        "NOT MAPPED",
+                    )
+                )
+                row_entries.append(None)
+                continue
+            for entry in entries:
+                rows.append(
+                    (
+                        entry.core_id,
+                        entry.standard_version,
+                        entry.document,
+                        entry.section,
+                        entry.item,
+                        self._display_value(entry.domains),
+                        entry.mapping_status,
+                    )
+                )
+                row_entries.append(entry)
+        self._set_rows(self.catalog_table, rows)
+        self._catalog_entries = row_entries
+        if not rows:
+            self.catalog_status.setText("No CORE rules are present in this result")
+        elif any(entry is not None for entry in row_entries):
+            self.catalog_status.setText(
+                "Select a CORE ID. Multiple SDTMIG references are shown as separate rows."
+            )
+        else:
+            reason = self.rule_catalog.error or "catalog revision/hash mismatch"
+            self.catalog_status.setText(
+                "No matching local rule metadata; "
+                f"{reason} Validation results remain available."
+            )
+        if self._catalog_selected_core_id:
+            self._select_catalog_core(self._catalog_selected_core_id)
+
+    def _select_catalog_core(self, core_id: str) -> None:
+        for row in range(self.catalog_table.rowCount()):
+            item = self.catalog_table.item(row, 0)
+            if item is not None and item.text().casefold() == core_id.casefold():
+                self.catalog_table.selectRow(row)
+                self._show_catalog_entry(row)
+                return
+
+    def _show_catalog_entry(self, row: int) -> None:
+        entry = (
+            self._catalog_entries[row]
+            if 0 <= row < len(self._catalog_entries)
+            else None
+        )
+        if entry is None:
+            self.catalog_details.setPlainText(
+                "No matching local rule metadata for this CORE ID.\n"
+                "The rule may not have an explicit SDTMIG reference, or the "
+                "catalog revision/hash does not match this run."
+            )
+            return
+        self.catalog_details.setPlainText(self._catalog_entry_text(entry))
+
+    def _catalog_entry_text(self, entry: RuleCatalogEntry) -> str:
+        return "\n".join(
+            (
+                f"CORE ID: {entry.core_id}",
+                f"SDTMIG: {entry.standard_version}",
+                f"Rules revision: {entry.rules_revision}",
+                f"Rules SHA-256: {entry.rules_sha256 or 'not recorded'}",
+                f"Description: {entry.description or 'Not provided'}",
+                f"Authorities: {self._display_value(entry.authorities) or 'Not provided'}",
+                f"Document: {entry.document or 'Not mapped'}",
+                f"Section: {entry.section or 'Not mapped'}",
+                f"Item: {entry.item or 'Not mapped'}",
+                f"Cited guidance: {entry.cited_guidance or 'Not provided'}",
+                f"Rule identifier: {entry.rule_identifier or 'Not provided'}",
+                f"Domains: {self._display_value(entry.domains) or 'Not provided'}",
+                f"Conditions: {self._display_value(entry.conditions) or 'Not provided'}",
+                f"Actions: {self._display_value(entry.actions) or 'Not provided'}",
+                f"Reference: {self._display_value(entry.reference) or 'Not provided'}",
+            )
+        )
+
+    def _display_value(self, value: object) -> str:
+        if value in (None, "", [], {}, ()):
+            return ""
+        if isinstance(value, (dict, list, tuple)):
+            return json.dumps(value, ensure_ascii=False, sort_keys=True)
+        return str(value)
 
     def _log_inventory(self, run_dir: Path) -> list[dict[str, object]]:
         inventory: list[dict[str, object]] = []
