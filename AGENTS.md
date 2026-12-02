@@ -31,6 +31,22 @@
 
 完成任务时必须区分：代码实现、自动化测试通过、真实 SAS/CORE 验证通过、Windows 打包通过和用户实机验收通过。没有实际证据时不得宣称已验收。
 
+### 文档与业务 Contract 优先级
+
+项目中存在历史施工计划和持续演进的 README。发生冲突时，按以下优先级处理：
+
+```text
+用户最新明确确认的业务 contract
+> 已批准的当前设计或施工文档
+> 当前代码和测试所表达的行为
+> 历史施工计划
+```
+
+* 代码和测试可以说明当前行为，但不代表业务逻辑已经获得批准。
+* 历史文档不得自动恢复已经废弃的设计。
+* 文档、代码、测试或用户要求冲突时，必须明确指出冲突，不擅自选择方案。
+* 新设计替代旧设计时，应在旧文档中标记 `Superseded`，并链接到当前设计。
+
 ## 3. 项目架构
 
 * `MainWindow` 仅负责窗口、菜单、路由及共享 UI 生命周期。
@@ -117,6 +133,8 @@ Python Reference Engine、SAS Generator、Long Result 和 Drilldown 必须使用
 * 不将临床数据发送至外部 API 或 AI 服务。
 * 显示格式的变化不得改变底层原始数据值。
 * 日志、诊断 ZIP、测试 fixture 和 Git diff 不得包含患者值、认证信息或未脱敏业务路径。
+* CORE 原生 JSON/XLSX 报告可以在获授权的本地临床环境中保留定位问题所需的数据；但不默认放入可分享的 diagnostics ZIP，也不得提交 GitHub 或发送外部服务。
+* 对外分享诊断 ZIP、开发日志或测试资料前，必须先脱敏并由用户确认。
 
 ## 7. Sidecar 开发
 
@@ -168,6 +186,13 @@ P21 Issue Explorer 与 CDISC Rules Checker 保持独立。
 
 保留现有 unittest 测试体系，不擅自迁移或删除测试。不得通过删除断言、跳过失败测试或降低验收标准来获得 PASS。
 
+### Bug Fix Regression Policy
+
+* 修复 Bug 前，应尽可能构造能够稳定复现问题的自动化测试；在可复现且环境允许时，确认测试在修复前失败、修复后通过。
+* 测试应验证实际行为及业务结果，而不只是检查函数、控件或文件是否存在。
+* 用户人工验收发现的问题，应优先转化为可重复执行的永久回归测试。
+* 无法自动化验证的场景（例如需要 Windows、真实 SAS、真实 CORE 或特定本机编码）必须补充人工验收用例，并记录无法自动化的原因。
+
 基础 Viewer 提交前按适用范围执行：
 
 ```bash
@@ -188,9 +213,31 @@ PYTHONPATH=sidecars/cdisc-rules-checker/src \
 .venv/bin/ruff check sidecars/cdisc-rules-checker/src \
   sidecars/cdisc-rules-checker/scripts \
   sidecars/cdisc-rules-checker/tests
+
+PYTHONPATH=sidecars/p21-issue-explorer/src \
+QT_QPA_PLATFORM=offscreen \
+.venv/bin/python -m unittest discover \
+  -s sidecars/p21-issue-explorer/tests -v
+
+.venv/bin/ruff check \
+  sidecars/p21-issue-explorer/src \
+  sidecars/p21-issue-explorer/tests \
+  sidecars/p21-issue-explorer/run_p21.py
+
+.venv/bin/ruff format --check \
+  sidecars/p21-issue-explorer/src \
+  sidecars/p21-issue-explorer/tests \
+  sidecars/p21-issue-explorer/run_p21.py
+
+.venv/bin/python -m compileall -q \
+  sidecars/p21-issue-explorer/src \
+  sidecars/p21-issue-explorer/tests \
+  sidecars/p21-issue-explorer/run_p21.py
 ```
 
 真实 CORE 集成测试需要明确设置 CORE_ROOT、CORE_PYTHON 和 fixture；跳过时必须在交付说明中注明，不能将其描述为真实 CORE 已验证。
+
+Windows 环境以 `scripts/build_windows.ps1` 为准执行对应的 Ruff、format、compileall、unittest 和 side-car smoke test；不得用 macOS/Linux 命令替代 Windows 打包验收。
 
 ## 10. Windows 打包及验收
 
