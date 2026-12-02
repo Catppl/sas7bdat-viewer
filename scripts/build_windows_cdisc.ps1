@@ -7,23 +7,23 @@ $ErrorActionPreference = "Stop"
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepositoryRoot
 
-$CdiscVendorRoot = Join-Path $RepositoryRoot "vendor\cdisc"
+$CdiscVendorRoot = Join-Path $RepositoryRoot "sidecars\cdisc-rules-checker\vendor"
 $CoreRoot = Join-Path $CdiscVendorRoot "core"
 $RulesPath = Join-Path $CoreRoot "resources\cache"
 $RulesRevisionFile = Join-Path $CdiscVendorRoot "RULES_REVISION.txt"
 
 if (-not (Test-Path (Join-Path $CoreRoot "core.py") -PathType Leaf)) {
-    throw "Missing vendor\cdisc\core\core.py. Copy the approved CORE v1.0.0 tree there."
+    throw "Missing sidecars\cdisc-rules-checker\vendor\core\core.py. Add the approved CORE v1.0.0 tree to the project package."
 }
 if (-not (Test-Path $RulesPath)) {
-    throw "Missing vendor\cdisc\core\resources\cache rules directory."
+    throw "Missing sidecars\cdisc-rules-checker\vendor\core\resources\cache rules directory."
 }
 if (-not (Test-Path $RulesRevisionFile -PathType Leaf)) {
-    throw "Missing vendor\cdisc\RULES_REVISION.txt. Add the approved rules revision on one line."
+    throw "Missing sidecars\cdisc-rules-checker\vendor\RULES_REVISION.txt. Add the approved rules revision on one line."
 }
 $RulesRevision = (Get-Content $RulesRevisionFile -Raw).Trim()
 if (-not $RulesRevision) {
-    throw "vendor\cdisc\RULES_REVISION.txt must not be empty."
+    throw "sidecars\cdisc-rules-checker\vendor\RULES_REVISION.txt must not be empty."
 }
 
 if ($RecreateVenv -and (Test-Path ".venv")) {

@@ -7,7 +7,6 @@ build/
 dist/
 *.spec.bak
 .venv/
-/vendor/cdisc/
 *.egg-info/
 .idea/
 .vscode/

@@ -32,7 +32,7 @@ class PackagingConfigurationTests(unittest.TestCase):
         script = (root / "scripts" / "build_windows_cdisc.ps1").read_text(
             encoding="utf-8"
         )
-        self.assertIn('"vendor\\cdisc"', script)
+        self.assertIn('"sidecars\\cdisc-rules-checker\\vendor"', script)
         self.assertIn('"RULES_REVISION.txt"', script)
         self.assertIn('"resources\\cache"', script)
         self.assertIn('"build_windows.ps1"', script)
@@ -44,7 +44,7 @@ class PackagingConfigurationTests(unittest.TestCase):
         )
         self.assertIn("$env:PIP_TRUSTED_HOST = $PreviousPipTrustedHost", script)
         gitignore = (root / ".gitignore").read_text(encoding="utf-8")
-        self.assertIn("/vendor/cdisc/", gitignore)
+        self.assertNotIn("/vendor/cdisc/", gitignore)
 
     def test_build_requirements_include_runtime_dependencies(self) -> None:
         root = Path(__file__).resolve().parents[1]

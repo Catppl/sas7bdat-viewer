@@ -788,10 +788,10 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1 -IncludeP21
 ```
 
-CDISC 扩展必须使用 Python 3.12 构建，并准备 CORE v1.0.0 和固定 rules/cache。默认的 Thin 模式不再把 Python runtime 放进 ZIP；目标机第一次打开 CDISC Rules Checker 时，使用已安装的 Python 3.12 建立专用环境并现场安装固定依赖。为了避免每次输入一长串参数，先把这些不进入 Git 的文件按以下固定结构放入项目：
+CDISC 扩展必须使用 Python 3.12 构建，并将批准的 CORE v1.0.0 和固定 rules/cache 随程序放入项目。默认的 Thin 模式不再把 Python runtime 放进 ZIP；目标机第一次打开 CDISC Rules Checker 时，使用已安装的 Python 3.12 建立专用环境并现场安装固定依赖。CORE 只需由项目维护者准备一次，普通用户不需要执行任何 CORE 配置。项目内固定结构如下：
 
 ```text
-vendor\cdisc\
+sidecars\cdisc-rules-checker\vendor\
   RULES_REVISION.txt
   core\
     core.py
@@ -806,7 +806,7 @@ vendor\cdisc\
 v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d
 ```
 
-上述 `vendor\cdisc` 目录已被 `.gitignore` 排除。`requirements.txt` 必须来自批准的 CORE v1.0.0，不要在打包前临时升级其中版本。
+上述目录属于程序发布内容，应随项目版本管理并进入发布包。`requirements.txt` 必须来自批准的 CORE v1.0.0，不要在打包前临时升级其中版本。用户收到 ZIP 后不需要看到或准备这个目录。
 
 准备完成后，CDISC-only 日常打包只需：
 

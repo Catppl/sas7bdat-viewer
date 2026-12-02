@@ -1,0 +1,287 @@
+from abc import abstractmethod
+from functools import partial
+
+from cdisc_rules_engine.data_service.postgresql_data_service import (
+    PostgresQLDataService,
+)
+from cdisc_rules_engine.constants.domains import AP_DOMAIN
+from cdisc_rules_engine.exceptions.custom_exceptions import (
+    ColumnNotFoundError,
+    DatasetNotFoundError,
+    DomainNotFoundInDefineXMLError,
+    EngineError,
+    FailedSchemaValidation,
+    InvalidDatasetFormat,
+    InvalidDictionaryVariable,
+    InvalidMatchKeyError,
+    MissingDataError,
+    NumberOfAttemptsExceeded,
+    ReferentialIntegrityError,
+    RuleExecutionError,
+    RuleFormatError,
+    UnsupportedDictionaryType,
+    VariableMetadataNotFoundError,
+)
+from cdisc_rules_engine.models.sql_operation_params import SqlOperationParams
+from cdisc_rules_engine.models.sql_operation_result import SqlOperationResult
+from cdisc_rules_engine.services import logger
+from cdisc_rules_engine.utilities.utils import convert_library_class_name_to_ct_class
+from cdisc_rules_engine.utilities.sdtm_utilities import get_class_and_domain_metadata
+from typing import Callable, List, Optional
+
+
+class SqlOperationError(Exception):
+    """Simple exception to identify which SQL operation caused the error."""
+
+    def __init__(self, original_exception, operation_name):
+        self.original_exception = original_exception
+        self.operation_name = operation_name
+        super().__init__(f"{operation_name}: {str(original_exception)}")
+
+
+class SqlBaseOperation:
+    def __init__(
+        self,
+        params: SqlOperationParams,
+        data_service: PostgresQLDataService,
+    ):
+        """
+        Initialize the SQL base operation.
+        """
+        self.params = params
+        self.data_service = data_service
+
+    @abstractmethod
+    def _execute_operation(self):
+        raise NotImplementedError(f"Operation {self.__class__.__name__} exists but is not implemented")
+
+    def execute(self) -> SqlOperationResult:
+        """
+        Execute the operation with error handling.
+        Custom exceptions should be allowed to propagate up while other exceptions are logged.
+        """
+        try:
+            logger.info(f"Starting operation {self.__class__.__name__}")
+            result = self._execute_operation()
+            logger.info(f"Operation {self.__class__.__name__} completed.")
+            return result
+        except (
+            EngineError,
+            DatasetNotFoundError,
+            ReferentialIntegrityError,
+            MissingDataError,
+            RuleExecutionError,
+            RuleFormatError,
+            InvalidMatchKeyError,
+            VariableMetadataNotFoundError,
+            DomainNotFoundInDefineXMLError,
+            InvalidDatasetFormat,
+            NumberOfAttemptsExceeded,
+            InvalidDictionaryVariable,
+            UnsupportedDictionaryType,
+            FailedSchemaValidation,
+            ColumnNotFoundError,
+        ) as e:
+            logger.debug(f"error in operation {self.__class__.__name__}: {str(e)}")
+            raise
+        except Exception as e:
+            # Log unexpected errors and wrap with operation context
+            logger.error(
+                f"error in operation {self.__class__.__name__}: {str(e)}",
+                exc_info=True,
+            )
+
+            raise SqlOperationError(original_exception=e, operation_name=self.__class__.__name__.lower()) from e
+
+    def construct_where_clause(self, resolve_column: Optional[Callable[[str], Optional[str]]] = None) -> str:
+        """
+        Construct a WHERE clause from the provided filter conditions.
+        """
+        if not self.params.filter:
+            return ""
+
+        if resolve_column is None:
+            resolve_column = partial(self.data_service.pgi.schema.get_column_hash, self.params.domain)
+
+        where_clauses = []
+        for column, value in self.params.filter.items():
+            column_sql = resolve_column(column)
+            if column_sql is None:
+                raise ColumnNotFoundError(column_name=column, table_id=self.params.domain)
+            if isinstance(value, str) and value.endswith("%"):
+                where_clauses.append(f"{column_sql}::text LIKE '{self._like_prefix_pattern(value)}'")
+            elif isinstance(value, str):
+                where_clauses.append(f"{column_sql} = '{value.replace('\'', '\'\'')}'")
+            elif isinstance(value, (int, float)):
+                where_clauses.append(f"{column_sql} = {value}")
+            else:
+                raise ValueError(f"Unsupported filter value type: {type(value)} for column {column}")
+
+        return "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
+
+    @staticmethod
+    def _like_prefix_pattern(value: str) -> str:
+        prefix = value.rstrip("%")
+        for char in ("\\", "%", "_"):
+            prefix = prefix.replace(char, "\\" + char)
+        return prefix.replace("'", "''") + "%"
+
+    def get_dataset_class(self, domain: str) -> Optional[str]:
+        """
+        Get the dataset class for a given domain, similar to BaseDataService.get_dataset_class
+        but adapted for SQL operations without requiring a dataset parameter.
+        """
+        standard_metadata = self.params.standards_context.get_standard_metadata()
+        if standard_metadata:
+            class_data, _ = get_class_and_domain_metadata(
+                standard_metadata,
+                domain,
+            )
+            name = class_data.get("name")
+            if name:
+                return convert_library_class_name_to_ct_class(name)
+
+        # For SQL operations, we need to handle special cases without access to the actual dataset
+        # We can use the data service to check for specific columns if needed
+        return self._handle_special_cases_sql(domain)
+
+    def _handle_special_cases_sql(self, domain: str) -> Optional[str]:
+        """
+        Handle special cases for SQL operations when determining dataset class.
+        This is adapted from BaseDataService._handle_special_cases but works with SQL schema.
+        """
+        from cdisc_rules_engine.constants.classes import (
+            FINDINGS,
+            FINDINGS_ABOUT,
+            EVENTS,
+            INTERVENTIONS,
+            RELATIONSHIP,
+        )
+
+        prefix = self.get_ap_related_domain(domain) or domain
+
+        # Check if columns exist in the schema for this domain
+        try:
+            if self._column_exists_in_domain(prefix, "TERM"):
+                return EVENTS
+            if self._column_exists_in_domain(prefix, "TRT"):
+                return INTERVENTIONS
+            if self._column_exists_in_domain(prefix, "QNAM"):
+                return RELATIONSHIP
+            if self._column_exists_in_domain(prefix, "TESTCD"):
+                if self._column_exists_in_domain(prefix, "OBJ"):
+                    return FINDINGS_ABOUT
+                return FINDINGS
+            if prefix != domain:
+                return self.get_dataset_class(prefix)
+        except Exception:
+            # If we can't determine the class through schema inspection, return None
+            pass
+
+        return None
+
+    def get_ap_related_domain(self, domain: Optional[str] = None) -> Optional[str]:
+        """The domain an AP-- dataset relates to, e.g. APEG -> EG."""
+        domain = (domain if domain is not None else self.params.domain) or ""
+        if not domain.upper().startswith(AP_DOMAIN):
+            return None
+
+        related_domain = domain.upper()[len(AP_DOMAIN) :]
+        if not related_domain or related_domain.startswith(AP_DOMAIN):
+            return None
+
+        return related_domain
+
+    def _column_exists_in_domain(self, domain: str, column_suffix: str) -> bool:
+        """
+        Check if a column exists in the given domain's schema.
+        For topic variables, constructs the full column name as DOMAIN + column_suffix.
+        """
+        try:
+            # For topic variables, check if DOMAIN + suffix exists (e.g., AETERM, CMTRT, etc.)
+            topic_column = domain.upper() + column_suffix
+            if self.data_service.pgi.schema.column_exists(domain, topic_column):
+                return True
+
+            # Also check for the suffix alone (e.g., TERM, TRT, etc.) in case of RDOMAIN scenarios
+            if self.data_service.pgi.schema.column_exists(domain, column_suffix):
+                return True
+
+            return False
+        except Exception:
+            return False
+
+    def _get_variables_metadata_from_standard(self, domain: str) -> List[dict]:
+        """
+        Gets variables metadata for the given class and domain from cache.
+        The cache stores CDISC Library metadata.
+        SQL implementation that doesn't require a dataframe parameter.
+
+        Return example:
+        [
+            {
+               "label":"Study Identifier",
+               "name":"STUDYID",
+               "ordinal":"1",
+               "role":"Identifier",
+               ...
+            },
+            {
+               "label":"Domain Abbreviation",
+               "name":"DOMAIN",
+               "ordinal":"2",
+               "role":"Identifier"
+            },
+            ...
+        ]
+        """
+        # TODO: Update to handle multiple standard types.
+
+        variables_metadata = self.params.standards_context.get_domain_variables(domain)
+        return variables_metadata
+
+    def _get_variables_metadata_from_standard_model(self, domain: str) -> List[dict]:
+
+        # Need to investigate to understand difference between _get_variables_metadata_from_standard and
+        # _get_variables_metadata_from_standard_model - they appear to be doing very similar things
+        # and yet the output of each is slightly different
+
+        # Also need to think about where to put this - to what extent are standards and
+        # models correlated?
+
+        # For now, reverting to previous implementation of _get_variables_metadata_from_standard_model
+        # and keeping implementation of _get_variables_metadata_from_standard
+
+        class_name = self.get_dataset_class(domain)
+        model_variables = self.params.standards_context.get_model_variables(domain, class_name)
+        return model_variables
+
+    def _format_variable_list_to_query(self, vars, unique: bool = False, ordered: bool = False) -> str:
+        if vars and isinstance(vars, list):
+            if unique:
+                vars = list(set(vars))
+            # Format variable names for SQL VALUES clause, escaping single quotes
+            formatted_vars = [f"('{var.replace(chr(39), chr(39) + chr(39))}')" for var in vars]
+            values_clause = ", ".join(formatted_vars)
+            query = f"SELECT value FROM (VALUES {values_clause}) AS t(value)"
+            if ordered:
+                query += " ORDER BY value"
+        else:
+            # Return empty result set using VALUES with no rows - this is a valid empty table
+            query = "SELECT value FROM (VALUES (NULL)) AS t(value) WHERE FALSE"
+
+        return query
+
+    def _get_previous_operation(self, operation_name: str) -> Optional[SqlOperationResult]:
+        return self.params.previous_operations.get(operation_name)
+
+    @staticmethod
+    def _replace_variable_wildcards(variables_metadata, domain):
+        return [var["name"].replace("--", domain) for var in variables_metadata]
+
+    @staticmethod
+    def _empty_result_set_query() -> str:
+        """
+        Returns a SQL query that produces an empty result set with a single column named 'value'.
+        """
+        return "SELECT value FROM (VALUES (NULL)) AS t(value) WHERE FALSE"

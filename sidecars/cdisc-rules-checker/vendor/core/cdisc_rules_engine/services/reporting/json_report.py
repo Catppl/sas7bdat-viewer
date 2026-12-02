@@ -1,0 +1,119 @@
+import json
+from datetime import datetime
+from typing import BinaryIO, List, Optional, Iterable
+
+from cdisc_rules_engine.enums.report_types import ReportTypes
+from cdisc_rules_engine.models.rule_validation_result import RuleValidationResult
+from cdisc_rules_engine.models.validation_args import Validation_args
+from cdisc_rules_engine.utilities.reporting_utilities import (
+    get_define_version,
+    get_define_ct,
+)
+from .base_report import BaseReport
+from version import __version__
+from cdisc_rules_engine.models.external_dictionaries_container import DictionaryTypes
+from pathlib import Path
+
+
+class JsonReport(BaseReport):
+    """
+    Generates a json report for a given set of validation results.
+    """
+
+    def __init__(
+        self,
+        datasets: Iterable[dict],
+        dataset_paths: Iterable[str],
+        validation_results: List[RuleValidationResult],
+        elapsed_time: float,
+        args: Validation_args,
+        template: Optional[BinaryIO] = None,
+    ):
+        super().__init__(datasets, dataset_paths, validation_results, elapsed_time, args, template)
+        self._item_type = "dict"
+
+    @property
+    def _file_format(self) -> str:
+        return ReportTypes.JSON.value.lower()
+
+    def get_export(
+        self,
+        define_version,
+        cdiscCt,
+        standard,
+        version,
+        dictionary_versions={},
+        **kwargs,
+    ) -> dict:
+        conformance_details = {
+            "CORE_Engine_Version": __version__,
+            "Report_Generation": datetime.now().replace(microsecond=0).isoformat(),
+            "Total_Runtime": f"{round(self._elapsed_time, 2)} seconds",
+            "Standard": standard.upper(),
+            "Version": f"V{version}",
+            "Substandard": kwargs.get("substandard"),
+            "CT_Version": ", ".join(cdiscCt),
+            "Define_XML_Version": define_version,
+        }
+        conformance_details["UNII_Version"] = dictionary_versions.get(DictionaryTypes.UNII.value)
+        conformance_details["Med-RT_Version"] = dictionary_versions.get(DictionaryTypes.MEDRT.value)
+        conformance_details["Meddra_Version"] = dictionary_versions.get(DictionaryTypes.MEDDRA.value)
+        conformance_details["WHODRUG_Version"] = dictionary_versions.get(DictionaryTypes.WHODRUG.value)
+        conformance_details["LOINC_Version"] = dictionary_versions.get(DictionaryTypes.LOINC.value)
+        conformance_details["SNOMED_Version"] = dictionary_versions.get(DictionaryTypes.SNOMED.value)
+
+        json_export = {
+            "Conformance_Details": conformance_details,
+            "Dataset_Details": [
+                {
+                    "filename": self._display_dataset_name(dataset.filename),
+                    "label": dataset.label,
+                    # we don't currently store the below attributes in our metadata, so populating as blank for now
+                    "path": str(Path(getattr(dataset, "full_path", ""))),
+                    "modification_date": getattr(dataset, "modification_date", ""),
+                    "size_kb": getattr(dataset, "file_size", 0) / 1000,
+                    "length": getattr(dataset, "record_count", ""),
+                }
+                for dataset in self._datasets
+            ],
+        }
+
+        if kwargs.get("raw_report") is True:
+            json_export["results_data"] = [rule_result.to_representation() for rule_result in self._results]
+        else:
+            issue_summary = self.get_summary_data()
+            issue_details = self.get_detailed_data()
+            for item in issue_summary:
+                item["dataset"] = self._display_dataset_name(item["dataset"])
+            for item in issue_details:
+                item["dataset"] = self._display_dataset_name(item["dataset"])
+            json_export["Issue_Summary"] = issue_summary
+            json_export["Issue_Details"] = issue_details
+            json_export["Rules_Report"] = self.get_rules_report_data()
+        return json_export
+
+    def write_report(self, **kwargs):
+        define_xml_path = kwargs.get("define_xml_path")
+        dictionary_versions = kwargs.get("dictionary_versions", {})
+        if define_xml_path:
+            define_version = get_define_version([define_xml_path])
+        else:
+            define_version: str = self._args.define_version
+        controlled_terminology = self._args.controlled_terminology_package
+        if not controlled_terminology and define_version:
+            if define_xml_path and define_version:
+                controlled_terminology = get_define_ct([define_xml_path], define_version)
+            else:
+                controlled_terminology = get_define_ct(self._args.dataset_paths, define_version)
+        report_data = self.get_export(
+            define_version,
+            list(controlled_terminology) if controlled_terminology is not None else [],
+            self._args.standard,
+            self._args.version.replace("-", "."),
+            raw_report=self._args.raw_report,
+            dictionary_versions=dictionary_versions,
+            substandard=(self._args.substandard if hasattr(self._args, "substandard") else None),
+        )
+        self._create_output_dir()
+        with open(self._output_name, "w") as f:
+            json.dump(report_data, f)
