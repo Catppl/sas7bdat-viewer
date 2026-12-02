@@ -77,6 +77,12 @@ class StagedValidationJob:
 
 
 @dataclass(frozen=True)
+class ValidationFailure:
+    message: str
+    run_dir: Path | None = None
+
+
+@dataclass(frozen=True)
 class ValidationIssue:
     dataset: str
     row: int

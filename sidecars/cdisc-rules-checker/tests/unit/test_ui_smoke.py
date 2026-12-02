@@ -9,6 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from cdisc_rules_checker.engines import FakeEngineAdapter
+from cdisc_rules_checker.models import ValidationFailure
 from cdisc_rules_checker.staging import DatasetStager
 from cdisc_rules_checker.ui import CdiscRulesCheckerWindow
 
@@ -68,6 +69,34 @@ class UiSmokeTests(unittest.TestCase):
         finally:
             window.close()
             self.application.processEvents()
+
+    def test_failed_run_keeps_and_displays_core_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory) / "runs" / "failed"
+            logs_dir = run_dir / "logs"
+            logs_dir.mkdir(parents=True)
+            (logs_dir / "core-stdout.log").write_text(
+                "usage output\n", encoding="utf-8"
+            )
+            (logs_dir / "core-stderr.log").write_text(
+                "invalid option --example\n", encoding="utf-8"
+            )
+            window = CdiscRulesCheckerWindow(
+                stager=DatasetStager(Path(directory) / "runs")
+            )
+            try:
+                window._validation_failed(
+                    ValidationFailure("CORE exited with code 2.", run_dir)
+                )
+                diagnostics = window.diagnostics_edit.toPlainText()
+                self.assertIn("core-stdout.log", diagnostics)
+                self.assertIn("usage output", diagnostics)
+                self.assertIn("core-stderr.log", diagnostics)
+                self.assertIn("invalid option", diagnostics)
+                self.assertIn(run_dir, window._retained_run_dirs)
+            finally:
+                window.close()
+                self.application.processEvents()
 
     def test_cancel_reaches_running_worker_without_waiting_for_thread_queue(
         self,

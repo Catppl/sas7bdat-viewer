@@ -7,7 +7,7 @@ from ..engines import (
     EngineAdapter,
     ValidationCancelled,
 )
-from ..models import ValidationRequest
+from ..models import ValidationFailure, ValidationRequest
 from ..staging import DatasetStager
 
 
@@ -15,7 +15,7 @@ class ValidationWorker(QObject):
     progress_changed = Signal(int, str)
     completed = Signal(object)
     cancelled = Signal()
-    failed = Signal(str)
+    failed = Signal(object)
     finished = Signal()
 
     def __init__(
@@ -58,8 +58,9 @@ class ValidationWorker(QObject):
             self.cancelled.emit()
         except Exception as error:  # noqa: BLE001 - worker boundary isolates engines
             if job is not None:
-                self.stager.release(job)
-            self.failed.emit(str(error))
+                self.failed.emit(ValidationFailure(str(error), job.run_dir))
+            else:
+                self.failed.emit(ValidationFailure(str(error)))
         else:
             self.completed.emit(result)
         finally:

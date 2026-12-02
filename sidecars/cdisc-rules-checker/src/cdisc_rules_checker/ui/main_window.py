@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Slot
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from ..engines import CancellationToken, EngineAdapter, FakeEngineAdapter
 from ..integration import CdiscIpcClient
-from ..models import ValidationRequest, ValidationResult
+from ..models import ValidationFailure, ValidationRequest, ValidationResult
 from ..staging import DatasetStager, infer_domain_from_path
 from .result_explorer import ResultExplorer
 from .run_worker import ValidationWorker
@@ -312,8 +313,16 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self.statusBar().showMessage("Validation cancelled")
         self._append_diagnostic("run_cancelled", "no report was retained")
 
-    @Slot(str)
-    def _validation_failed(self, message: str) -> None:
+    @Slot(object)
+    def _validation_failed(self, failure: object) -> None:
+        if isinstance(failure, ValidationFailure):
+            message = failure.message
+            if failure.run_dir is not None:
+                self._retained_run_dirs.append(failure.run_dir)
+                self._append_run_logs(failure.run_dir)
+                self.tabs.setCurrentWidget(self.diagnostics_edit)
+        else:
+            message = str(failure)
         self.statusBar().showMessage(f"Validation failed: {message}")
         self._append_diagnostic("run_failed", message)
 
@@ -330,6 +339,20 @@ class CdiscRulesCheckerWindow(QMainWindow):
         line = f"{timestamp} | {event} | {detail}"
         self._diagnostic_lines.append(line)
         self.diagnostics_edit.setPlainText("\n".join(self._diagnostic_lines))
+
+    def _append_run_logs(self, run_dir: Path) -> None:
+        for name in ("core-stdout.log", "core-stderr.log"):
+            path = run_dir / "logs" / name
+            if not path.is_file():
+                continue
+            try:
+                content = path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError as error:
+                content = f"Unable to read {name}: {error}"
+            self._diagnostic_lines.append(f"--- {name} ---")
+            self._diagnostic_lines.append(content or "(empty)")
+        self.diagnostics_edit.setPlainText("\n".join(self._diagnostic_lines))
+        self.diagnostics_edit.moveCursor(QTextCursor.MoveOperation.End)
 
     @Slot(str)
     def _location_failed(self, message: str) -> None:
