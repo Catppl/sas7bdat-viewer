@@ -28,6 +28,6 @@ def probe_payload(
         "supported_formats": list(SUPPORTED_FORMATS),
         "supported_standard": "SDTMIG",
         "supported_standard_versions": list(SUPPORTED_STANDARD_VERSIONS),
-        "scope": "single-dataset-partial-validation",
+        "scope": "full-sdtm-study-validation",
         "engine": engine_probe,
     }

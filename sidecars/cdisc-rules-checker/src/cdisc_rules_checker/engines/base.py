@@ -30,7 +30,7 @@ class EngineAdapter(ABC):
         return (
             standard.casefold() == "sdtmig"
             and version in {"3.2", "3.3", "3.4"}
-            and file_format.casefold() in {"xpt", "sas7bdat"}
+            and file_format.casefold() in {"study", "xpt", "sas7bdat"}
         )
 
     @abstractmethod

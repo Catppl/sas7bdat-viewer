@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import tempfile
 import unittest
@@ -12,50 +11,62 @@ from cdisc_rules_checker.staging import DatasetStager, infer_domain_from_path
 
 
 class StagingTests(unittest.TestCase):
-    def test_isolated_copy_uses_canonical_domain_name_and_manifest(self) -> None:
+    def test_direct_read_study_manifest_and_optional_define(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / "DM final (approved).xpt"
-            source.write_bytes(b"immutable source bytes")
+            source = root / "SDTM"
+            source.mkdir()
+            dataset = source / "DM final (approved).xpt"
+            dataset.write_bytes(b"immutable source bytes")
+            (source / "AE.sas7bdat").write_bytes(b"ae bytes")
             define = root / "define 2.1.xml"
             define.write_text("<ODM />", encoding="utf-8")
             stager = DatasetStager(root / "runs")
             request = ValidationRequest(
                 source,
                 "3.4",
-                "dm",
                 define_xml_path=define,
                 controlled_terminology=("sdtmct-2024-09-27",),
             )
 
             job = stager.prepare(request, CancellationToken())
 
-            self.assertEqual(job.staged_dataset_path.name, "dm.xpt")
-            self.assertEqual(job.staged_dataset_path.read_bytes(), source.read_bytes())
-            self.assertNotEqual(
-                job.staged_dataset_path.stat().st_ino, source.stat().st_ino
-            )
-            self.assertEqual(job.staged_define_path.name, "define.xml")
+            self.assertEqual(job.staged_dataset_path, source.resolve())
+            self.assertEqual(job.staged_define_path, define.resolve())
             self.assertEqual(
-                job.source_sha256,
-                hashlib.sha256(source.read_bytes()).hexdigest(),
+                tuple(path.name for path in request.dataset_paths),
+                ("AE.sas7bdat", "DM final (approved).xpt"),
             )
             payload = json.loads(job.manifest_path.read_text(encoding="utf-8"))
-            self.assertEqual(payload["domain"], "DM")
-            self.assertEqual(payload["staging"]["copy_mode"], "isolated-stream-copy")
+            self.assertEqual(payload["scope"], "full-sdtm-study-validation")
+            self.assertEqual(payload["staging"]["copy_mode"], "direct-read-only")
+            self.assertEqual(
+                payload["source"]["datasets"],
+                ["AE.sas7bdat", "DM final (approved).xpt"],
+            )
             self.assertEqual(
                 payload["controlled_terminology"],
                 ["sdtmct-2024-09-27"],
             )
 
-            job.staged_dataset_path.write_bytes(b"changed staged copy")
-            self.assertEqual(source.read_bytes(), b"immutable source bytes")
+            self.assertEqual(dataset.read_bytes(), b"immutable source bytes")
+
+    def test_define_is_optional(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "SDTM"
+            source.mkdir()
+            (source / "dm.xpt").write_bytes(b"fixture")
+
+            request = ValidationRequest(source, "3.4")
+            request.validate()
+            self.assertIsNone(request.define_xml_path)
 
     def test_cancel_before_staging_leaves_no_run_directory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / "dm.xpt"
-            source.write_bytes(b"fixture")
+            source = root / "SDTM"
+            source.mkdir()
+            (source / "dm.xpt").write_bytes(b"fixture")
             stager = DatasetStager(root / "runs")
             cancellation = CancellationToken()
             cancellation.cancel()
@@ -82,8 +93,9 @@ class StagingTests(unittest.TestCase):
 
     def test_request_rejects_invalid_domain(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "dm.xpt"
-            source.write_bytes(b"fixture")
+            source = Path(directory) / "SDTM"
+            source.mkdir()
+            (source / "dm.xpt").write_bytes(b"fixture")
             with self.assertRaisesRegex(ValueError, "Domain must"):
                 ValidationRequest(source, "3.4", "DM; delete").validate()
 

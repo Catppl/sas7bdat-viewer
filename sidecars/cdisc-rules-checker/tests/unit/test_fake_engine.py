@@ -18,13 +18,14 @@ from cdisc_rules_checker.staging import DatasetStager
 
 class FakeEngineTests(unittest.TestCase):
     def _dataset(self, directory: str, name: str = "dm.xpt") -> Path:
-        path = Path(directory) / name
+        path = Path(directory) / "SDTM" / name
+        path.parent.mkdir()
         path.write_bytes(b"development fixture only")
-        return path
+        return path.parent
 
     def test_fake_engine_exercises_success_issue_and_skipped_states(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            request = ValidationRequest(self._dataset(directory), "3.4", "DM")
+            request = ValidationRequest(self._dataset(directory), "3.4")
             stager = DatasetStager(Path(directory) / "runs")
             job = stager.prepare(request, CancellationToken())
             progress: list[tuple[int, str]] = []
@@ -48,7 +49,7 @@ class FakeEngineTests(unittest.TestCase):
 
     def test_cancelled_token_stops_before_fake_results_are_built(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            request = ValidationRequest(self._dataset(directory), "3.4", "DM")
+            request = ValidationRequest(self._dataset(directory), "3.4")
             stager = DatasetStager(Path(directory) / "runs")
             job = stager.prepare(request, CancellationToken())
             cancellation = CancellationToken()
@@ -65,14 +66,13 @@ class FakeEngineTests(unittest.TestCase):
             request = ValidationRequest(
                 self._dataset(directory, "dm.csv"),
                 "3.4",
-                "DM",
             )
-            with self.assertRaisesRegex(ValueError, "XPT or SAS7BDAT"):
+            with self.assertRaisesRegex(ValueError, "no XPT or SAS7BDAT"):
                 request.validate()
 
     def test_request_rejects_unsupported_standard_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            request = ValidationRequest(self._dataset(directory), "4.0", "DM")
+            request = ValidationRequest(self._dataset(directory), "4.0")
             with self.assertRaisesRegex(ValueError, "Unsupported SDTMIG"):
                 request.validate()
 

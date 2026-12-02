@@ -8,9 +8,10 @@ from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 
-from ..manifest import SUPPORTED_FORMATS, SUPPORTED_STANDARD_VERSIONS
+from ..manifest import SUPPORTED_STANDARD_VERSIONS
 
 DOMAIN_PATTERN = re.compile(r"(?:[A-Z][A-Z]|SUPP[A-Z][A-Z]|RELREC)\Z")
+SUPPORTED_DATASET_SUFFIXES = frozenset({".xpt", ".sas7bdat"})
 
 
 class RuleStatus(StrEnum):
@@ -30,7 +31,7 @@ class RunStatus(StrEnum):
 class ValidationRequest:
     source_path: Path
     standard_version: str
-    domain: str
+    domain: str = ""
     define_xml_path: Path | None = None
     controlled_terminology: tuple[str, ...] = ()
     dictionary_paths: Mapping[str, Path] = field(
@@ -40,13 +41,12 @@ class ValidationRequest:
     def validate(self) -> None:
         if self.standard_version not in SUPPORTED_STANDARD_VERSIONS:
             raise ValueError(f"Unsupported SDTMIG version: {self.standard_version}.")
-        if not self.source_path.is_file():
-            raise ValueError(f"Source dataset does not exist: {self.source_path}")
-        extension = self.source_path.suffix.lstrip(".").casefold()
-        if extension not in SUPPORTED_FORMATS:
-            raise ValueError("Source dataset must be an XPT or SAS7BDAT file.")
+        if not self.source_path.is_dir():
+            raise ValueError(f"SDTM dataset folder does not exist: {self.source_path}")
+        if not self.dataset_paths:
+            raise ValueError("SDTM dataset folder contains no XPT or SAS7BDAT files.")
         normalized_domain = self.domain.strip().upper()
-        if not DOMAIN_PATTERN.fullmatch(normalized_domain):
+        if normalized_domain and not DOMAIN_PATTERN.fullmatch(normalized_domain):
             raise ValueError(
                 "Domain must be two letters, SUPP plus two letters, or RELREC."
             )
@@ -55,6 +55,25 @@ class ValidationRequest:
         for dictionary, path in self.dictionary_paths.items():
             if not path.exists():
                 raise ValueError(f"{dictionary} dictionary path does not exist: {path}")
+
+    @property
+    def dataset_paths(self) -> tuple[Path, ...]:
+        """Return direct child SDTM datasets in deterministic order."""
+
+        if not self.source_path.is_dir():
+            return ()
+        return tuple(
+            sorted(
+                (
+                    path
+                    for path in self.source_path.iterdir()
+                    if path.is_file()
+                    and not path.name.startswith("._")
+                    and path.suffix.casefold() in SUPPORTED_DATASET_SUFFIXES
+                ),
+                key=lambda path: path.name.casefold(),
+            )
+        )
 
     @property
     def normalized_domain(self) -> str:

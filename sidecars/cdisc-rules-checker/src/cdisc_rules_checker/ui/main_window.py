@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from ..engines import CancellationToken, EngineAdapter, FakeEngineAdapter
 from ..integration import CdiscIpcClient
 from ..models import ValidationFailure, ValidationRequest, ValidationResult
-from ..staging import DatasetStager, infer_domain_from_path
+from ..staging import DatasetStager
 from .result_explorer import ResultExplorer
 from .run_worker import ValidationWorker
 
@@ -78,28 +78,20 @@ class CdiscRulesCheckerWindow(QMainWindow):
         banner.setWordWrap(True)
         layout.addWidget(banner)
 
-        setup_group = QGroupBox("Single-dataset partial validation setup")
+        setup_group = QGroupBox("Full SDTM study validation setup")
         setup_form = QFormLayout(setup_group)
         source_row = QHBoxLayout()
         self.source_edit = QLineEdit()
-        self.source_edit.setPlaceholderText("Select one XPT or SAS7BDAT file")
+        self.source_edit.setPlaceholderText(
+            "Select an SDTM folder containing XPT/SAS7BDAT files"
+        )
         if initial_source is not None:
             self.source_edit.setText(str(initial_source))
-        self.source_edit.editingFinished.connect(self._infer_domain_if_empty)
         browse_button = QPushButton("Browse...")
         browse_button.clicked.connect(self._browse_source)
         source_row.addWidget(self.source_edit, 1)
         source_row.addWidget(browse_button)
-        setup_form.addRow("Source dataset", source_row)
-
-        self.domain_edit = QLineEdit()
-        self.domain_edit.setMaxLength(6)
-        inferred_domain = (
-            infer_domain_from_path(initial_source) if initial_source else ""
-        )
-        self.domain_edit.setText(initial_domain.strip().upper() or inferred_domain)
-        self.domain_edit.setPlaceholderText("Required, for example DM or AE")
-        setup_form.addRow("Domain", self.domain_edit)
+        setup_form.addRow("SDTM dataset folder", source_row)
 
         self.version_combo = QComboBox()
         self.version_combo.addItems(["3.2", "3.3", "3.4"])
@@ -186,15 +178,13 @@ class CdiscRulesCheckerWindow(QMainWindow):
 
     @Slot()
     def _browse_source(self) -> None:
-        selected, _ = QFileDialog.getOpenFileName(
+        selected = QFileDialog.getExistingDirectory(
             self,
-            "Select source dataset",
+            "Select SDTM dataset folder",
             "",
-            "Clinical datasets (*.xpt *.sas7bdat);;All files (*)",
         )
         if selected:
             self.source_edit.setText(selected)
-            self._infer_domain_if_empty()
 
     @Slot()
     def _browse_define(self) -> None:
@@ -206,14 +196,6 @@ class CdiscRulesCheckerWindow(QMainWindow):
         )
         if selected:
             self.define_edit.setText(selected)
-
-    @Slot()
-    def _infer_domain_if_empty(self) -> None:
-        if self.domain_edit.text().strip():
-            return
-        raw_source = self.source_edit.text().strip()
-        if raw_source:
-            self.domain_edit.setText(infer_domain_from_path(Path(raw_source)))
 
     @Slot()
     def start_validation(self) -> None:
@@ -248,7 +230,7 @@ class CdiscRulesCheckerWindow(QMainWindow):
         self.progress_bar.setValue(0)
         self._append_diagnostic(
             "run_started",
-            f"dataset={request.source_path.name}; sdtmig={request.standard_version}",
+            f"study={request.source_path.name}; sdtmig={request.standard_version}",
         )
         thread.start()
 
@@ -382,7 +364,6 @@ class CdiscRulesCheckerWindow(QMainWindow):
         return ValidationRequest(
             source_path=Path(self.source_edit.text().strip()),
             standard_version=self.version_combo.currentText(),
-            domain=self.domain_edit.text().strip(),
             define_xml_path=Path(define_text) if define_text else None,
             controlled_terminology=packages,
             dictionary_paths=dictionaries,

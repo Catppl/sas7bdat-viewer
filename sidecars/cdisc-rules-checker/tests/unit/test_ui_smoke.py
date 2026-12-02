@@ -36,8 +36,9 @@ class UiSmokeTests(unittest.TestCase):
 
     def test_fake_run_adds_traceable_history_row(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            dataset = Path(directory) / "dm.xpt"
-            dataset.write_bytes(b"development fixture only")
+            dataset = Path(directory) / "SDTM"
+            dataset.mkdir()
+            (dataset / "dm.xpt").write_bytes(b"development fixture only")
             window = CdiscRulesCheckerWindow(
                 engine=FakeEngineAdapter(step_delay=0),
                 stager=DatasetStager(Path(directory) / "runs"),
@@ -47,7 +48,7 @@ class UiSmokeTests(unittest.TestCase):
                 window.start_validation()
                 self._wait_until(lambda: window._thread is None)
                 self.assertEqual(window.history_table.rowCount(), 1)
-                self.assertEqual(window.history_table.item(0, 1).text(), "dm.xpt")
+                self.assertEqual(window.history_table.item(0, 1).text(), "SDTM")
                 self.assertEqual(window.history_table.item(0, 3).text(), "COMPLETED")
                 self.assertEqual(window.history_table.item(0, 4).text(), "1")
                 self.assertIn("run_completed", window.diagnostics_edit.toPlainText())
@@ -59,10 +60,10 @@ class UiSmokeTests(unittest.TestCase):
     def test_invalid_source_names_the_source_dataset_problem(self) -> None:
         window = CdiscRulesCheckerWindow()
         try:
-            window.source_edit.setText("missing.xpt")
+            window.source_edit.setText("missing-sdtm")
             window.start_validation()
             self.assertIn(
-                "Source dataset does not exist",
+                "SDTM dataset folder does not exist",
                 window.statusBar().currentMessage(),
             )
             self.assertEqual(window.history_table.rowCount(), 0)
@@ -102,8 +103,9 @@ class UiSmokeTests(unittest.TestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            dataset = Path(directory) / "dm.xpt"
-            dataset.write_bytes(b"development fixture only")
+            dataset = Path(directory) / "SDTM"
+            dataset.mkdir()
+            (dataset / "dm.xpt").write_bytes(b"development fixture only")
             window = CdiscRulesCheckerWindow(
                 engine=FakeEngineAdapter(step_delay=0.1),
                 stager=DatasetStager(Path(directory) / "runs"),

@@ -31,8 +31,15 @@ from .ui.theme import STYLE
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="CDISC Rules Checker side-car")
-    parser.add_argument("--source", type=Path, help="Preselect one source dataset")
-    parser.add_argument("--domain", help="Preselect the SDTM domain")
+    parser.add_argument(
+        "--source",
+        type=Path,
+        help="Preselect an SDTM dataset folder",
+    )
+    parser.add_argument(
+        "--domain",
+        help="Deprecated single-dataset option; ignored for study validation",
+    )
     parser.add_argument(
         "--core-root",
         type=Path,

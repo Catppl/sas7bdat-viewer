@@ -537,11 +537,11 @@ Explorer 可导入 P21 Excel report，自动定位 `Issue Details` worksheet 及
 
 ## CDISC Rules Checker 可选扩展
 
-CDISC Rules Checker 是另一个独立 lazy side-car，不属于 P21 Issue Explorer。第一版固定使用 Verisian CORE SQL Engine v1.0.0，对 Viewer 当前打开的单个 SDTM XPT/SAS7BDAT 执行 SDTMIG 3.2、3.3 或 3.4 partial validation，并保留 SUCCESS、ISSUE REPORTED、SKIPPED 和 EXECUTION ERROR。
+CDISC Rules Checker 是另一个独立 lazy side-car，不属于 P21 Issue Explorer。第一阶段固定使用 Verisian CORE SQL Engine v1.0.0，由 CDISC 界面直接选择一个包含多个 SDTM XPT/SAS7BDAT 的数据集文件夹，执行整套 SDTMIG 3.2、3.3 或 3.4 validation，并保留 SUCCESS、ISSUE REPORTED、SKIPPED 和 EXECUTION ERROR。它不依赖 Viewer 当前打开任何数据集。
 
 只有 Windows 扩展包同时包含经过验证的 side-car executable、CORE、可移植 Python 3.12 runtime、批准的 rules/cache，以及通过 SHA-256 校验的 manifest 时，`Tools > CDISC Rules Check` 才会显示。普通基础版和仅 P21 版不会显示该入口。用户点击入口前不启动 side-car；点击 `Run Validation` 前不启动 CORE/PostgreSQL worker。
 
-Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。记录定位使用带会话 token 的本机 IPC；定位前会重新核对原始数据集 SHA-256，源文件变化时拒绝跳转。单数据集结果不代表整个 study 已通过合规检查。详细范围和验收边界见 [CDISC Rules Checker 施工计划](docs/plans/cdisc-rules-checker-sidecar-implementation-plan.md)。
+Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。第一阶段不实现从 issue 回到 Viewer 的记录定位；该能力后续单独规划。Define-XML 保持可选，未提供时不阻止运行，但依赖 Define-XML 的规则可能被 CORE 标记为 SKIPPED 或 NOT APPLICABLE。详细范围和验收边界见 [CDISC Rules Checker 施工计划](docs/plans/cdisc-rules-checker-sidecar-implementation-plan.md)。
 
 ## 用户使用说明
 

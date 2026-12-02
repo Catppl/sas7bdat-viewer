@@ -89,10 +89,11 @@ class CoreResultTests(unittest.TestCase):
             )
 
     def _job(self, root: Path):
-        source = root / "dm.xpt"
-        source.write_bytes(b"fixture")
+        source = root / "SDTM"
+        source.mkdir()
+        (source / "dm.xpt").write_bytes(b"fixture")
         return DatasetStager(root / "runs").prepare(
-            ValidationRequest(source, "3.4", "DM"),
+            ValidationRequest(source, "3.4"),
             CancellationToken(),
         )
 

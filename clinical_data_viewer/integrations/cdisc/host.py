@@ -73,21 +73,6 @@ class CdiscHostController(QObject):
         except ManifestError as error:
             self.launch_failed.emit(str(error))
             return
-        dataset = self.dataset_provider()
-        if dataset is None or dataset.kind != "sas" or not dataset.cache_complete:
-            self.launch_failed.emit(
-                "Open one fully loaded XPT or SAS7BDAT dataset before starting "
-                "CDISC Rules Checker."
-            )
-            return
-        source = dataset.source_path.resolve()
-        if not source.is_file() or source.suffix.casefold() not in {
-            ".xpt",
-            ".sas7bdat",
-        }:
-            self.launch_failed.emit("The current dataset has no valid source file.")
-            return
-        domain = dataset.metadata.name.strip().upper()
         self._shutting_down = False
         self._reset_transport()
         # Keep the Unix test/development socket name short because Qt prepends
@@ -98,14 +83,10 @@ class CdiscHostController(QObject):
             self.launch_failed.emit(self.server.errorString())
             self._reset_transport()
             return
-        self._launched_source = source
-        self._launched_domain = domain
+        self._launched_source = None
+        self._launched_domain = ""
         arguments = [
             *self.manifest.arguments,
-            "--source",
-            str(source),
-            "--domain",
-            domain,
             "--rules-revision",
             self.manifest.rules_revision,
             "--rules-sha256",
@@ -183,6 +164,10 @@ class CdiscHostController(QObject):
 
     def _locate_requested(self, message: ProtocolMessage) -> None:
         payload = message.payload
+        if self._launched_source is None:
+            raise ValueError(
+                "Record location is deferred for full-study CDISC validation."
+            )
         domain = payload.get("domain")
         row = payload.get("row")
         source_sha256 = payload.get("source_sha256")

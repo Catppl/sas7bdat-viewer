@@ -15,23 +15,25 @@ The first real-engine target remains:
 - Windows 11 x64 only;
 - Verisian CORE SQL Engine v1.0.0;
 - SDTMIG 3.2, 3.3 and 3.4;
-- one current XPT or SAS7BDAT dataset;
-- single-dataset partial validation.
+- one SDTM dataset folder containing XPT and/or SAS7BDAT files;
+- full-study validation through CORE's directory input;
+- optional Define-XML (rules requiring it may be skipped or not applicable).
 
 The package does not import `clinical_data_viewer` and does not modify or reuse
 the P21 side-car.
 
-Implemented development capabilities include isolated single-dataset staging,
-source SHA-256, run manifests, CORE JSON/XLSX preservation, normalized SQLite
-results, cancellation, Rules/Issue Summary/paged Issue Details views, filters,
-native report export and a minimized diagnostics ZIP.
+Implemented development capabilities include direct read-only SDTM folder
+validation, source-folder and optional Define-XML SHA-256, run manifests, CORE
+JSON/XLSX preservation, normalized SQLite results, cancellation, Rules/Issue
+Summary/paged Issue Details views, filters, native report export and a minimized
+diagnostics ZIP.
 
-The Viewer host integration is also implemented for development testing. The
-Viewer discovers and verifies the independent manifest at startup but does not
-start this process until the user selects **Tools > CDISC Rules Check**. Source
-record navigation uses token-authenticated local IPC and rechecks the source
-file SHA-256 before locating a row. The Viewer never sends its SQLite cache as
-validation input.
+The Viewer host integration is only a launcher in this phase. The Viewer
+discovers and verifies the independent manifest at startup but does not start
+this process until the user selects **Tools > CDISC Rules Check**. The CDISC
+window then selects the SDTM folder directly; the Viewer does not need an open
+dataset and does not send its SQLite cache as validation input. Source-record
+navigation through IPC is deferred to a later phase.
 
 The checked-in manifest template intentionally keeps
 `validation_available=false`. P6 must build the Windows 11 bundle, replace the
@@ -82,8 +84,7 @@ QT_QPA_PLATFORM=offscreen \
   --core-python /path/to/python3.12 \
   --rules-revision approved-revision \
   --rules-sha256 <64-hex-build-time-digest> \
-  --source /path/to/dm.xpt \
-  --domain DM
+  --source /path/to/sdtm-folder
 ```
 
 This mode is for development evidence only. The final target remains Windows

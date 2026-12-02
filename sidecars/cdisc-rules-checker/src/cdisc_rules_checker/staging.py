@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import tempfile
 from datetime import UTC, datetime
@@ -23,7 +22,7 @@ def infer_domain_from_path(path: Path) -> str:
 
 
 class DatasetStager:
-    """Create an isolated, traceable input workspace for one dataset."""
+    """Create traceable run metadata without copying the source SDTM study."""
 
     def __init__(self, root: Path | None = None) -> None:
         default_root = (
@@ -47,24 +46,14 @@ class DatasetStager:
         for directory in (input_dir, output_dir, logs_dir, supplemental_dir):
             directory.mkdir(parents=True, exist_ok=False)
 
-        extension = request.source_path.suffix.casefold()
-        staged_dataset_path = (
-            input_dir / f"{request.normalized_domain.casefold()}{extension}"
+        staged_dataset_path = request.source_path.resolve()
+        staged_define_path = (
+            request.define_xml_path.resolve()
+            if request.define_xml_path is not None
+            else None
         )
-        staged_define_path: Path | None = None
         try:
-            source_sha256 = self._copy_with_hash(
-                request.source_path,
-                staged_dataset_path,
-                cancellation,
-            )
-            if request.define_xml_path is not None:
-                staged_define_path = supplemental_dir / "define.xml"
-                self._copy_with_hash(
-                    request.define_xml_path,
-                    staged_define_path,
-                    cancellation,
-                )
+            source_sha256 = source_digest(request, cancellation)
             manifest_path = run_dir / "run-manifest.json"
             manifest = self._manifest(
                 request=request,
@@ -111,28 +100,6 @@ class DatasetStager:
             raise ValueError("Refusing to remove the staging root itself.")
         shutil.rmtree(resolved, ignore_errors=True)
 
-    def _copy_with_hash(
-        self,
-        source: Path,
-        destination: Path,
-        cancellation: CancellationToken,
-    ) -> str:
-        partial = destination.with_name(f"{destination.name}.partial")
-        digest = hashlib.sha256()
-        try:
-            with source.open("rb") as reader, partial.open("xb") as writer:
-                while chunk := reader.read(COPY_CHUNK_SIZE):
-                    cancellation.raise_if_cancelled()
-                    digest.update(chunk)
-                    writer.write(chunk)
-                writer.flush()
-                os.fsync(writer.fileno())
-            shutil.copystat(source, partial, follow_symlinks=True)
-            os.replace(partial, destination)
-            return digest.hexdigest()
-        finally:
-            partial.unlink(missing_ok=True)
-
     def _manifest(
         self,
         *,
@@ -143,29 +110,30 @@ class DatasetStager:
         staged_define_path: Path | None,
         source_sha256: str,
     ) -> dict[str, object]:
-        stat = request.source_path.stat()
+        stats = [path.stat() for path in request.dataset_paths]
         return {
             "schema_version": 1,
             "run_id": run_id,
             "created_at": datetime.now(UTC).isoformat(),
             "component_version": __version__,
-            "scope": "single-dataset-partial-validation",
+            "scope": "full-sdtm-study-validation",
             "standard": "SDTMIG",
             "standard_version": request.standard_version,
             "domain": request.normalized_domain,
             "source": {
                 "path": str(request.source_path.resolve()),
-                "size": stat.st_size,
-                "modified_ns": stat.st_mtime_ns,
+                "size": sum(stat.st_size for stat in stats),
+                "modified_ns": max(stat.st_mtime_ns for stat in stats),
                 "sha256": source_sha256,
+                "datasets": [path.name for path in request.dataset_paths],
             },
             "staging": {
                 "run_dir": str(run_dir),
-                "dataset_path": str(staged_dataset_path),
+                "dataset_directory": str(staged_dataset_path),
                 "define_xml_path": (
                     str(staged_define_path) if staged_define_path else None
                 ),
-                "copy_mode": "isolated-stream-copy",
+                "copy_mode": "direct-read-only",
             },
             "controlled_terminology": list(request.controlled_terminology),
             "dictionaries": {
@@ -173,3 +141,25 @@ class DatasetStager:
                 for name, path in sorted(request.dictionary_paths.items())
             },
         }
+
+
+def source_digest(
+    request: ValidationRequest,
+    cancellation: CancellationToken | None = None,
+) -> str:
+    """Hash all source datasets and optional Define-XML without copying them."""
+
+    digest = hashlib.sha256()
+    paths = [(path.name, path) for path in request.dataset_paths]
+    if request.define_xml_path is not None:
+        paths.append(("__define__.xml", request.define_xml_path))
+    for name, path in sorted(paths, key=lambda item: item[0].casefold()):
+        encoded_name = name.encode("utf-8")
+        digest.update(len(encoded_name).to_bytes(8, "big"))
+        digest.update(encoded_name)
+        with path.open("rb") as stream:
+            while chunk := stream.read(COPY_CHUNK_SIZE):
+                if cancellation is not None:
+                    cancellation.raise_if_cancelled()
+                digest.update(chunk)
+    return digest.hexdigest()

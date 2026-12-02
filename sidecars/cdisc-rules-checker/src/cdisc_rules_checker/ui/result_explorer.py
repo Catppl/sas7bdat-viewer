@@ -44,7 +44,7 @@ class ResultExplorer(QWidget):
         for status in RuleStatus:
             self.status_filter.addItem(status.value, status.value)
         self.domain_filter = QLineEdit()
-        self.domain_filter.setPlaceholderText("Domain")
+        self.domain_filter.setPlaceholderText("Dataset / Domain")
         self.core_filter = QLineEdit()
         self.core_filter.setPlaceholderText("CORE ID")
         self.text_filter = QLineEdit()
@@ -199,7 +199,13 @@ class ResultExplorer(QWidget):
             "rules_revision": result.rules_revision,
             "rules_sha256": result.rules_sha256,
             "standard_version": result.request.standard_version,
-            "domain": result.request.normalized_domain,
+            "scope": "full-sdtm-study-validation",
+            "source_directory": str(result.request.source_path.resolve()),
+            "define_xml": (
+                str(result.request.define_xml_path.resolve())
+                if result.request.define_xml_path is not None
+                else None
+            ),
             "status_counts": dict(
                 Counter(outcome.status.value for outcome in result.outcomes)
             ),
@@ -252,14 +258,7 @@ class ResultExplorer(QWidget):
             return False
         domain = self.domain_filter.text().strip().casefold()
         issue_domains = {issue.dataset.casefold() for issue in outcome.issues}
-        if (
-            domain
-            and domain not in issue_domains
-            and (
-                self.result is None
-                or domain != self.result.request.normalized_domain.casefold()
-            )
-        ):
+        if domain and domain not in issue_domains:
             return False
         text = self.text_filter.text().strip().casefold()
         return not text or text in self._outcome_search_text(outcome)
@@ -413,9 +412,9 @@ class ResultExplorer(QWidget):
                     f"SHA-256: {result.rules_sha256 or 'not recorded'}"
                 ),
                 (
-                    "Scope: Single-dataset partial validation | "
+                    "Scope: Full SDTM study validation | "
                     f"SDTMIG {result.request.standard_version} | "
-                    f"Domain {result.request.normalized_domain}"
+                    f"Folder {result.request.source_path}"
                 ),
                 f"CT: {ct} | Define-XML: {define or 'Not provided'}",
             )

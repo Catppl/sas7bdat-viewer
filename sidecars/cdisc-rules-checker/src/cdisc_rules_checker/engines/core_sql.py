@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..models import StagedValidationJob, ValidationResult
 from ..results import CoreJsonResultParser, SqliteResultStore
+from ..staging import source_digest
 from .base import (
     CancellationToken,
     EngineAdapter,
@@ -93,7 +94,7 @@ class CoreSqlEngineAdapter(EngineAdapter):
             "supported_standard": "SDTMIG",
             "supported_standard_versions": ["3.2", "3.3", "3.4"],
             "supported_formats": ["xpt", "sas7bdat"],
-            "scope": "single-dataset-partial-validation",
+            "scope": "full-sdtm-study-validation",
             "rules_source": self.config.rules_source,
             "rules_revision": self.config.rules_revision,
             "rules_sha256": self.config.rules_sha256,
@@ -134,7 +135,7 @@ class CoreSqlEngineAdapter(EngineAdapter):
                 creationflags=creation_flags,
                 start_new_session=os.name != "nt",
             )
-            progress(45, "CORE is validating the staged dataset")
+            progress(45, "CORE is validating the SDTM study folder")
             while process.poll() is None:
                 try:
                     cancellation.raise_if_cancelled()
@@ -152,6 +153,11 @@ class CoreSqlEngineAdapter(EngineAdapter):
                 f"See {stderr_path.name} in the run diagnostics."
             )
         cancellation.raise_if_cancelled()
+        if source_digest(job.request, cancellation) != job.source_sha256:
+            raise CoreEngineError(
+                "The SDTM source folder or Define-XML changed during validation. "
+                "The result was discarded."
+            )
         report_json = output_base.with_suffix(".json")
         report_xlsx = output_base.with_suffix(".xlsx")
         if not report_json.is_file():
@@ -189,7 +195,7 @@ class CoreSqlEngineAdapter(EngineAdapter):
             "sdtmig",
             "-v",
             request.standard_version.replace(".", "-"),
-            "-dp",
+            "-d",
             str(job.staged_dataset_path),
             "-mem",
             "-of",

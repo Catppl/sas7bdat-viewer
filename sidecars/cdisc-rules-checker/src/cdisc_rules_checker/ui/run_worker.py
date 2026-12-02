@@ -35,7 +35,7 @@ class ValidationWorker(QObject):
     def run(self) -> None:
         job = None
         try:
-            source_format = self.request.source_path.suffix.lstrip(".")
+            source_format = "study"
             if not self.engine.supports(
                 "sdtmig",
                 self.request.standard_version,
@@ -45,7 +45,7 @@ class ValidationWorker(QObject):
                     "The selected Engine does not support this standard, "
                     "version, and file format combination."
                 )
-            self.progress_changed.emit(5, "Preparing isolated dataset copy")
+            self.progress_changed.emit(5, "Checking SDTM study folder")
             job = self.stager.prepare(self.request, self.cancellation)
             result = self.engine.validate(
                 job,

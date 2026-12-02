@@ -42,6 +42,8 @@ class CoreSqlEngineTests(unittest.TestCase):
             command = adapter.build_command(job, output_base)
             self.assertIsInstance(command, list)
             self.assertIn(str(job.staged_dataset_path), command)
+            self.assertIn("-d", command)
+            self.assertNotIn("-dp", command)
             self.assertNotIn(" ".join(command), command)
 
             result = adapter.validate(
@@ -146,10 +148,11 @@ class CoreSqlEngineTests(unittest.TestCase):
             self.assertFalse((job.output_dir / "core-report.json").exists())
 
     def _job(self, root: Path, source_name: str = "dm.xpt"):
-        source = root / source_name
-        source.write_bytes(b"fixture")
+        source = root / "SDTM"
+        source.mkdir()
+        (source / source_name).write_bytes(b"fixture")
         return DatasetStager(root / "runs").prepare(
-            ValidationRequest(source, "3.4", "DM"),
+            ValidationRequest(source, "3.4"),
             CancellationToken(),
         )
 

@@ -39,7 +39,7 @@ class FakeEngineAdapter(EngineAdapter):
         started_at = datetime.now(UTC)
         steps = (
             (10, "Validating development request"),
-            (35, "Simulating dataset staging"),
+            (35, "Simulating SDTM study check"),
             (65, "Simulating rule execution"),
             (90, "Building fake result"),
         )

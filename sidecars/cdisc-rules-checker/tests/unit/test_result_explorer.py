@@ -111,10 +111,11 @@ class ResultExplorerTests(unittest.TestCase):
             self.assertFalse(summary["core_logs_included"])
 
     def _result(self, root: Path):
-        source = root / "dm.xpt"
-        source.write_bytes(b"fixture")
+        source = root / "SDTM"
+        source.mkdir()
+        (source / "dm.xpt").write_bytes(b"fixture")
         job = DatasetStager(root / "runs").prepare(
-            ValidationRequest(source, "3.4", "DM"),
+            ValidationRequest(source, "3.4"),
             CancellationToken(),
         )
         report_json = job.output_dir / "core-report.json"

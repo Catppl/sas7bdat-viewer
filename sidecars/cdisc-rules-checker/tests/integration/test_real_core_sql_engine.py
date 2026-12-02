@@ -28,7 +28,7 @@ class RealCoreSqlEngineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             stager = DatasetStager(Path(directory) / "runs")
             job = stager.prepare(
-                ValidationRequest(source, "3.4", "DM"),
+                ValidationRequest(source.parent, "3.4"),
                 CancellationToken(),
             )
             try:

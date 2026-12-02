@@ -160,12 +160,12 @@ class CdiscIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(ManifestError, "requirements failed"):
                 CdiscSidecarManifest.read(manifest_path)
 
-    def test_launch_passes_only_current_source_and_authenticated_ipc(self) -> None:
+    def test_launch_does_not_require_or_pass_viewer_dataset(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = self._source(root)
             manifest = self._manifest(root)
-            host = CdiscHostController(manifest, lambda: source, lambda _payload: {})
+            host = CdiscHostController(manifest, lambda: None, lambda _payload: {})
             fake_process = FakeProcess()
             host.process = fake_process
             host.server = FakeServer()
@@ -179,16 +179,8 @@ class CdiscIntegrationTests(unittest.TestCase):
                     str(manifest.executable),
                     failures,
                 )
-                self.assertIn(
-                    str(source.source_path.resolve()),
-                    fake_process.arguments,
-                )
-                self.assertEqual(
-                    fake_process.arguments[
-                        fake_process.arguments.index("--domain") + 1
-                    ],
-                    "DM",
-                )
+                self.assertNotIn("--source", fake_process.arguments)
+                self.assertNotIn("--domain", fake_process.arguments)
                 self.assertIn("--session-token", fake_process.arguments)
                 self.assertNotIn(
                     str(source.database_path.resolve()),
