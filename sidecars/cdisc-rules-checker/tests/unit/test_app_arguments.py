@@ -3,13 +3,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cdisc_rules_checker.app import build_parser, main
+from cdisc_rules_checker.app import build_parser, engine_from_arguments, main
 
 
 class AppArgumentTests(unittest.TestCase):
@@ -57,6 +58,37 @@ class AppArgumentTests(unittest.TestCase):
         self.assertFalse(payload["validation_available"])
         self.assertEqual(payload["engine_mode"], "fake")
         self.assertEqual(payload["target_platform"], "windows-11-x64")
+
+    def test_relative_core_paths_are_resolved_before_engine_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            internal = root / "_internal"
+            core = internal / "cdisc-sidecar" / "_internal" / "core"
+            core.mkdir(parents=True)
+            (core / "core.py").write_text(
+                "print('1.0.0')\n",
+                encoding="utf-8",
+            )
+            previous_directory = Path.cwd()
+            try:
+                os.chdir(internal)
+                arguments = build_parser().parse_args(
+                    [
+                        "--core-root",
+                        "cdisc-sidecar/_internal/core",
+                        "--core-python",
+                        sys.executable,
+                        "--rules-revision",
+                        "approved-r1",
+                        "--rules-sha256",
+                        "a" * 64,
+                    ]
+                )
+                engine = engine_from_arguments(arguments)
+                self.assertTrue(engine.config.core_script.is_absolute())
+                self.assertEqual(engine.probe()["engine_version"], "1.0.0")
+            finally:
+                os.chdir(previous_directory)
 
     def test_probe_json_reports_explicit_developer_core_capabilities(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

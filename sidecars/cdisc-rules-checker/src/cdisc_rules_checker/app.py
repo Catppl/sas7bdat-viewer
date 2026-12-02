@@ -97,13 +97,15 @@ def configure_application(application: QApplication) -> None:
 
 
 def engine_from_arguments(arguments: argparse.Namespace) -> EngineAdapter:
-    if bool(arguments.core_root) != bool(arguments.core_python):
+    core_root = arguments.core_root.resolve() if arguments.core_root else None
+    core_python = arguments.core_python.resolve() if arguments.core_python else None
+    if bool(core_root) != bool(core_python):
         raise SystemExit("--core-root and --core-python must be used together")
-    if arguments.core_root is not None and arguments.core_python is not None:
+    if core_root is not None and core_python is not None:
         return CoreSqlEngineAdapter(
             CoreSqlEngineConfig(
-                python_executable=arguments.core_python,
-                core_script=arguments.core_root / "core.py",
+                python_executable=core_python,
+                core_script=core_root / "core.py",
                 rules_revision=arguments.rules_revision,
                 rules_sha256=arguments.rules_sha256,
             )
@@ -129,10 +131,12 @@ def managed_runtime_from_arguments(
         raise RuntimeSetupError(
             "managed-pip mode cannot be combined with --core-python"
         )
+    core_root = arguments.core_root.resolve()
+    requirements_path = arguments.runtime_requirements.resolve()
     return ManagedRuntimeManager(
         ManagedRuntimeConfig(
-            core_root=arguments.core_root,
-            requirements_path=arguments.runtime_requirements,
+            core_root=core_root,
+            requirements_path=requirements_path,
             runtime_id=arguments.runtime_id,
             trusted_hosts=tuple(arguments.trusted_host) or DEFAULT_TRUSTED_HOSTS,
         )
