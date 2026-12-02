@@ -46,6 +46,13 @@ class PackagingConfigurationTests(unittest.TestCase):
         gitignore = (root / ".gitignore").read_text(encoding="utf-8")
         self.assertNotIn("/vendor/cdisc/", gitignore)
 
+    def test_bundled_core_contains_runtime_script_dependencies(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        core = root / "sidecars" / "cdisc-rules-checker" / "vendor" / "core"
+        self.assertTrue((core / "core.py").is_file())
+        self.assertTrue((core / "scripts" / "__init__.py").is_file())
+        self.assertTrue((core / "scripts" / "script_utils.py").is_file())
+
     def test_build_requirements_include_runtime_dependencies(self) -> None:
         root = Path(__file__).resolve().parents[1]
         requirements = (root / "requirements-build.txt").read_text(encoding="utf-8")
