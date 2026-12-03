@@ -71,7 +71,7 @@ def main() -> int:
         json.dumps(
             {"catalog_version": 1, "entries": [asdict(entry) for entry in entries]},
             ensure_ascii=False,
-            indent=2,
+            separators=(",", ":"),
             default=str,
         )
         + "\n",

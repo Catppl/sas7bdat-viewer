@@ -4,7 +4,12 @@ from pathlib import Path
 sidecar_root = Path(SPECPATH).resolve()
 repository_root = sidecar_root.parents[1]
 catalog_path = sidecar_root / "resources" / "core-rule-catalog.json"
-catalog_datas = [(str(catalog_path), "resources")] if catalog_path.is_file() else []
+if not catalog_path.is_file():
+    raise FileNotFoundError(
+        f"Missing permanent CORE rule catalog: {catalog_path}. "
+        "Regenerate and commit the catalog before building the CDISC side-car."
+    )
+catalog_datas = [(str(catalog_path), "resources")]
 
 a = Analysis(
     [str(sidecar_root / "run_cdisc.py")],

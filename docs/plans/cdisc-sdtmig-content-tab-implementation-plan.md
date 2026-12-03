@@ -10,13 +10,61 @@ unchanged.
 
 ## Design
 
-### Build-time rule catalog
+### Permanent packaged rule catalog
 
-The bundle build will use the vendored CORE `list-rules` command for each
-supported SDTMIG version (3.2, 3.3, and 3.4). Its JSON output will be
-normalized into a read-only local catalog. The catalog will retain the raw
-reference data and one entry for every rule/reference combination, rather than
-overwriting multiple references for one CORE ID.
+The repository keeps a generated, read-only catalog at
+`sidecars/cdisc-rules-checker/resources/core-rule-catalog.json`. It is generated
+from the vendored CORE rules cache for each supported SDTMIG version (3.2, 3.3,
+and 3.4), committed with the side-car, and always bundled with the CDISC
+package. The staged manifest passes the bundle-relative catalog path explicitly;
+the package build fails if the permanent file is missing.
+
+The catalog retains the raw reference data and one entry for every
+rule/reference combination, rather than overwriting multiple references for one
+CORE ID.
+
+### Version-aware lookup contract
+
+The catalog lookup must not use CORE ID alone. The exact lookup key is:
+
+```text
+CORE ID
++ current validation SDTMIG version
++ rules revision
++ rules SHA-256
+```
+
+The current validation SDTMIG version comes from the version selected by the
+user in the CDISC validation setup and stored in `ValidationRequest`. The
+result explorer passes that value to the catalog lookup together with the
+rules revision and rules hash reported by the validation result.
+
+The catalog generator filters CORE references by the requested SDTMIG standard
+and version, then expands the CORE reference `Citations` entries into separate
+catalog rows. Therefore, a CORE ID that exists in SDTMIG 3.2, 3.3, and 3.4 can
+resolve to different Document, Section, Item, or Cited Guidance values without
+cross-version references appearing in the result.
+
+#### Why the version must be part of the match
+
+The same CORE ID can be reused across SDTMIG releases while its official
+reference changes. Matching by CORE ID only could display a valid-looking but
+incorrect SDTMIG section or guidance for the selected validation. Including the
+selected version provides:
+
+1. **Traceability:** the displayed reference corresponds to the standard used
+   by the current CORE run.
+2. **Correctness:** version-specific changes do not leak into another version's
+   result.
+3. **Reproducibility:** the same dataset, CORE rules revision, and SDTMIG
+   version resolve to the same local metadata after the package is rebuilt.
+4. **Safe failure:** a missing or mismatched version/revision/hash produces
+   `No matching local rule metadata` instead of an inferred or cross-version
+   reference.
+
+This is a traceability contract, not a statistical or validation-rule change.
+CORE continues to determine validation outcomes; the Viewer only selects the
+matching local reference metadata for display.
 
 Each entry is identified by:
 
@@ -54,28 +102,202 @@ user can return to Issue Details without losing the selected CORE ID.
 The native CORE reports are not modified. This is a Viewer-side traceability
 view only.
 
+### Result Explorer layout adjustment
+
+The current result area gives too much vertical space to run metadata and the
+fixed-height catalog message, leaving the SDTMIG section content difficult to
+read. The UI update will:
+
+- remove the multi-line Rules / Scope / CT / Define-XML banner from the primary
+  result content area;
+- retain that traceability information in `Diagnostics` or a compact,
+  user-expandable `Run Metadata` area;
+- replace the fixed-height SDTMIG detail panel with a vertical `QSplitter` so
+  the user can resize the reference table and selected-entry details;
+- give the `Message` column priority width because it usually contains the
+  longest review text; keep short identifier columns compact and allow the
+  user to drag column boundaries to adjust the layout;
+- keep long `Message` values readable through wrapping, horizontal scrolling,
+  or the existing detail area without truncating the underlying value;
+- keep the no-match state as a short, field-specific status message instead of
+  occupying a large detail region;
+- preserve the existing result filters, pagination, CORE ID navigation, and
+  native report actions;
+- place `Save Enhanced XLSX...` beside the existing native export action while
+  keeping the native action's behavior unchanged.
+
+This is a presentation-only change. Rules execution, result normalization,
+catalog matching, and native report contents remain unchanged.
+
+#### Implementation record — 2026-12-03
+
+- **Updated:** Rules Report, Issue Summary, and Issue Details now give the
+  `Message` column a wider interactive initial allocation and disable silent
+  text elision; the complete value remains available through horizontal
+  scrolling.
+- **Reason:** Rule messages are commonly the longest review field, so equal or
+  narrow column allocation made issue review unnecessarily difficult and could
+  make the visible text appear incomplete.
+- **Impact and limits:** This changes only table presentation. It does not
+  change normalized messages, filters, sorting, pagination, validation
+  outcomes, or native report contents. A UI regression test covers the width,
+  resizability, and no-elision contract.
+
+### Enhanced XLSX export
+
+Add a separate `Save Enhanced XLSX...` action. The existing
+`Save Native XLSX...` action remains an unchanged byte-for-byte copy of the
+CORE-generated native workbook.
+
+The enhanced export will:
+
+1. copy the native CORE XLSX to a new destination;
+2. add one `SDTMIG Content` worksheet populated from the local catalog;
+3. include SDTMIG 3.2, 3.3, and 3.4 metadata with an explicit
+   `SDTMIG Version` column;
+4. add hyperlinks from CORE ID cells in the native Rules Report, Issue Summary,
+   and Issue Details sheets to the matching row in `SDTMIG Content`;
+5. use the current validation version when resolving a hyperlink, so a CORE ID
+   shared by multiple SDTMIG releases never jumps to the wrong reference.
+
+The enhanced workbook is a presentation and traceability artifact only. It
+does not replace the native CORE report, change validation outcomes, or become
+the runtime source for catalog matching. The Viewer continues to use the
+version/revision/hash-checked JSON catalog.
+
+The export must remain non-fatal to validation: if the native XLSX is absent,
+the existing native export behavior is preserved; if the enhanced workbook
+cannot be written, the user receives a field-specific export error and the
+native report remains available.
+
 ## Implementation steps
 
-1. Add the catalog schema, loader, exact-version/revision/hash lookup, and a
+1. [x] Add the catalog schema, loader, exact-version/revision/hash lookup, and a
    build helper that converts `list-rules` JSON to the local catalog format.
-2. Add the `SDTMIG Content` tab and selected-rule detail view to
+2. [x] Add the `SDTMIG Content` tab and selected-rule detail view to
    `ResultExplorer`.
-3. Add CORE ID navigation from all three existing result tables.
-4. Add an optional `--rule-catalog` application argument and bundle-relative
-   catalog discovery; absence of the catalog remains non-fatal.
-5. Add fixtures and tests for exact lookup, multiple references, unmapped
+3. [x] Add CORE ID navigation from all three existing result tables.
+4. [x] Add an explicit bundle-relative `--rule-catalog` argument and require the
+   permanent catalog during CDISC packaging; absence or mismatch remains
+   non-fatal only for development/runtime result viewing.
+5. [x] Add fixtures and tests for exact lookup, multiple references, unmapped
    rules, revision/hash mismatch, tab rendering, and navigation.
-6. Run the sidecar unit suite, Ruff, and the UI smoke tests.
+6. [x] Run the sidecar unit suite, Ruff, and the UI smoke tests.
+7. [x] Add the independent enhanced XLSX export, preserving the native export and
+   covering worksheet creation, version-aware CORE ID hyperlinks, duplicate
+   CORE IDs, missing catalog entries, and write failures.
+8. [x] Update the Result Explorer layout with compact run metadata, a resizable
+   SDTMIG table/detail splitter, a concise no-match state, and the separate
+   enhanced-export action.
+9. [x] Add unit and regression tests before Windows acceptance.
+
+`[x]` means implemented in source and covered by the available automated
+checks. Windows 11 packaging, real CORE execution, and manual target-machine
+acceptance remain separate gates and are not implied by a checked item.
+
+### Implementation status — 2026-12-03
+
+The source implementation now covers the approved plan items above: the
+version-aware catalog and `SDTMIG Content` tab, CORE ID navigation, compact
+collapsible run metadata, a resizable SDTMIG table/detail splitter, concise
+no-match feedback, the separate Enhanced XLSX export with internal CORE ID
+links, and unit/UI regression coverage including long Unicode messages.
+
+These changes were implemented together because the catalog, UI traceability
+view, and enhanced workbook must use the same version/revision/hash lookup;
+implementing only one consumer would make the displayed and exported
+traceability inconsistent. The native CORE workbook, validation outcomes,
+filters, pagination, and source-location behavior remain unchanged.
+
+Still pending are Windows 11 packaging, real CORE validation, and manual
+synthetic-data acceptance on the target machine. Automated tests do not claim
+those acceptance levels.
+
+### Test requirements
+
+Unit tests must cover:
+
+- exact CORE ID plus SDTMIG version, rules revision, and rules hash lookup;
+- same CORE ID with different SDTMIG references resolving to different rows;
+- `Citations` expansion and unmapped-reference handling;
+- enhanced workbook creation with the `SDTMIG Content` sheet;
+- version-correct CORE ID hyperlinks, including duplicate CORE IDs;
+- missing catalog entries, missing native XLSX, and enhanced-workbook write
+  failures;
+- preservation of the native workbook as a separate, unchanged copy.
+
+UI regression tests must cover:
+
+- the compact result layout and removal of the multi-line metadata banner from
+  the main content area;
+- user resizing of the SDTMIG table/detail splitter;
+- concise no-match messaging without hiding existing result controls;
+- `Message` receiving the widest initial allocation, remaining resizable, and
+  preserving complete long or multi-line text;
+- existing filters, sorting, pagination, CORE ID navigation, and return to
+  Issue Details;
+- native XLSX export remaining available alongside Enhanced XLSX export.
+
+Packaging regression tests must confirm that the permanent catalog is present
+in the CDISC side-car bundle and that Base, P21-only, CDISC-only, and
+P21+CDISC bundle contracts remain independent.
+
+### Simulated-data UI acceptance
+
+Before Windows real-data acceptance, use an approved synthetic validation
+fixture to exercise the complete Result Explorer flow. The fixture must include:
+
+- multiple CORE IDs with different SDTMIG 3.2, 3.3, and 3.4 references;
+- duplicate CORE IDs across versions and multiple citations for one CORE ID;
+- long Section, Item, Guidance, Conditions, Actions, and Description values;
+- unmapped and missing metadata values;
+- non-ASCII text and punctuation;
+- enough Rules Report, Issue Summary, and Issue Details rows to exercise
+  filtering, sorting, pagination, and CORE ID navigation.
+
+The UI acceptance checks must confirm that:
+
+1. the selected SDTMIG version displays the correct reference and never mixes
+   another version's Section or Guidance;
+2. long values remain readable through table resizing, horizontal scrolling, or
+   the detail panel without truncating the underlying value;
+3. the `Message` column is wider than short identifier columns by default and
+   can be resized without breaking the other result tables;
+4. the no-match state is visible but does not hide result controls;
+5. clicking a CORE ID from each result table selects the correct SDTMIG row;
+6. the enhanced XLSX contains the same metadata and working hyperlinks as the
+   UI selection;
+7. the native XLSX remains available and unchanged.
+
+This synthetic fixture is for UI and export acceptance only. It does not claim
+that real CORE validation or Windows packaging has been completed.
 
 ## Acceptance criteria
 
 - A successful run with a matching catalog displays SDTMIG metadata for every
   CORE ID that has an entry.
+- A CORE ID that exists in multiple SDTMIG versions resolves only to the
+  references for the version selected for the current validation.
 - Clicking a CORE ID opens the new tab and highlights the matching content.
 - Duplicate CORE IDs across SDTMIG versions or rules revisions never resolve to
   the wrong entry.
+- The CDISC bundle contains
+  `cdisc-sidecar/_internal/resources/core-rule-catalog.json`, and its manifest
+  passes that path explicitly to the side-car.
 - Missing, stale, or incomplete catalog data is visible but does not block
   validation results or native report export.
+- `Save Native XLSX...` remains an unmodified native report copy.
+- `Save Enhanced XLSX...` creates a separate workbook with an `SDTMIG Content`
+  sheet and version-correct CORE ID hyperlinks.
+- Failure to create the enhanced workbook does not change validation results or
+  remove access to the native XLSX.
+- Result metadata remains available without consuming the main SDTMIG content
+  area, and the table/detail split can be resized by the user.
+- The new unit, UI regression, and packaging regression tests pass without
+  weakening existing assertions or skipping existing coverage.
+- Synthetic-data UI acceptance confirms complete display of short and long
+  SDTMIG metadata, multiple versions, unmapped rows, Unicode text, navigation,
+  and enhanced XLSX hyperlinks.
 - No existing validation, issue filtering, source-location, or report-export
   tests regress.
 

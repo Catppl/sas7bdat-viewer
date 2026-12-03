@@ -14,6 +14,9 @@ MANIFEST_NAME = "cdisc-rules-checker-manifest.json"
 SIDECAR_DIRECTORY = "cdisc-sidecar"
 CORE_DIRECTORY = "_internal/core"
 CORE_PYTHON_DIRECTORY = "_internal/core-python"
+RULE_CATALOG_RELATIVE = (
+    f"{SIDECAR_DIRECTORY}/_internal/resources/core-rule-catalog.json"
+)
 MANAGED_TRUSTED_HOSTS = ("pypi.org", "files.pythonhosted.org")
 
 
@@ -80,6 +83,11 @@ def stage_cdisc_sidecar(
         raise ValueError(
             "Side-car bundle must contain CdiscRulesChecker.exe and an _internal "
             "directory."
+        )
+    catalog_source = source / "_internal" / "resources" / "core-rule-catalog.json"
+    if not catalog_source.is_file():
+        raise ValueError(
+            "CDISC side-car bundle is missing the permanent CORE rule catalog."
         )
     core_source = core_root.resolve()
     if not (core_source / "core.py").is_file():
@@ -165,6 +173,8 @@ def stage_cdisc_sidecar(
                 "arguments": [
                     "--core-root",
                     core_relative,
+                    "--rule-catalog",
+                    RULE_CATALOG_RELATIVE,
                     *runtime_arguments,
                     "--rules-revision",
                     rules_revision.strip(),
@@ -209,6 +219,7 @@ def verify_bundle(viewer_bundle: Path, *, expect_cdisc: bool) -> None:
         raise ValueError("CDISC validation is not enabled by this bundle.")
     executable = _manifest_file(internal, value.get("executable"), "executable")
     rules = _manifest_path(internal, value.get("rules_path"), "rules")
+    _manifest_file(internal, RULE_CATALOG_RELATIVE, "CORE rule catalog")
     if value.get("executable_sha256") != digest_file(executable):
         raise ValueError("CDISC side-car executable failed SHA-256 verification.")
     if value.get("rules_sha256") != digest_tree(rules):
@@ -223,6 +234,8 @@ def verify_bundle(viewer_bundle: Path, *, expect_cdisc: bool) -> None:
     expected_arguments = [
         "--core-root",
         expected_core,
+        "--rule-catalog",
+        RULE_CATALOG_RELATIVE,
     ]
     runtime_mode = value.get("runtime_mode")
     if runtime_mode == "bundled":

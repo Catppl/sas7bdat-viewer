@@ -342,6 +342,8 @@ The Explorer imports a P21 Excel report, locates the `Issue Details` worksheet a
 
 Candidate records can be opened as a Viewer `P21 Result View` or exported to Excel with P21 Record, Message, Match Status, and current-data variables. When a report references `DM:variable`, the Result View and Excel export can add matching `DM_` columns by `USUBJID`; those display-only columns do not participate in issue matching. The extension also compares latest and previous reports. Data exchange uses session-temporary snapshots that follow the Viewer/side-car lifecycle.
 
+CDISC Result Explorer tables give the `Message` column extra initial width because rule messages are commonly the longest review text. Users can drag the column boundary to resize it, and long messages remain available through horizontal scrolling rather than being silently elided. Run metadata is collapsed by default; the SDTMIG table and selected-entry details use a user-resizable vertical splitter, while concise no-match feedback remains visible without hiding result controls. `Save Enhanced XLSX...` creates a separate copy of the native CORE workbook, adds an `SDTMIG Content` sheet, and links CORE IDs from the three result sheets to the matching traceability row; the native workbook is unchanged.
+
 ## System testing and packaging
 
 ### Test environment
@@ -452,16 +454,28 @@ Command-to-package mapping:
 
 Base and P21-only may be regenerated and overwritten by combination builds. Use `build_windows_all.ps1` when all four unique release packages are required.
 
+#### ETFL validation data
+
+The repository keeps the siera ETFL validation corpus under `validation_data\etfl`, preserving its `adam`, `metadata`, and `reference` directories. See [validation_data/etfl/SOURCE.md](validation_data/etfl/SOURCE.md) for the pinned upstream commit and license. Local standard release packages exclude this approximately 37 MB corpus by default; build a validation package explicitly with:
+
+```powershell
+.\scripts\build_windows_all.ps1 -IncludeValidationData
+```
+
+The switch is available only on `build_windows_all.ps1` and places the corpus only in the most complete `SASDataViewer-P21-CDISC-Windows-x64.zip`; the Base, P21-only, and CDISC-only packages do not contain it. The files are copied read-only to `validation_data\etfl` in the extracted application directory, where users can open the XPT files directly. This corpus is for software validation only and is not project clinical data.
+
 #### GitHub Actions automatic build
 
-The repository workflow at `.github/workflows/windows-build.yml` starts automatically after a push to `main`. It can also be started manually from **Actions > Windows Packages > Run workflow**. The workflow:
+The repository workflow at `.github/workflows/windows-build.yml` starts the Windows build and candidate release automatically after a push to `main`; no manual trigger is required. The workflow:
 
 1. Prepares 64-bit Python 3.12 on a GitHub Windows runner.
 2. Runs the existing `scripts\build_windows_all.ps1` without skipping Ruff, unit tests, PyInstaller, or side-car manifest/hash verification.
 3. Produces the Base, P21-only, CDISC-only, and P21 + CDISC ZIP files.
-4. Calculates and uploads `SHA256SUMS.txt`.
+4. Reads the latest formal SemVer tag from GitHub (for example, `v0.90.02`) and generates a pre-release tag such as `v0.90.3-auto.20261203.42`.
+5. Uses `-IncludeValidationData` so the ETFL validation corpus is included only in the most complete P21 + CDISC automatic release package.
+6. Calculates `SHA256SUMS.txt` and uploads each ZIP as a separate GitHub Release asset.
 
-After the run completes, download `SASDataViewer-Windows-<commit-sha>` from the run's **Artifacts** section. This artifact is a build output, not Windows 11 acceptance evidence; release validation must still follow the [Windows acceptance checklist](docs/windows-acceptance.md) on the target Windows 11 environment.
+After the run completes, download the four ZIP files and `SHA256SUMS.txt` separately from the GitHub **Releases** page. The Actions Artifact is only used to transfer files inside the build and is not the end-user download entry. Automatically created versions carry the `-auto` suffix and are marked as pre-releases; after completing the [Windows acceptance checklist](docs/windows-acceptance.md), create the formal version manually without the `-auto` suffix. If the repository has no formal `vMAJOR.MINOR.PATCH` tag, the workflow stops and asks for an initial version instead of guessing.
 
 The script accepts any Python 3.11+ interpreter without hard-coding a patch version:
 

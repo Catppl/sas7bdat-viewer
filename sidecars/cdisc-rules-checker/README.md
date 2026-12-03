@@ -26,10 +26,25 @@ Implemented development capabilities include direct read-only SDTM folder
 validation, source-folder and optional Define-XML SHA-256, run manifests, CORE
 JSON/XLSX preservation, normalized SQLite results, cancellation, Rules/Issue
 Summary/paged Issue Details views, filters, native report export, source
-verification and Viewer record-location requests. During a real CORE run, the
+verification and Viewer record-location requests. Result tables give the
+`Message` column extra initial width because rule messages are commonly the
+longest review text; the column remains user-resizable and is not silently
+elided, so the full value can be read with horizontal scrolling. During a real CORE run, the
 side-car streams CORE progress so the UI can show the current loading domain,
 rule-validation percentage and an estimated completion time when enough timing
 data is available.
+
+The result explorer also provides a separate `Save Enhanced XLSX...` action.
+It copies the native CORE workbook, adds an `SDTMIG Content` worksheet from the
+version/revision/hash-checked local catalog, and adds internal CORE ID links
+from the Rules Report, Issue Summary, and Issue Details sheets. The native
+workbook remains unchanged; if enhancement fails, the native export remains
+available.
+
+Run metadata is collapsed by default so the result tables keep the main
+vertical space. The SDTMIG table and selected-entry details use a vertical
+splitter that users can resize; a concise no-match status remains visible
+without hiding the existing result controls.
 
 The Viewer discovers and verifies the independent manifest at startup but does
 not start this process until the user selects **Tools > CDISC Rules Check**.
@@ -42,12 +57,16 @@ The checked-in manifest template intentionally keeps
 executable and rules hashes, and pass combination testing before the action is
 available in a release installation.
 
-The optional `SDTMIG Content` result tab reads a build-time CORE rule catalog.
-It is generated from the exact rules cache with
-`scripts/build_core_rule_catalog.py` and can be supplied with
-`--rule-catalog path\to\core-rule-catalog.json`. If the catalog is absent or
-does not match the run's SDTMIG version and rules revision, validation results
-remain usable and the tab reports that local metadata is unavailable.
+The `SDTMIG Content` result tab reads the permanent catalog at
+`resources/core-rule-catalog.json`. The catalog is committed with the CDISC
+side-car and is bundled into
+`_internal/resources/core-rule-catalog.json`; the staged Viewer manifest passes
+that exact bundle-relative path with `--rule-catalog`. The catalog is generated
+from the approved rules cache with `scripts/build_core_rule_catalog.py` and must
+be regenerated and committed together with any CORE/rules revision update. A
+packaged build fails if the catalog is missing. During development, an explicit
+`--rule-catalog path\to\core-rule-catalog.json` may still be supplied, and a
+missing or mismatched catalog remains non-fatal to validation results.
 
 The P6 bundle tool is `scripts/cdisc_rules_bundle.py`. It supports two explicit
 runtime modes. `bundled` stages a portable Python 3.12 runtime whose root

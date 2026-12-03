@@ -5,28 +5,35 @@ import shutil
 import zipfile
 from collections import Counter
 from pathlib import Path
+from zipfile import BadZipFile
 
+from openpyxl.utils.exceptions import InvalidFileException
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from ..models import RuleOutcome, RuleStatus, ValidationIssue, ValidationResult
+from ..results import export_enhanced_xlsx
 from ..rule_catalog import RuleCatalog, RuleCatalogEntry
 
 DETAIL_PAGE_SIZE = 500
+MESSAGE_COLUMN_WIDTH = 420
 
 
 class ResultExplorer(QWidget):
@@ -69,10 +76,21 @@ class ResultExplorer(QWidget):
         filter_row.addWidget(clear_button)
         layout.addLayout(filter_row)
 
+        metadata_row = QHBoxLayout()
+        self.metadata_toggle = QToolButton()
+        self.metadata_toggle.setText("Run Metadata")
+        self.metadata_toggle.setCheckable(True)
+        self.metadata_toggle.setChecked(False)
+        self.metadata_toggle.toggled.connect(self._set_metadata_visible)
+        metadata_row.addWidget(self.metadata_toggle)
+        metadata_row.addStretch(1)
+        layout.addLayout(metadata_row)
+
         self.metadata = QPlainTextEdit()
         self.metadata.setReadOnly(True)
         self.metadata.setMaximumHeight(112)
         self.metadata.setPlaceholderText("Run metadata will appear after validation.")
+        self.metadata.setVisible(False)
         layout.addWidget(self.metadata)
 
         self.result_tabs = QTabWidget()
@@ -127,14 +145,19 @@ class ResultExplorer(QWidget):
             ]
         )
         self.catalog_table.cellClicked.connect(self._catalog_cell_clicked)
-        catalog_layout.addWidget(self.catalog_table, 1)
         self.catalog_details = QPlainTextEdit()
         self.catalog_details.setReadOnly(True)
         self.catalog_details.setPlaceholderText(
             "Select a CORE ID to view SDTMIG traceability metadata."
         )
         self.catalog_details.setMaximumHeight(220)
-        catalog_layout.addWidget(self.catalog_details)
+        self.catalog_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.catalog_splitter.addWidget(self.catalog_table)
+        self.catalog_splitter.addWidget(self.catalog_details)
+        self.catalog_splitter.setStretchFactor(0, 1)
+        self.catalog_splitter.setStretchFactor(1, 1)
+        self.catalog_splitter.setSizes([360, 220])
+        catalog_layout.addWidget(self.catalog_splitter, 1)
         self.result_tabs.addTab(self.rules_table, "Rules Report")
         self.result_tabs.addTab(self.summary_table, "Issue Summary")
         self.result_tabs.addTab(details_page, "Issue Details")
@@ -148,10 +171,13 @@ class ResultExplorer(QWidget):
         self.export_json_button.clicked.connect(self.save_native_json)
         self.export_xlsx_button = QPushButton("Save Native XLSX...")
         self.export_xlsx_button.clicked.connect(self.save_native_xlsx)
+        self.export_enhanced_xlsx_button = QPushButton("Save Enhanced XLSX...")
+        self.export_enhanced_xlsx_button.clicked.connect(self.save_enhanced_xlsx)
         self.export_diagnostics_button = QPushButton("Save Diagnostics ZIP...")
         self.export_diagnostics_button.clicked.connect(self.save_diagnostics_zip)
         export_row.addWidget(self.export_json_button)
         export_row.addWidget(self.export_xlsx_button)
+        export_row.addWidget(self.export_enhanced_xlsx_button)
         export_row.addWidget(self.export_diagnostics_button)
         export_row.addStretch(1)
         layout.addLayout(export_row)
@@ -170,6 +196,13 @@ class ResultExplorer(QWidget):
         self.refresh()
         self._update_export_buttons()
 
+    @Slot(bool)
+    def _set_metadata_visible(self, visible: bool) -> None:
+        self.metadata.setVisible(visible)
+        self.metadata_toggle.setArrowType(
+            Qt.ArrowType.DownArrow if visible else Qt.ArrowType.RightArrow
+        )
+
     @Slot()
     def clear_filters(self) -> None:
         self.status_filter.setCurrentIndex(0)
@@ -185,7 +218,8 @@ class ResultExplorer(QWidget):
             self._clear_table(self.details_table)
             self._clear_table(self.catalog_table)
             self._catalog_entries = []
-            self.catalog_status.setText("No validation result is available")
+            self.catalog_status.setText("No validation result")
+            self.catalog_status.setToolTip("")
             self.catalog_details.clear()
             return
         matching_outcomes = [
@@ -250,6 +284,35 @@ class ResultExplorer(QWidget):
     @Slot()
     def save_native_xlsx(self) -> None:
         self._save_native_report(".xlsx", "Excel report (*.xlsx)")
+
+    @Slot()
+    def save_enhanced_xlsx(self) -> None:
+        if self.result is None:
+            return
+        source = self._native_report_path(".xlsx")
+        if source is None:
+            return
+        destination, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save enhanced XLSX report",
+            f"{source.stem}-enhanced.xlsx",
+            "Excel report (*.xlsx)",
+        )
+        if not destination:
+            return
+        try:
+            export_enhanced_xlsx(
+                source,
+                Path(destination),
+                result=self.result,
+                catalog=self.rule_catalog,
+            )
+        except (BadZipFile, InvalidFileException, OSError, ValueError, RuntimeError) as error:
+            QMessageBox.critical(
+                self,
+                "Enhanced XLSX Export Failed",
+                f"The native XLSX remains available.\n{error}",
+            )
 
     @Slot()
     def save_diagnostics_zip(self) -> None:
@@ -357,7 +420,7 @@ class ResultExplorer(QWidget):
         self._catalog_entries = []
         self.catalog_details.clear()
         if self.result is None:
-            self.catalog_status.setText("No validation result is available")
+            self.catalog_status.setText("No validation result")
             return
         rows: list[tuple[str, ...]] = []
         row_entries: list[RuleCatalogEntry | None] = []
@@ -398,15 +461,17 @@ class ResultExplorer(QWidget):
         self._set_rows(self.catalog_table, rows)
         self._catalog_entries = row_entries
         if not rows:
-            self.catalog_status.setText("No CORE rules are present in this result")
+            self.catalog_status.setText("No CORE rules in current result")
+            self.catalog_status.setToolTip("")
         elif any(entry is not None for entry in row_entries):
-            self.catalog_status.setText(
-                "Select a CORE ID. Multiple SDTMIG references are shown as separate rows."
+            self.catalog_status.setText("SDTMIG references loaded; select a CORE ID")
+            self.catalog_status.setToolTip(
+                "Multiple SDTMIG references are shown as separate rows."
             )
         else:
             reason = self.rule_catalog.error or "catalog revision/hash mismatch"
-            self.catalog_status.setText(
-                "No matching local rule metadata; "
+            self.catalog_status.setText("No matching SDTMIG metadata")
+            self.catalog_status.setToolTip(
                 f"{reason} Validation results remain available."
             )
         if self._catalog_selected_core_id:
@@ -617,14 +682,7 @@ class ResultExplorer(QWidget):
     def _save_native_report(self, suffix: str, file_filter: str) -> None:
         if self.result is None:
             return
-        source = next(
-            (
-                path
-                for path in self.result.native_report_paths
-                if path.suffix.casefold() == suffix
-            ),
-            None,
-        )
+        source = self._native_report_path(suffix)
         if source is None:
             return
         destination, _ = QFileDialog.getSaveFileName(
@@ -639,6 +697,18 @@ class ResultExplorer(QWidget):
             shutil.copy2(source, Path(destination))
         except OSError as error:
             QMessageBox.critical(self, "Export Failed", str(error))
+
+    def _native_report_path(self, suffix: str) -> Path | None:
+        if self.result is None:
+            return None
+        return next(
+            (
+                path
+                for path in self.result.native_report_paths
+                if path.suffix.casefold() == suffix
+            ),
+            None,
+        )
 
     def _metadata_text(self, result: ValidationResult) -> str:
         define = result.request.define_xml_path
@@ -664,6 +734,17 @@ class ResultExplorer(QWidget):
         table.setHorizontalHeaderLabels(headers)
         table.setSortingEnabled(True)
         table.horizontalHeader().setStretchLastSection(True)
+        if "Message" in headers:
+            message_column = headers.index("Message")
+            header = table.horizontalHeader()
+            header.setSectionResizeMode(
+                message_column, QHeaderView.ResizeMode.Interactive
+            )
+            table.setColumnWidth(message_column, MESSAGE_COLUMN_WIDTH)
+            # Keep the full value available through the table's horizontal
+            # scroll area instead of silently eliding long rule messages.
+            table.setWordWrap(False)
+            table.setTextElideMode(Qt.TextElideMode.ElideNone)
         return table
 
     def _set_rows(

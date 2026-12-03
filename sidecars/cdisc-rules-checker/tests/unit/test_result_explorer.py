@@ -8,7 +8,9 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
+from openpyxl import Workbook, load_workbook
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHeaderView
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -19,7 +21,7 @@ from cdisc_rules_checker.models import (
     ValidationIssue,
     ValidationRequest,
 )
-from cdisc_rules_checker.results import CoreJsonResultParser
+from cdisc_rules_checker.results import CoreJsonResultParser, export_enhanced_xlsx
 from cdisc_rules_checker.rule_catalog import RuleCatalog
 from cdisc_rules_checker.staging import DatasetStager
 from cdisc_rules_checker.ui.result_explorer import DETAIL_PAGE_SIZE, ResultExplorer
@@ -52,6 +54,12 @@ class ResultExplorerTests(unittest.TestCase):
                 )
                 self.assertEqual(explorer.details_table.item(0, 2).text(), "DTHFL is not equal to Y or empty.")
                 self.assertEqual(explorer.catalog_table.rowCount(), 4)
+                self.assertFalse(explorer.metadata_toggle.isChecked())
+                self.assertEqual(explorer.catalog_splitter.count(), 2)
+                self.assertEqual(
+                    explorer.catalog_status.text(),
+                    "SDTMIG references loaded; select a CORE ID",
+                )
 
                 explorer.status_filter.setCurrentIndex(
                     explorer.status_filter.findData(RuleStatus.SKIPPED.value)
@@ -106,6 +114,53 @@ class ResultExplorerTests(unittest.TestCase):
             finally:
                 explorer.close()
 
+    def test_message_columns_prioritize_readability_and_remain_resizable(self) -> None:
+        explorer = ResultExplorer()
+        try:
+            for table in (
+                explorer.rules_table,
+                explorer.summary_table,
+                explorer.details_table,
+            ):
+                headers = [
+                    table.horizontalHeaderItem(column).text()
+                    for column in range(table.columnCount())
+                ]
+                message_column = headers.index("Message")
+                self.assertGreaterEqual(table.columnWidth(message_column), 420)
+                self.assertEqual(
+                    table.horizontalHeader().sectionResizeMode(message_column),
+                    QHeaderView.ResizeMode.Interactive,
+                )
+                self.assertEqual(table.textElideMode(), Qt.TextElideMode.ElideNone)
+        finally:
+            explorer.close()
+
+    def test_synthetic_long_unicode_message_and_no_match_state_are_visible(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result = self._result(Path(directory))
+            long_message = "日文メッセージ / guidance — " * 80
+            result = replace(
+                result,
+                outcomes=(
+                    RuleOutcome(
+                        "CORE-UNICODE",
+                        RuleStatus.ISSUE_REPORTED,
+                        long_message,
+                    ),
+                ),
+            )
+            explorer = ResultExplorer(rule_catalog=RuleCatalog.empty("fixture mismatch"))
+            try:
+                explorer.set_result(result)
+                self.assertEqual(explorer.rules_table.item(0, 3).text(), long_message)
+                self.assertEqual(explorer.catalog_status.text(), "No matching SDTMIG metadata")
+                self.assertIn("fixture mismatch", explorer.catalog_status.toolTip())
+                self.assertTrue(explorer.export_xlsx_button.isEnabled())
+                self.assertTrue(explorer.export_enhanced_xlsx_button.isEnabled())
+            finally:
+                explorer.close()
+
     def test_issue_detail_location_contains_resolved_dataset_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result = self._result(Path(directory))
@@ -128,6 +183,62 @@ class ResultExplorerTests(unittest.TestCase):
                 self.assertEqual(events, [tuple(location)])
             finally:
                 explorer.close()
+
+    def test_enhanced_xlsx_preserves_native_report_and_links_core_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self._result(root)
+            source = root / "native.xlsx"
+            workbook = Workbook()
+            rules = workbook.active
+            rules.title = "Rules Report"
+            rules.append(["CORE ID", "Status", "Message"])
+            rules.append(["CORE-000006", "ISSUE REPORTED", "DTHFL issue"])
+            summary = workbook.create_sheet("Issue Summary")
+            summary.append(["Dataset", "CORE ID", "Message"])
+            summary.append(["DM", "CORE-000006", "DTHFL issue"])
+            details = workbook.create_sheet("Issue Details")
+            details.append(["CORE ID", "Dataset", "Message"])
+            details.append(["CORE-000006", "DM", "DTHFL issue"])
+            workbook.save(source)
+            original_bytes = source.read_bytes()
+
+            destination = root / "enhanced.xlsx"
+            export_enhanced_xlsx(
+                source,
+                destination,
+                result=result,
+                catalog=RuleCatalog.load(CATALOG_FIXTURE),
+            )
+
+            self.assertEqual(source.read_bytes(), original_bytes)
+            enhanced = load_workbook(destination)
+            self.assertIn("SDTMIG Content", enhanced.sheetnames)
+            content = enhanced["SDTMIG Content"]
+            self.assertEqual(content["A1"].value, "CORE ID")
+            self.assertEqual(content["B1"].value, "SDTMIG Version")
+            self.assertEqual(content["A3"].value, "CORE-000006")
+            self.assertEqual(content["G3"].value, "MAPPED")
+            self.assertEqual(
+                enhanced["Rules Report"]["A2"].hyperlink.target,
+                "#'SDTMIG Content'!A3",
+            )
+            self.assertEqual(
+                enhanced["Issue Summary"]["B2"].hyperlink.target,
+                "#'SDTMIG Content'!A3",
+            )
+            self.assertEqual(
+                enhanced["Issue Details"]["A2"].hyperlink.target,
+                "#'SDTMIG Content'!A3",
+            )
+            enhanced.close()
+            with self.assertRaises(ValueError):
+                export_enhanced_xlsx(
+                    source,
+                    source,
+                    result=result,
+                    catalog=RuleCatalog.load(CATALOG_FIXTURE),
+                )
 
     def test_diagnostics_zip_excludes_native_reports_and_issue_store(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

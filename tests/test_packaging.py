@@ -64,6 +64,14 @@ class PackagingConfigurationTests(unittest.TestCase):
         gitignore = (root / ".gitignore").read_text(encoding="utf-8")
         self.assertNotIn("/vendor/cdisc/", gitignore)
 
+    def test_cdisc_spec_requires_the_permanent_rule_catalog(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        spec = (root / "sidecars/cdisc-rules-checker/CdiscRulesChecker.spec").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"resources" / "core-rule-catalog.json"', spec)
+        self.assertIn("Missing permanent CORE rule catalog", spec)
+
     def test_bundled_core_contains_runtime_script_dependencies(self) -> None:
         root = Path(__file__).resolve().parents[1]
         core = root / "sidecars" / "cdisc-rules-checker" / "vendor" / "core"

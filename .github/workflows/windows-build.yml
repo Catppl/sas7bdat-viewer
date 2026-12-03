@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,10 +13,43 @@ jobs:
     name: Build four Windows packages
     runs-on: windows-latest
     timeout-minutes: 90
+    outputs:
+      auto_tag: ${{ steps.version.outputs.auto_tag }}
+      base_tag: ${{ steps.version.outputs.base_tag }}
 
     steps:
-      - name: Checkout
+      - name: Checkout with release tags
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine automatic release version
+        id: version
+        shell: pwsh
+        run: |
+          $stableTags = @(git tag --list 'v*' | ForEach-Object {
+            if ($_ -match '^v(\d+)\.(\d+)\.(\d+)$') {
+              [pscustomobject]@{
+                Tag = $_
+                Major = [int]$Matches[1]
+                Minor = [int]$Matches[2]
+                Patch = [int]$Matches[3]
+              }
+            }
+          } | Sort-Object Major, Minor, Patch -Descending)
+          if ($stableTags.Count -eq 0) {
+            throw "No formal SemVer tag was found. Create an initial vMAJOR.MINOR.PATCH tag before enabling automatic releases."
+          }
+
+          $baseTag = $stableTags[0].Tag.Trim()
+          $nextPatch = $stableTags[0].Patch + 1
+          $date = (Get-Date).ToUniversalTime().ToString('yyyyMMdd')
+          $autoTag = "v$($stableTags[0].Major).$($stableTags[0].Minor).$nextPatch-auto.$date.$env:GITHUB_RUN_NUMBER"
+
+          "base_tag=$baseTag" >> $env:GITHUB_OUTPUT
+          "auto_tag=$autoTag" >> $env:GITHUB_OUTPUT
+          Write-Host "Latest formal tag: $baseTag"
+          Write-Host "Automatic pre-release tag: $autoTag"
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -27,21 +59,67 @@ jobs:
 
       - name: Build all packages
         shell: pwsh
-        run: .\scripts\build_windows_all.ps1
+        run: .\scripts\build_windows_all.ps1 -IncludeValidationData
 
       - name: Write package checksums
         shell: pwsh
         run: |
           $lines = Get-ChildItem .\dist\*.zip | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
-            "$($_.Name)  $hash"
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
           }
           $lines | Set-Content .\dist\SHA256SUMS.txt
 
-      - name: Upload Windows packages
+      - name: Upload release files for publishing
         uses: actions/upload-artifact@v4
         with:
-          name: SASDataViewer-Windows-${{ github.sha }}
-          path: dist/*
+          name: release-assets-${{ github.run_id }}
+          path: |
+            dist/SASDataViewer-Windows-x64.zip
+            dist/SASDataViewer-P21-Windows-x64.zip
+            dist/SASDataViewer-CDISC-Windows-x64.zip
+            dist/SASDataViewer-P21-CDISC-Windows-x64.zip
+            dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+
+  publish-prerelease:
+    name: Publish automatic pre-release
+    needs: build-windows
+    if: ${{ needs.build-windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-${{ github.run_id }}
+          path: dist
+
+      - name: Verify package checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Create GitHub pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_TAG: ${{ needs.build-windows.outputs.auto_tag }}
+          BASE_TAG: ${{ needs.build-windows.outputs.base_tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh release create "$AUTO_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET_SHA" \
+            --title "$AUTO_TAG" \
+            --notes "Automated Windows pre-release built from $TARGET_SHA. Base formal tag: $BASE_TAG. Complete Windows 11 acceptance before creating the formal release." \
+            --prerelease \
+            dist/SASDataViewer-Windows-x64.zip \
+            dist/SASDataViewer-P21-Windows-x64.zip \
+            dist/SASDataViewer-CDISC-Windows-x64.zip \
+            dist/SASDataViewer-P21-CDISC-Windows-x64.zip \
+            dist/SHA256SUMS.txt

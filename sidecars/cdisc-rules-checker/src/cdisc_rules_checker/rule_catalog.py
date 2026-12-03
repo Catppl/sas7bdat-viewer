@@ -18,7 +18,9 @@ def _text(value: object) -> str:
 
 
 def _key(value: object) -> str:
-    return "".join(character.casefold() for character in str(value) if character.isalnum())
+    return "".join(
+        character.casefold() for character in str(value) if character.isalnum()
+    )
 
 
 def _lookup(mapping: Mapping[str, Any] | None, *names: str) -> object:
@@ -31,7 +33,14 @@ def _lookup(mapping: Mapping[str, Any] | None, *names: str) -> object:
     return ""
 
 
-def _references(rule: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _version_matches(value: object, expected: str) -> bool:
+    normalized = _text(value).replace(".", "-").casefold()
+    return not normalized or normalized == expected.replace(".", "-").casefold()
+
+
+def _references(
+    rule: Mapping[str, Any], *, standard: str, standard_version: str
+) -> list[dict[str, Any]]:
     authorities = rule.get("authorities") or rule.get("Authorities") or []
     found: list[dict[str, Any]] = []
     if isinstance(authorities, list):
@@ -41,10 +50,19 @@ def _references(rule: Mapping[str, Any]) -> list[dict[str, Any]]:
             standards = _lookup(authority, "Standards", "standards")
             if not isinstance(standards, list):
                 continue
-            for standard in standards:
-                if not isinstance(standard, Mapping):
+            for standard_record in standards:
+                if not isinstance(standard_record, Mapping):
                     continue
-                references = _lookup(standard, "References", "references")
+                standard_name = _lookup(standard_record, "Name", "name")
+                standard_version_value = _lookup(standard_record, "Version", "version")
+                if (
+                    standard_name
+                    and _text(standard_name).casefold() != standard.casefold()
+                ):
+                    continue
+                if not _version_matches(standard_version_value, standard_version):
+                    continue
+                references = _lookup(standard_record, "References", "references")
                 if isinstance(references, list):
                     found.extend(
                         reference
@@ -57,7 +75,9 @@ def _references(rule: Mapping[str, Any]) -> list[dict[str, Any]]:
     if isinstance(raw, list):
         for item in raw:
             if isinstance(item, list):
-                found.extend(reference for reference in item if isinstance(reference, Mapping))
+                found.extend(
+                    reference for reference in item if isinstance(reference, Mapping)
+                )
             elif isinstance(item, Mapping):
                 found.append(dict(item))
     return found
@@ -168,7 +188,9 @@ class RuleCatalog:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             return cls.empty(f"Unable to read rule catalog: {error}")
-        raw_entries = payload.get("entries") if isinstance(payload, Mapping) else payload
+        raw_entries = (
+            payload.get("entries") if isinstance(payload, Mapping) else payload
+        )
         if not isinstance(raw_entries, list):
             return cls.empty("Rule catalog must contain an entries array.")
         try:
@@ -193,9 +215,25 @@ class RuleCatalog:
     ) -> RuleCatalog:
         entries: list[RuleCatalogEntry] = []
         for rule in rules:
-            refs = _references(rule)
+            refs = _references(
+                rule, standard=standard, standard_version=standard_version
+            )
             if not refs:
                 refs = [{}]
+            expanded_refs: list[dict[str, Any]] = []
+            for reference in refs:
+                citations = _lookup(reference, "Citations", "citations")
+                if isinstance(citations, list) and citations:
+                    for citation in citations:
+                        if not isinstance(citation, Mapping):
+                            continue
+                        expanded = dict(reference)
+                        expanded.update(citation)
+                        expanded_refs.append(expanded)
+                    if not expanded_refs:
+                        expanded_refs.append(reference)
+                else:
+                    expanded_refs.append(reference)
             entries.extend(
                 RuleCatalogEntry.from_rule(
                     rule,
@@ -205,7 +243,7 @@ class RuleCatalog:
                     rules_sha256=rules_sha256,
                     reference=reference,
                 )
-                for reference in refs
+                for reference in expanded_refs
             )
         return cls(entries)
 

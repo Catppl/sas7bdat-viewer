@@ -71,9 +71,12 @@ class SidecarIsolationTests(unittest.TestCase):
         (p21 / "_internal" / "runtime.dll").write_bytes(b"runtime")
 
         cdisc = root / "CdiscRulesChecker"
-        (cdisc / "_internal").mkdir(parents=True)
+        (cdisc / "_internal" / "resources").mkdir(parents=True)
         (cdisc / "CdiscRulesChecker.exe").write_bytes(b"cdisc-sidecar")
         (cdisc / "_internal" / "runtime.dll").write_bytes(b"runtime")
+        (cdisc / "_internal" / "resources" / "core-rule-catalog.json").write_text(
+            '{"catalog_version": 1, "entries": []}\n', encoding="utf-8"
+        )
 
         core = root / "core"
         rules = core / "resources" / "cache"

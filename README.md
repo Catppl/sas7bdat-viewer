@@ -541,7 +541,7 @@ CDISC Rules Checker 是另一个独立 lazy side-car，不属于 P21 Issue Explo
 
 只有 Windows 扩展包同时包含经过验证的 side-car executable、CORE、可移植 Python 3.12 runtime、批准的 rules/cache，以及通过 SHA-256 校验的 manifest 时，`Tools > CDISC Rules Check` 才会显示。普通基础版和仅 P21 版不会显示该入口。用户点击入口前不启动 side-car；点击 `Run Validation` 前不启动 CORE/PostgreSQL worker。
 
-Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。第二阶段支持核对整套 study 源文件后定位到已打开或自动打开的具体数据集记录。源文件已变化、记录号不可核实或问题属于 dataset-level 时会保留问题明细并说明无法定位。Define-XML 保持可选，未提供时不阻止运行，但依赖 Define-XML 的规则可能被 CORE 标记为 SKIPPED 或 NOT APPLICABLE。详细范围和验收边界见 [CDISC Rules Checker 第二阶段更新计划](docs/plans/cdisc-rules-checker-phase-2-plan.md)。
+Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。结果表会给 `Message` 列更宽的初始空间，因为规则消息通常是最长的审阅内容；用户仍可拖动列边界调整宽度，长消息不会被静默截断，可通过水平滚动完整查看。运行 metadata 默认折叠，以保留结果表的垂直空间；SDTMIG 表格和选中条目详情之间可用垂直分隔条调整大小，未匹配提示保持简洁且不遮挡结果控件。另有独立的 `Save Enhanced XLSX...`，它在原生 CORE 工作簿副本上增加 `SDTMIG Content` tab，并从三个结果 tab 的 CORE ID 链接到对应内容；原生 XLSX 不被修改。第二阶段支持核对整套 study 源文件后定位到已打开或自动打开的具体数据集记录。源文件已变化、记录号不可核实或问题属于 dataset-level 时会保留问题明细并说明无法定位。Define-XML 保持可选，未提供时不阻止运行，但依赖 Define-XML 的规则可能被 CORE 标记为 SKIPPED 或 NOT APPLICABLE。详细范围和验收边界见 [CDISC Rules Checker 第二阶段更新计划](docs/plans/cdisc-rules-checker-phase-2-plan.md)。
 
 ## 用户使用说明
 
@@ -808,6 +808,14 @@ v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d
 
 上述目录属于程序发布内容，应随项目版本管理并进入发布包。`requirements.txt` 必须来自批准的 CORE v1.0.0，不要在打包前临时升级其中版本。用户收到 ZIP 后不需要看到或准备这个目录。
 
+CDISC 包同时永久包含 CORE ID 到 SDTMIG 的本地 catalog：
+
+```text
+sidecars\cdisc-rules-checker\resources\core-rule-catalog.json
+```
+
+它会被打包到 `cdisc-sidecar\_internal\resources\core-rule-catalog.json`，并通过 manifest 以明确的 `--rule-catalog` 路径传给 CDISC Rules Checker。该文件与 `RULES_REVISION.txt` 及 rules cache 的 SHA-256 绑定；更新 CORE 或 rules/cache 时必须重新生成并和对应版本一起提交。缺少该文件时，CDISC side-car 构建会直接失败，不再静默生成没有 SDTMIG 内容的包。
+
 准备完成后，CDISC-only 日常打包只需：
 
 ```powershell
@@ -855,16 +863,28 @@ dist\SASDataViewer-P21-CDISC-Windows-x64.zip
 
 其中 Base 和 P21-only 在多个组合命令中可能会被重新生成并覆盖；如果需要四个唯一发布包，直接使用 `build_windows_all.ps1`。
 
+#### ETFL 验证数据
+
+项目在 `validation_data\etfl` 中保留了来自 siera 的 ETFL 验证数据，包含 `adam`、`metadata` 和 `reference` 三层目录。来源、固定 commit 和许可证见 [validation_data/etfl/SOURCE.md](validation_data/etfl/SOURCE.md)。本地普通发布包默认不包含这批约 37 MB 的验证数据；制作验证包时显式添加：
+
+```powershell
+.\scripts\build_windows_all.ps1 -IncludeValidationData
+```
+
+该开关只对 `build_windows_all.ps1` 有效，并且只把数据放入最完整的 `SASDataViewer-P21-CDISC-Windows-x64.zip`；Base、P21-only 和 CDISC-only 三个包不包含这批数据。数据会以只读文件形式放在解压后程序目录的 `validation_data\etfl` 下，用户可以直接打开其中的 XPT 文件。该数据仅用于软件验证，不代表项目临床数据。
+
 #### GitHub Actions 自动构建
 
-仓库中的 `.github/workflows/windows-build.yml` 会在 push 到 `main` 后自动启动 Windows 构建，也可以在 GitHub 的 **Actions > Windows Packages > Run workflow** 手动启动。工作流会：
+仓库中的 `.github/workflows/windows-build.yml` 会在 push 到 `main` 后自动启动 Windows 构建和候选发布，不需要用户手动触发。工作流会：
 
 1. 在 GitHub Windows runner 上准备 64 位 Python 3.12。
 2. 执行现有的 `scripts\build_windows_all.ps1`，不绕过 Ruff、单元测试、PyInstaller 或 sidecar manifest/hash 校验。
 3. 生成 Base、P21-only、CDISC-only 和 P21 + CDISC 四个 ZIP。
-4. 计算并上传 `SHA256SUMS.txt`。
+4. 从 GitHub 读取最新正式 SemVer tag（例如 `v0.90.02`），自动生成类似 `v0.90.3-auto.20261203.42` 的 Pre-release tag。
+5. 使用 `-IncludeValidationData` 将 ETFL 验证数据只放入最完整的 P21 + CDISC 自动发布包。
+6. 计算 `SHA256SUMS.txt`，并把四个 ZIP 分别作为 GitHub Release assets 上传。
 
-构建完成后，在对应 workflow run 的 **Artifacts** 区域下载 `SASDataViewer-Windows-<commit-sha>`。该 artifact 是构建产物，不等同于 Windows 11 实机验收；发布前仍需按照 [Windows 验收清单](docs/windows-acceptance.md) 在目标 Windows 11 环境验证。
+构建完成后，在 GitHub **Releases** 页面可以分别下载四个 ZIP 和 `SHA256SUMS.txt`。Actions Artifact 仅用于构建过程传递文件，不作为最终用户下载入口。自动创建的版本带有 `-auto` 并标记为 Pre-release；完成 [Windows 验收清单](docs/windows-acceptance.md) 后，再由用户手动创建不带 `-auto` 的正式版本。若仓库没有正式的 `vMAJOR.MINOR.PATCH` tag，workflow 会停止并提示先创建初始版本，不会猜测版本号。
 
 包装脚本会优先用 Windows `py -3.12` 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。如果现有 `.venv` 不是 Python 3.12，可执行：
 

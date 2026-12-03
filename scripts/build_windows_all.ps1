@@ -1,5 +1,6 @@
 param(
-    [switch]$RecreateVenv
+    [switch]$RecreateVenv,
+    [switch]$IncludeValidationData
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,6 +12,9 @@ Set-Location $RepositoryRoot
 $BuildArguments = @{ IncludeP21 = $true }
 if ($RecreateVenv) {
     $BuildArguments["RecreateVenv"] = $true
+}
+if ($IncludeValidationData) {
+    $BuildArguments["IncludeValidationData"] = $true
 }
 & (Join-Path $PSScriptRoot "build_windows_cdisc.ps1") @BuildArguments
 
@@ -55,6 +59,32 @@ finally {
     if (Test-Path $ScratchRoot) {
         Remove-Item -Recurse -Force $ScratchRoot
     }
+}
+
+if ($IncludeValidationData) {
+    $ValidationSource = Join-Path $RepositoryRoot "validation_data\etfl"
+    if (-not (Test-Path $ValidationSource -PathType Container)) {
+        throw "Missing validation_data\etfl. Add the pinned ETFL validation corpus before using -IncludeValidationData."
+    }
+    $ValidationDestination = Join-Path $BundleDirectory "validation_data\etfl"
+    if (Test-Path $ValidationDestination) {
+        Remove-Item -Recurse -Force $ValidationDestination
+    }
+    New-Item -ItemType Directory -Path (Split-Path $ValidationDestination) -Force | Out-Null
+    Copy-Item -Path $ValidationSource -Destination $ValidationDestination -Recurse
+
+    & $VenvPython $P21BundleVerifier verify `
+        --viewer-bundle $BundleDirectory --edition p21
+    & $VenvPython $CdiscBundleVerifier verify `
+        --viewer-bundle $BundleDirectory --edition cdisc
+
+    $CombinedArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-P21-CDISC-Windows-x64.zip"
+    if (Test-Path $CombinedArchivePath) {
+        Remove-Item -Force $CombinedArchivePath
+    }
+    Compress-Archive -Path $BundleDirectory `
+        -DestinationPath $CombinedArchivePath -CompressionLevel Optimal
+    Write-Host "ETFL validation data included only in $CombinedArchivePath"
 }
 
 $Archives = @(

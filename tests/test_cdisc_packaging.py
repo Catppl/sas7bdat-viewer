@@ -25,9 +25,12 @@ class CdiscPackagingTests(unittest.TestCase):
         (viewer / "_internal").mkdir(parents=True)
         (viewer / "SASDataViewer.exe").write_bytes(b"viewer")
         sidecar = root / "CdiscRulesChecker"
-        (sidecar / "_internal").mkdir(parents=True)
+        (sidecar / "_internal" / "resources").mkdir(parents=True)
         (sidecar / "CdiscRulesChecker.exe").write_bytes(b"sidecar-v1")
         (sidecar / "_internal" / "runtime.dll").write_bytes(b"runtime")
+        (sidecar / "_internal" / "resources" / "core-rule-catalog.json").write_text(
+            '{"catalog_version": 1, "entries": []}\n', encoding="utf-8"
+        )
         core = root / "core"
         rules = core / "resources" / "cache"
         rules.mkdir(parents=True)
@@ -60,6 +63,22 @@ class CdiscPackagingTests(unittest.TestCase):
             self.assertEqual(len(value["rules_sha256"]), 64)
             self.assertIn("--core-root", value["arguments"])
             self.assertIn("--core-python", value["arguments"])
+            self.assertIn("--rule-catalog", value["arguments"])
+            self.assertTrue(
+                (
+                    viewer
+                    / "_internal/cdisc-sidecar/_internal/resources/core-rule-catalog.json"
+                ).is_file()
+            )
+
+    def test_stage_rejects_sidecar_without_permanent_rule_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            viewer, sidecar, core, runtime, rules = self._bundles(Path(temporary))
+            (sidecar / "_internal" / "resources" / "core-rule-catalog.json").unlink()
+            with self.assertRaisesRegex(ValueError, "permanent CORE rule catalog"):
+                cdisc_bundle.stage_cdisc_sidecar(
+                    viewer, sidecar, core, runtime, rules, "approved-r1"
+                )
 
     def test_modified_executable_or_rules_fails_verification(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
