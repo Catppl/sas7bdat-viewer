@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QSplitter,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -70,7 +71,6 @@ class VariablesPanel(QWidget):
                 item.data(0, Qt.UserRole)
             )
         )
-        layout.addWidget(self.displayed_tree, 1)
         self.all_toggle = QToolButton()
         self.all_toggle.setCheckable(True)
         self.all_toggle.setChecked(False)
@@ -94,7 +94,28 @@ class VariablesPanel(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         for section in range(1, 5):
             header.setSectionResizeMode(section, QHeaderView.Interactive)
-        layout.addWidget(self.all_tree, 1)
+
+        displayed_box = QWidget()
+        displayed_layout = QVBoxLayout(displayed_box)
+        displayed_layout.setContentsMargins(0, 0, 0, 0)
+        displayed_layout.addWidget(self.displayed_tree)
+
+        all_box = QWidget()
+        all_layout = QVBoxLayout(all_box)
+        all_layout.setContentsMargins(0, 0, 0, 0)
+        all_layout.setSpacing(4)
+        all_layout.addWidget(self.all_toggle)
+        all_layout.addWidget(self.all_tree, 1)
+
+        self.splitter = QSplitter(Qt.Vertical)
+        self.splitter.setObjectName("variablesPanelSplitter")
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(6)
+        self.splitter.addWidget(displayed_box)
+        self.splitter.addWidget(all_box)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 1)
+        layout.addWidget(self.splitter, 1)
         self._update_labels()
 
     def set_dataset(
