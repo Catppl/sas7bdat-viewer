@@ -1,0 +1,47 @@
+name: Windows Packages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build four Windows packages
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Build all packages
+        shell: pwsh
+        run: .\scripts\build_windows_all.ps1
+
+      - name: Write package checksums
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem .\dist\*.zip | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+            "$($_.Name)  $hash"
+          }
+          $lines | Set-Content .\dist\SHA256SUMS.txt
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: SASDataViewer-Windows-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

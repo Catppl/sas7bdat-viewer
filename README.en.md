@@ -452,6 +452,17 @@ Command-to-package mapping:
 
 Base and P21-only may be regenerated and overwritten by combination builds. Use `build_windows_all.ps1` when all four unique release packages are required.
 
+#### GitHub Actions automatic build
+
+The repository workflow at `.github/workflows/windows-build.yml` starts automatically after a push to `main`. It can also be started manually from **Actions > Windows Packages > Run workflow**. The workflow:
+
+1. Prepares 64-bit Python 3.12 on a GitHub Windows runner.
+2. Runs the existing `scripts\build_windows_all.ps1` without skipping Ruff, unit tests, PyInstaller, or side-car manifest/hash verification.
+3. Produces the Base, P21-only, CDISC-only, and P21 + CDISC ZIP files.
+4. Calculates and uploads `SHA256SUMS.txt`.
+
+After the run completes, download `SASDataViewer-Windows-<commit-sha>` from the run's **Artifacts** section. This artifact is a build output, not Windows 11 acceptance evidence; release validation must still follow the [Windows acceptance checklist](docs/windows-acceptance.md) on the target Windows 11 environment.
+
 The script accepts any Python 3.11+ interpreter without hard-coding a patch version:
 
 ```powershell

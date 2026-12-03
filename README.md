@@ -855,6 +855,17 @@ dist\SASDataViewer-P21-CDISC-Windows-x64.zip
 
 其中 Base 和 P21-only 在多个组合命令中可能会被重新生成并覆盖；如果需要四个唯一发布包，直接使用 `build_windows_all.ps1`。
 
+#### GitHub Actions 自动构建
+
+仓库中的 `.github/workflows/windows-build.yml` 会在 push 到 `main` 后自动启动 Windows 构建，也可以在 GitHub 的 **Actions > Windows Packages > Run workflow** 手动启动。工作流会：
+
+1. 在 GitHub Windows runner 上准备 64 位 Python 3.12。
+2. 执行现有的 `scripts\build_windows_all.ps1`，不绕过 Ruff、单元测试、PyInstaller 或 sidecar manifest/hash 校验。
+3. 生成 Base、P21-only、CDISC-only 和 P21 + CDISC 四个 ZIP。
+4. 计算并上传 `SHA256SUMS.txt`。
+
+构建完成后，在对应 workflow run 的 **Artifacts** 区域下载 `SASDataViewer-Windows-<commit-sha>`。该 artifact 是构建产物，不等同于 Windows 11 实机验收；发布前仍需按照 [Windows 验收清单](docs/windows-acceptance.md) 在目标 Windows 11 环境验证。
+
 包装脚本会优先用 Windows `py -3.12` 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。如果现有 `.venv` 不是 Python 3.12，可执行：
 
 ```powershell
