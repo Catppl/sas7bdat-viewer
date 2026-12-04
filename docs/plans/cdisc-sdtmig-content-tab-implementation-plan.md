@@ -213,6 +213,119 @@ Still pending are Windows 11 packaging, real CORE validation, and manual
 synthetic-data acceptance on the target machine. Automated tests do not claim
 those acceptance levels.
 
+### Acceptance record — 2026-12-04
+
+- **Updated:** The GitHub Actions automatically generated CDISC ZIP was
+  downloaded, fully extracted, and used on Windows.
+- **Result:** The CDISC package started and operated normally; no blocking issue
+  was observed during this user smoke acceptance.
+- **Reason for recording:** This provides real target-machine evidence for the
+  CDISC package while keeping package-level acceptance traceable in the same
+  construction plan as the implementation decisions.
+- **Scope limit:** This does not confirm Base, P21-only, or P21 + CDISC package
+  acceptance, full real CORE validation, or completion of every Windows
+  acceptance checklist item.
+
+### Follow-up issue — 2026-12-04
+
+- **Observed:** After running validation on an XPT dataset, the user selected
+  `Save Enhanced XLSX...`, but the exported workbook did not contain the
+  `SDTMIG Content` worksheet or its metadata.
+- **Expected:** Enhanced XLSX must always be a copy of the native workbook with
+  the SDTMIG Content worksheet added, even when individual CORE IDs have no
+  matching local metadata; unmatched rows should be shown as `NOT MAPPED`.
+- **Status:** Investigation and fix pending. This is separate from the
+  confirmed CDISC package startup/user smoke acceptance above.
+- **Initial scope:** Check the XPT-specific native workbook path, Enhanced XLSX
+  export invocation, packaged `openpyxl` availability, and catalog/result
+  hand-off before changing validation or native report behavior.
+
+[2026-12-04 luna5.6 high] **Investigation and implementation update**
+
+- **Root cause:** `ResultExplorer` did not update the enabled state of
+  `Save Enhanced XLSX...` according to whether the current run actually
+  produced a native XLSX report. When `native_report_paths` did not contain an
+  `.xlsx` file, the button could remain clickable while `save_enhanced_xlsx()`
+  silently returned after failing to find the source. This could mask an
+  XPT/SAS7BDAT report-path problem and make the user believe that an enhanced
+  file had been exported while opening an old or native workbook instead. The
+  exporter also did not reopen the saved artifact to verify that
+  `SDTMIG Content` was present.
+- **Changes:**
+  1. Enable the native XLSX and Enhanced XLSX buttons from the current
+     `.xlsx` report path; show a clear error when the native XLSX is missing
+     instead of returning silently.
+  2. Write Enhanced XLSX to a temporary file, create `SDTMIG Content`, add the
+     CORE ID links, reopen the file to verify the worksheet, and only then
+     replace the destination. This prevents incomplete output artifacts.
+  3. Keep the native XLSX unchanged; when no SDTMIG metadata matches, retain
+     the worksheet and write `NOT MAPPED` without changing CORE validation
+     results or the catalog lookup contract.
+- **Current status:** Source changes and automated regression coverage are
+  complete. Windows 11 target-machine retesting is still pending, so the
+  original issue's Windows verification boundary remains open.
+- **Tests:** Added a UI export regression test using the XPT input path,
+  confirming that the output workbook contains `SDTMIG Content`; added tests
+  for disabling both export buttons when no native XLSX exists and retaining
+  the worksheet when the catalog has no match. Ten focused Result Explorer
+  tests passed. The complete CDISC side-car suite passed 56 tests, with one
+  real CORE integration test skipped under its existing environment
+  precondition. Ruff, compileall, and `git diff --check` also passed.
+- **Verification boundary:** A real XPT/SAS7BDAT run has not yet been repeated
+  on Windows 11 to open the resulting Enhanced XLSX. The real CORE integration
+  test still requires `CORE_ROOT`, `CORE_PYTHON`, and its fixture.
+
+### Follow-up issue — SAS7BDAT validation may appear hung on another Windows PC — 2026-12-04
+
+- **Observed:** During CDISC validation of a SAS7BDAT study on another
+  Windows computer, the run repeatedly appeared to hang and the application
+  became difficult or impossible to interact with. This has not yet been
+  reproduced or confirmed as either a CORE process stall or a Qt UI-thread
+  stall.
+- **Expected:** Validation should remain visibly active while CORE is running;
+  the window should continue repainting, show elapsed/progress state, and
+  allow the user to cancel or inspect diagnostics. A slow SAS7BDAT validation
+  must not be presented as an unresponsive application.
+- **Status:** Recorded for diagnosis; no code change is authorized by this
+  record. The issue remains open until a reproducible trace identifies the
+  blocking stage and a regression test is added.
+- **Why this is separate:** The previous Windows acceptance only confirmed
+  that the automatically generated CDISC package started and operated in a
+  smoke test. It did not establish that a full SAS7BDAT CORE run remains
+  responsive on every target machine.
+- **Diagnostic scope:** Check the worker/thread boundary, CORE subprocess
+  stdout/stderr draining, progress-signal frequency, result/catalog parsing
+  after process completion, SAS7BDAT-versus-XPT input paths, and packaged
+  runtime/antivirus/path-permission differences. Do not change CORE rules or
+  native report behavior as a workaround.
+- **Evidence required for implementation:** run timestamp and selected input
+  type, last visible domain/progress message, whether CPU usage and the CORE
+  child process continue, cancellation result, and the local run diagnostics
+  or stderr log. A fix must include a stable automated regression test for the
+  identified blocking condition plus a Windows synthetic-data acceptance
+  check.
+
+### Future architecture item — standalone CDISC application — 2026-12-04
+
+- **Requested direction:** In a later phase, package CDISC Rules Checker as an
+  independent Windows application instead of loading it as a SASDataViewer
+  sidecar.
+- **Current status:** Recorded for future planning only; not started and not
+  approved for implementation in the current phase.
+- **Reason:** A standalone app could have an independent release cadence,
+  runtime, CORE resources, validation workspace, diagnostics, and acceptance
+  cycle without coupling CDISC packaging to the main Viewer package.
+- **Compatibility constraint:** Until a separate migration plan is approved,
+  preserve the current sidecar behavior, lazy loading, manifest/SHA-256/IPC
+  checks, native CORE reports, and the existing Base, P21-only, CDISC-only,
+  and combined package contracts.
+- **Planning scope for a future phase:** define the standalone executable and
+  data-directory layout, configuration and version ownership, dataset-folder
+  handoff, result/report export, update and rollback strategy, Windows file
+  association expectations, security boundary, and migration/compatibility
+  tests. The future plan must also state whether the standalone app remains
+  usable without SASDataViewer and how the Viewer launches or links to it.
+
 ### Test requirements
 
 Unit tests must cover:

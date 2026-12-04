@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
 from copy import copy
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -57,14 +58,47 @@ def export_enhanced_xlsx(
         )
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, destination)
-    workbook = load_workbook(destination)
-    if SHEET_NAME in workbook.sheetnames:
-        del workbook[SHEET_NAME]
-    content_sheet = workbook.create_sheet(SHEET_NAME)
-    row_by_core_id = _write_catalog_sheet(content_sheet, result=result, catalog=catalog)
-    _add_core_links(workbook, row_by_core_id)
-    workbook.save(destination)
+    temporary_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix=f".{destination.stem}-",
+            suffix=destination.suffix,
+            dir=destination.parent,
+            delete=False,
+        ) as temporary:
+            temporary_name = temporary.name
+        temporary_path = Path(temporary_name)
+        shutil.copy2(source, temporary_path)
+        workbook = load_workbook(temporary_path)
+        try:
+            if SHEET_NAME in workbook.sheetnames:
+                del workbook[SHEET_NAME]
+            content_sheet = workbook.create_sheet(SHEET_NAME)
+            row_by_core_id = _write_catalog_sheet(
+                content_sheet,
+                result=result,
+                catalog=catalog,
+            )
+            _add_core_links(workbook, row_by_core_id)
+            workbook.save(temporary_path)
+        finally:
+            workbook.close()
+
+        # Verify the saved artifact, not just the in-memory workbook. This
+        # catches stale/partial output and makes the Enhanced XLSX contract
+        # explicit for packaged Windows runs.
+        verified = load_workbook(temporary_path, read_only=True)
+        try:
+            if SHEET_NAME not in verified.sheetnames:
+                raise RuntimeError(
+                    f"Enhanced workbook was saved without the {SHEET_NAME!r} sheet."
+                )
+        finally:
+            verified.close()
+        temporary_path.replace(destination)
+    finally:
+        if temporary_name is not None:
+            Path(temporary_name).unlink(missing_ok=True)
 
 
 def _write_catalog_sheet(

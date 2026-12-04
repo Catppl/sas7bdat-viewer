@@ -161,9 +161,7 @@ class ResultExplorer(QWidget):
         self.result_tabs.addTab(self.rules_table, "Rules Report")
         self.result_tabs.addTab(self.summary_table, "Issue Summary")
         self.result_tabs.addTab(details_page, "Issue Details")
-        self.catalog_tab_index = self.result_tabs.addTab(
-            catalog_page, "SDTMIG Content"
-        )
+        self.catalog_tab_index = self.result_tabs.addTab(catalog_page, "SDTMIG Content")
         layout.addWidget(self.result_tabs, 1)
 
         export_row = QHBoxLayout()
@@ -291,6 +289,13 @@ class ResultExplorer(QWidget):
             return
         source = self._native_report_path(".xlsx")
         if source is None:
+            QMessageBox.critical(
+                self,
+                "Enhanced XLSX Export Failed",
+                "This validation did not produce a native XLSX report. "
+                "Run validation again with XLSX output available; the native "
+                "JSON report remains available.",
+            )
             return
         destination, _ = QFileDialog.getSaveFileName(
             self,
@@ -307,7 +312,13 @@ class ResultExplorer(QWidget):
                 result=self.result,
                 catalog=self.rule_catalog,
             )
-        except (BadZipFile, InvalidFileException, OSError, ValueError, RuntimeError) as error:
+        except (
+            BadZipFile,
+            InvalidFileException,
+            OSError,
+            ValueError,
+            RuntimeError,
+        ) as error:
             QMessageBox.critical(
                 self,
                 "Enhanced XLSX Export Failed",
@@ -590,7 +601,9 @@ class ResultExplorer(QWidget):
                 outcome.core_id,
                 outcome.status.value,
                 ", ".join(
-                    sorted({issue.dataset for issue in outcome.issues}, key=str.casefold)
+                    sorted(
+                        {issue.dataset for issue in outcome.issues}, key=str.casefold
+                    )
                 ),
                 outcome.message,
                 outcome.skip_reason,
@@ -674,7 +687,9 @@ class ResultExplorer(QWidget):
             for path in (self.result.native_report_paths if self.result else ())
         }
         self.export_json_button.setEnabled(".json" in suffixes)
-        self.export_xlsx_button.setEnabled(".xlsx" in suffixes)
+        has_native_xlsx = ".xlsx" in suffixes
+        self.export_xlsx_button.setEnabled(has_native_xlsx)
+        self.export_enhanced_xlsx_button.setEnabled(has_native_xlsx)
         self.export_diagnostics_button.setEnabled(
             bool(self.result and self.result.run_dir)
         )

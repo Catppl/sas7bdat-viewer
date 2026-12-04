@@ -2,6 +2,15 @@
 
 在 64 位 Windows 10/11 和最终发布的 `SASDataViewer.exe` 上执行。
 
+## Recorded acceptance results
+
+### 2026-12-04 — GitHub automatic CDISC package
+
+- **Package:** GitHub Actions 自动生成的 CDISC 压缩包。
+- **Action:** 在 Windows 上下载并完整解压后直接使用。
+- **Result:** CDISC 版本可以正常启动和使用，当前未发现阻塞问题。
+- **Scope:** 这是 CDISC 包的实际用户验收记录；不代表 Base、P21-only、组合包或完整真实 CORE/Windows 验收已经完成。
+
 1. 打开一个代表性的 SDTM/ADaM `.sas7bdat`，核对 row count、变量名、label、type、length、format 和若干日期/特殊 missing 显示。
 2. 加载完成后，在 SAS 中覆盖源文件；随后删除并重新生成源文件。两项操作都必须成功，旧 Tab 仍显示其临时快照。
 3. 同时打开至少三个数据集，切换/关闭 Tab，并确认关闭后对应 `%LOCALAPPDATA%\ClinicalDataViewer\temp` 子目录消失。

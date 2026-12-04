@@ -7,6 +7,7 @@ import unittest
 import zipfile
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 from PySide6.QtCore import Qt
@@ -52,7 +53,10 @@ class ResultExplorerTests(unittest.TestCase):
                 self.assertEqual(
                     explorer.details_table.horizontalHeaderItem(2).text(), "Message"
                 )
-                self.assertEqual(explorer.details_table.item(0, 2).text(), "DTHFL is not equal to Y or empty.")
+                self.assertEqual(
+                    explorer.details_table.item(0, 2).text(),
+                    "DTHFL is not equal to Y or empty.",
+                )
                 self.assertEqual(explorer.catalog_table.rowCount(), 4)
                 self.assertFalse(explorer.metadata_toggle.isChecked())
                 self.assertEqual(explorer.catalog_splitter.count(), 2)
@@ -136,7 +140,9 @@ class ResultExplorerTests(unittest.TestCase):
         finally:
             explorer.close()
 
-    def test_synthetic_long_unicode_message_and_no_match_state_are_visible(self) -> None:
+    def test_synthetic_long_unicode_message_and_no_match_state_are_visible(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result = self._result(Path(directory))
             long_message = "日文メッセージ / guidance — " * 80
@@ -150,14 +156,88 @@ class ResultExplorerTests(unittest.TestCase):
                     ),
                 ),
             )
-            explorer = ResultExplorer(rule_catalog=RuleCatalog.empty("fixture mismatch"))
+            explorer = ResultExplorer(
+                rule_catalog=RuleCatalog.empty("fixture mismatch")
+            )
             try:
                 explorer.set_result(result)
                 self.assertEqual(explorer.rules_table.item(0, 3).text(), long_message)
-                self.assertEqual(explorer.catalog_status.text(), "No matching SDTMIG metadata")
+                self.assertEqual(
+                    explorer.catalog_status.text(), "No matching SDTMIG metadata"
+                )
                 self.assertIn("fixture mismatch", explorer.catalog_status.toolTip())
                 self.assertTrue(explorer.export_xlsx_button.isEnabled())
                 self.assertTrue(explorer.export_enhanced_xlsx_button.isEnabled())
+            finally:
+                explorer.close()
+
+    def test_xpt_result_exports_enhanced_workbook_through_ui(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self._result(root)
+            source = root / "core-report.xlsx"
+            workbook = Workbook()
+            workbook.active.title = "Rules Report"
+            workbook.active.append(["CORE ID", "Status", "Message"])
+            workbook.active.append(["CORE-000006", "ISSUE REPORTED", "DTHFL issue"])
+            workbook.save(source)
+            result = replace(result, native_report_paths=(source,))
+            destination = root / "xpt-enhanced.xlsx"
+            explorer = ResultExplorer(rule_catalog=RuleCatalog.load(CATALOG_FIXTURE))
+            try:
+                explorer.set_result(result)
+                self.assertTrue(explorer.export_xlsx_button.isEnabled())
+                self.assertTrue(explorer.export_enhanced_xlsx_button.isEnabled())
+                with patch(
+                    "cdisc_rules_checker.ui.result_explorer.QFileDialog.getSaveFileName",
+                    return_value=(str(destination), "Excel report (*.xlsx)"),
+                ):
+                    explorer.save_enhanced_xlsx()
+                self.assertTrue(destination.is_file())
+                enhanced = load_workbook(destination, read_only=True)
+                try:
+                    self.assertIn("SDTMIG Content", enhanced.sheetnames)
+                finally:
+                    enhanced.close()
+            finally:
+                explorer.close()
+
+    def test_enhanced_xlsx_keeps_content_tab_when_catalog_has_no_match(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self._result(root)
+            source = root / "core-report.xlsx"
+            workbook = Workbook()
+            workbook.active.title = "Rules Report"
+            workbook.active.append(["CORE ID", "Status", "Message"])
+            workbook.active.append(["CORE-UNICODE", "ISSUE REPORTED", "message"])
+            workbook.save(source)
+            destination = root / "unmapped-enhanced.xlsx"
+            export_enhanced_xlsx(
+                source,
+                destination,
+                result=result,
+                catalog=RuleCatalog.empty("fixture catalog does not match"),
+            )
+            enhanced = load_workbook(destination, read_only=True)
+            try:
+                self.assertIn("SDTMIG Content", enhanced.sheetnames)
+                self.assertEqual(enhanced["SDTMIG Content"]["G2"].value, "NOT MAPPED")
+            finally:
+                enhanced.close()
+
+    def test_enhanced_export_is_disabled_without_native_xlsx(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            result = self._result(Path(directory))
+            result = replace(
+                result,
+                native_report_paths=(result.native_report_paths[0],),
+            )
+            explorer = ResultExplorer()
+            try:
+                explorer.set_result(result)
+                self.assertFalse(explorer.export_xlsx_button.isEnabled())
+                self.assertFalse(explorer.export_enhanced_xlsx_button.isEnabled())
             finally:
                 explorer.close()
 
@@ -178,7 +258,9 @@ class ResultExplorerTests(unittest.TestCase):
                 self.assertEqual(location[2], 1)
                 self.assertEqual(location[5], "DTHFL")
                 events: list[tuple[object, ...]] = []
-                explorer.record_location_requested.connect(lambda *args: events.append(args))
+                explorer.record_location_requested.connect(
+                    lambda *args: events.append(args)
+                )
                 explorer._detail_double_clicked(0, 1)
                 self.assertEqual(events, [tuple(location)])
             finally:
