@@ -305,6 +305,73 @@ those acceptance levels.
   identified blocking condition plus a Windows synthetic-data acceptance
   check.
 
+### [2026-12-04 luna5.6 high] Investigation update — validation and report-generation responsiveness
+
+- **New observation:** Follow-up discussion narrowed the visible delay. SAS7BDAT
+  loading itself is generally progressing normally; the longer quiet period is
+  usually during CORE rule validation, followed by an apparent `No response`
+  state while the JSON report is being generated or handed back to the Viewer.
+  This is still a code-level diagnosis and has not been confirmed by a Windows
+  debugger or a reproducible production-data trace.
+- **Likely validation-stage cause:** the SQL validation entry point iterates
+  through rules sequentially. Each rule can iterate through all uploaded
+  datasets and execute one or more large SQL scans, joins, variable expansions,
+  or result-evaluation queries. The existing process-pool block is disabled.
+  A single expensive rule can therefore leave the UI without a new message for
+  a long time even while the CORE child process is active.
+- **Progress-observability cause:** the current `percents` reporter emits a
+  value when a rule finishes, not while that rule is parsing, executing, or
+  evaluating. The Viewer consequently has no reliable current CORE ID, rule
+  index, or last-activity heartbeat during a long rule. The validation worker
+  remains on a background `QThread`, so this symptom is more consistent with
+  missing progress visibility and resource pressure than with a confirmed Qt
+  main-thread block.
+- **Likely report-generation cause:** the CORE command requests both JSON and
+  XLSX. JSON generation first materializes the complete summary, issue-detail,
+  and rules-report structures in memory and sorts the full issue-detail list,
+  then serializes the result. The current detail aggregation repeatedly builds
+  larger lists, which can amplify CPU and memory use for very large issue
+  sets. The parent side then reads the entire JSON into memory, normalizes all
+  issue records, and writes them into SQLite before it emits completion. A
+  large report can therefore cause paging or heavy disk I/O and make Windows
+  label the application as unresponsive even though the worker is still
+  processing.
+- **Progress-boundary cause:** the Viewer currently reports `90%` as one broad
+  `Normalizing CORE JSON results` phase. That label can include JSON parsing,
+  result normalization, and SQLite persistence; it does not distinguish those
+  operations from CORE's child-process JSON/XLSX generation. The user cannot
+  tell which operation is waiting from the current status text.
+- **Secondary UI risk:** after the worker completes, `ResultExplorer.refresh()`
+  scans all outcomes and issue records to rebuild the rules, summary, catalog,
+  and detail state. Very large result sets may therefore create a separate
+  short main-thread freeze after CORE has already finished. This must be
+  distinguished from a CORE validation delay by comparing the child-process
+  state and the final progress message.
+- **Immediate diagnostic evidence:** for each reproduction, retain the run
+  timestamp, selected format, last `core-stdout.log` line, current CORE ID or
+  rule percentage, child-process CPU/memory/disk activity, JSON/XLSX file sizes,
+  cancellation result, and the elapsed time for source hashing, CORE execution,
+  report generation, JSON parsing, SQLite persistence, and UI refresh. A log
+  ending at a rule message indicates validation or cleanup; a completed CORE
+  process with a large report indicates parsing/persistence; a delay only when
+  switching to Results indicates UI materialization.
+- **Recommended implementation order:**
+  1. add phase-specific status and a non-destructive heartbeat with current
+     rule, rule index, phase, last output time, and elapsed time;
+  2. record separate timings for CORE validation, JSON generation, XLSX
+     generation, JSON parsing, SQLite persistence, and result rendering;
+  3. optimize report aggregation and SQLite insertion without changing report
+     contents;
+  4. only after timing evidence, evaluate SQL/index improvements or controlled
+     rule parallelism. Do not enable the existing process-pool block without
+     proving database isolation, deterministic results, cancellation behavior,
+     and bounded memory use.
+- **Regression boundary:** no validation rule, native JSON/XLSX contract, or
+  source-data handling is changed by this investigation record. Any later fix
+  must add synthetic large-result tests, long-running-rule progress tests,
+  cancellation tests, JSON/XLSX equivalence checks, and a Windows 11 acceptance
+  run that demonstrates the window remains repaintable and actionable.
+
 ### Future architecture item — standalone CDISC application — 2026-12-04
 
 - **Requested direction:** In a later phase, package CDISC Rules Checker as an
