@@ -44,6 +44,8 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("p21-sidecar-manifest.json", script)
         self.assertIn("p21_bundle.py", script)
         self.assertIn("cdisc_rules_bundle.py", script)
+        self.assertIn("verify_windows_bundle.py", script)
+        self.assertIn('"SASDataViewer-P21-Windows-x64.zip"', script)
 
     def test_generic_bundle_residue_verifier_is_present(self) -> None:
         root = Path(__file__).resolve().parents[1]

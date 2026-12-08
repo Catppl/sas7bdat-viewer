@@ -25,6 +25,7 @@ $BundleDirectory = (Resolve-Path "dist\SASDataViewer").Path
 $VenvPython = (Resolve-Path ".venv\Scripts\python.exe").Path
 $P21BundleVerifier = (Resolve-Path "scripts\p21_bundle.py").Path
 $CdiscBundleVerifier = (Resolve-Path "scripts\cdisc_rules_bundle.py").Path
+$ResidueVerifier = (Resolve-Path "scripts\verify_windows_bundle.py").Path
 $ScratchRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
     "sasdataviewer-cdisc-only-" + [Guid]::NewGuid().ToString("N")
 )
@@ -97,6 +98,12 @@ foreach ($ArchiveName in $Archives) {
     $Archive = Join-Path (Resolve-Path "dist").Path $ArchiveName
     if (-not (Test-Path $Archive -PathType Leaf)) {
         throw "Expected release archive was not created: $ArchiveName"
+    }
+    if ($ArchiveName -in @(
+            "SASDataViewer-Windows-x64.zip",
+            "SASDataViewer-P21-Windows-x64.zip"
+        )) {
+        & $VenvPython $ResidueVerifier $Archive
     }
     $Info = Get-Item $Archive
     $Hash = Get-FileHash $Archive -Algorithm SHA256
