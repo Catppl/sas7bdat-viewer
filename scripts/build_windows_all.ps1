@@ -48,7 +48,7 @@ try {
     & $VenvPython $P21BundleVerifier verify `
         --viewer-bundle $CdiscOnlyBundle --edition base
     & $VenvPython $CdiscBundleVerifier verify `
-        --viewer-bundle $CdiscOnlyBundle --edition cdisc
+        --viewer-bundle $CdiscOnlyBundle
 
     if (Test-Path $CdiscArchivePath) {
         Remove-Item -Force $CdiscArchivePath
@@ -77,7 +77,7 @@ if ($IncludeValidationData) {
     & $VenvPython $P21BundleVerifier verify `
         --viewer-bundle $BundleDirectory --edition p21
     & $VenvPython $CdiscBundleVerifier verify `
-        --viewer-bundle $BundleDirectory --edition cdisc
+        --viewer-bundle $BundleDirectory
 
     $CombinedArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-P21-CDISC-Windows-x64.zip"
     if (Test-Path $CombinedArchivePath) {

@@ -172,7 +172,7 @@ if ($IncludeCdisc) {
         $CdiscStageArguments += @("--core-python-runtime", $ResolvedCdiscCorePythonRuntime)
     }
     & $VenvPython $CdiscBundleVerifier @CdiscStageArguments
-    & $VenvPython $CdiscBundleVerifier verify --viewer-bundle $BundleDirectory --edition cdisc
+    & $VenvPython $CdiscBundleVerifier verify --viewer-bundle $BundleDirectory
     if ($IncludeP21) {
         & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition p21
         $CdiscArchiveName = "SASDataViewer-P21-CDISC-Windows-x64.zip"

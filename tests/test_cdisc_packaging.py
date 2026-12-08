@@ -17,6 +17,13 @@ P21_SPEC = importlib.util.spec_from_file_location("p21_bundle_for_cdisc", P21_SC
 assert P21_SPEC is not None and P21_SPEC.loader is not None
 p21_bundle = importlib.util.module_from_spec(P21_SPEC)
 P21_SPEC.loader.exec_module(p21_bundle)
+RESIDUE_SCRIPT = Path(__file__).parents[1] / "scripts" / "verify_windows_bundle.py"
+RESIDUE_SPEC = importlib.util.spec_from_file_location(
+    "verify_windows_bundle_for_cdisc", RESIDUE_SCRIPT
+)
+assert RESIDUE_SPEC is not None and RESIDUE_SPEC.loader is not None
+residue_bundle = importlib.util.module_from_spec(RESIDUE_SPEC)
+RESIDUE_SPEC.loader.exec_module(residue_bundle)
 
 
 class CdiscPackagingTests(unittest.TestCase):
@@ -47,7 +54,7 @@ class CdiscPackagingTests(unittest.TestCase):
     def test_base_bundle_has_no_cdisc_sidecar(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             viewer, *_rest = self._bundles(Path(temporary))
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=False)
+            residue_bundle.verify_bundle(viewer)
 
     def test_stage_creates_traceable_hash_verified_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -55,7 +62,7 @@ class CdiscPackagingTests(unittest.TestCase):
             manifest = cdisc_bundle.stage_cdisc_sidecar(
                 viewer, sidecar, core, runtime, rules, "core-v1.0.0-approved"
             )
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+            cdisc_bundle.verify_bundle(viewer)
             value = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertTrue(value["validation_available"])
             self.assertEqual(value["protocol_version"], 1)
@@ -89,13 +96,13 @@ class CdiscPackagingTests(unittest.TestCase):
             packaged = viewer / "_internal" / "cdisc-sidecar"
             (packaged / "CdiscRulesChecker.exe").write_bytes(b"damaged")
             with self.assertRaisesRegex(ValueError, "executable.*SHA-256"):
-                cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+                cdisc_bundle.verify_bundle(viewer)
             (packaged / "CdiscRulesChecker.exe").write_bytes(b"sidecar-v1")
             (packaged / "_internal/core/resources/cache/rules.json").write_text(
                 '{"rules": ["changed"]}\n', encoding="utf-8"
             )
             with self.assertRaisesRegex(ValueError, "rules.*SHA-256"):
-                cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+                cdisc_bundle.verify_bundle(viewer)
 
     def test_managed_pip_bundle_excludes_python_and_pins_install_contract(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -109,7 +116,7 @@ class CdiscPackagingTests(unittest.TestCase):
                 "approved-r1",
                 runtime_mode="managed-pip",
             )
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+            cdisc_bundle.verify_bundle(viewer)
             value = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertEqual(value["runtime_mode"], "managed-pip")
             self.assertEqual(len(value["runtime_requirements_sha256"]), 64)
@@ -154,22 +161,22 @@ class CdiscPackagingTests(unittest.TestCase):
             (p21 / "_internal/runtime.dll").write_bytes(b"runtime")
 
             p21_bundle.verify_bundle(viewer, "base")
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=False)
+            residue_bundle.verify_bundle(viewer)
 
             p21_bundle.stage_p21_sidecar(viewer, p21)
             p21_bundle.verify_bundle(viewer, "p21")
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=False)
+            residue_bundle.verify_bundle(viewer)
 
             cdisc_bundle.stage_cdisc_sidecar(
                 viewer, sidecar, core, runtime, rules, "approved-r1"
             )
             p21_bundle.verify_bundle(viewer, "p21")
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+            cdisc_bundle.verify_bundle(viewer)
 
             (viewer / "_internal/p21-sidecar-manifest.json").unlink()
             shutil.rmtree(viewer / "_internal/p21-sidecar")
             p21_bundle.verify_bundle(viewer, "base")
-            cdisc_bundle.verify_bundle(viewer, expect_cdisc=True)
+            cdisc_bundle.verify_bundle(viewer)
 
 
 if __name__ == "__main__":

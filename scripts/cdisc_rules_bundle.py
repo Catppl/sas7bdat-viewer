@@ -199,14 +199,9 @@ def stage_cdisc_sidecar(
     return manifest
 
 
-def verify_bundle(viewer_bundle: Path, *, expect_cdisc: bool) -> None:
+def verify_bundle(viewer_bundle: Path) -> None:
     internal = _viewer_internal(viewer_bundle)
     manifest = internal / MANIFEST_NAME
-    sidecar = internal / SIDECAR_DIRECTORY
-    if not expect_cdisc:
-        if manifest.exists() or sidecar.exists():
-            raise ValueError("Bundle unexpectedly contains the CDISC side-car.")
-        return
     if not manifest.is_file():
         raise ValueError("CDISC bundle is missing its side-car manifest.")
     try:
@@ -327,7 +322,6 @@ def build_parser() -> argparse.ArgumentParser:
     stage.add_argument("--rules-revision", required=True)
     verify = subparsers.add_parser("verify")
     verify.add_argument("--viewer-bundle", required=True, type=Path)
-    verify.add_argument("--edition", choices=("base", "cdisc"), required=True)
     return parser
 
 
@@ -345,10 +339,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(f"CDISC manifest: {manifest}")
     else:
-        verify_bundle(
-            arguments.viewer_bundle, expect_cdisc=arguments.edition == "cdisc"
-        )
-        print(f"Verified {arguments.edition} CDISC bundle: {arguments.viewer_bundle}")
+        verify_bundle(arguments.viewer_bundle)
+        print(f"Verified CDISC bundle: {arguments.viewer_bundle}")
     return 0
 
 

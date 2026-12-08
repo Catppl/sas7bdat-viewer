@@ -42,6 +42,9 @@ p21_bundle = _load_script_module("p21_bundle_isolation", ROOT / "scripts/p21_bun
 cdisc_bundle = _load_script_module(
     "cdisc_bundle_isolation", ROOT / "scripts/cdisc_rules_bundle.py"
 )
+residue_bundle = _load_script_module(
+    "residue_bundle_isolation", ROOT / "scripts/verify_windows_bundle.py"
+)
 
 
 class TestSettings(AppSettings):
@@ -102,12 +105,12 @@ class SidecarIsolationTests(unittest.TestCase):
 
             base = self._viewer(root / "base")
             p21_bundle.verify_bundle(base, "base")
-            cdisc_bundle.verify_bundle(base, expect_cdisc=False)
+            residue_bundle.verify_bundle(base)
 
             p21_only = self._viewer(root / "p21")
             p21_bundle.stage_p21_sidecar(p21_only, p21)
             p21_bundle.verify_bundle(p21_only, "p21")
-            cdisc_bundle.verify_bundle(p21_only, expect_cdisc=False)
+            residue_bundle.verify_bundle(p21_only)
 
             cdisc_only = self._viewer(root / "cdisc")
             cdisc_bundle.stage_cdisc_sidecar(
@@ -120,7 +123,7 @@ class SidecarIsolationTests(unittest.TestCase):
                 runtime_mode="managed-pip",
             )
             p21_bundle.verify_bundle(cdisc_only, "base")
-            cdisc_bundle.verify_bundle(cdisc_only, expect_cdisc=True)
+            cdisc_bundle.verify_bundle(cdisc_only)
 
             combined = self._viewer(root / "combined")
             p21_bundle.stage_p21_sidecar(combined, p21)
@@ -134,7 +137,7 @@ class SidecarIsolationTests(unittest.TestCase):
                 runtime_mode="managed-pip",
             )
             p21_bundle.verify_bundle(combined, "p21")
-            cdisc_bundle.verify_bundle(combined, expect_cdisc=True)
+            cdisc_bundle.verify_bundle(combined)
 
     def test_base_startup_has_no_sidecar_action_or_process(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
