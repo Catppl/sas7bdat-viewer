@@ -29,7 +29,7 @@
 
 不得擅自扩大需求范围、重构无关模块或修改已有业务语义。用户只要求记录或规划时，只更新文档，不实施代码变更。
 
-完成任务时必须区分：代码实现、自动化测试通过、真实 SAS/CORE 验证通过、Windows 打包通过和用户实机验收通过。没有实际证据时不得宣称已验收。
+完成任务时必须区分：代码实现、自动化测试通过、真实 SAS 验证通过、Windows 打包通过和用户实机验收通过。没有实际证据时不得宣称已验收。
 
 ### 文档与业务 Contract 优先级
 
@@ -66,7 +66,6 @@ clinical_data_viewer/                 # 基础 Viewer、分析模块和 UI
 tests/                                # 基础 Viewer unittest 测试
 docs/                                 # README、shell、施工计划和验收文档
 scripts/                              # Windows 构建和辅助脚本
-sidecars/cdisc-rules-checker/         # 独立 CDISC Rules Checker side-car
 sidecars/p21-issue-explorer/          # 独立 P21 Issue Explorer side-car
 ```
 
@@ -125,7 +124,6 @@ Python Reference Engine、SAS Generator、Long Result 和 Drilldown 必须使用
 
 * 不修改原始 SAS7BDAT、XPT 或其他源数据文件。
 * Viewer 完成源文件复制后，不长期占用源文件句柄。
-* CDISC CORE 沿用原路径只读验证机制。
 * 临时文件和分析结果使用既有生命周期管理机制。
 * 不将运行时产物写入源数据目录。
 * 测试仅使用合成数据或明确批准的测试数据。
@@ -133,28 +131,21 @@ Python Reference Engine、SAS Generator、Long Result 和 Drilldown 必须使用
 * 不将临床数据发送至外部 API 或 AI 服务。
 * 显示格式的变化不得改变底层原始数据值。
 * 日志、诊断 ZIP、测试 fixture 和 Git diff 不得包含患者值、认证信息或未脱敏业务路径。
-* CORE 原生 JSON/XLSX 报告可以在获授权的本地临床环境中保留定位问题所需的数据；但不默认放入可分享的 diagnostics ZIP，也不得提交 GitHub 或发送外部服务。
 * 对外分享诊断 ZIP、开发日志或测试资料前，必须先脱敏并由用户确认。
 
 ## 7. Sidecar 开发
 
-P21 Issue Explorer 与 CDISC Rules Checker 保持独立。
+P21 Issue Explorer is the only optional side-car maintained by SASDataViewer.
 
 * 不因新增扩展而改变基础版本的启动行为。
 * 保持 Lazy Loading，仅在用户使用功能时启动对应进程。
 * 保留 manifest、SHA-256 和本机 IPC 安全验证。
 * 源文件发生变化或记录定位存在歧义时，不强制跳转。
-* 不擅自升级 CORE、Rules Cache 或 Runtime Dependencies。
-* 保留 CORE 原生报告，不因 UI 修改改变原始验证结果。
-* 区分真实规则执行、模拟测试、Skipped 和 Execution Error。
-* 不把 CDISC 规则目录、CORE 版本或规则 revision 当作隐式可变依赖；需要随包更新时必须记录 hash 和 revision。
-* CDISC 规则元数据只能通过明确版本和 hash 的本地目录匹配；缺失或不匹配时提示用户，不猜测 SDTMIG 章节。
+* 不擅自升级 P21 Runtime Dependencies。
+* 保留 P21 原生报告和导出语义，不因 UI 修改改变原始结果。
+* 区分真实匹配、模拟测试、Skipped 和 Execution Error。
 
-修改 CDISC 功能前，阅读：
-
-`docs/plans/cdisc-rules-checker-phase-2-plan.md`
-
-同时检查最新代码和后续设计文档，避免恢复已经废弃的历史方案。
+Generic package residue validation may reject stale files from retired integrations. This is a packaging hygiene check only; it must not discover, launch, or otherwise integrate another application.
 
 ## 8. UI 规范
 
@@ -191,7 +182,7 @@ P21 Issue Explorer 与 CDISC Rules Checker 保持独立。
 * 修复 Bug 前，应尽可能构造能够稳定复现问题的自动化测试；在可复现且环境允许时，确认测试在修复前失败、修复后通过。
 * 测试应验证实际行为及业务结果，而不只是检查函数、控件或文件是否存在。
 * 用户人工验收发现的问题，应优先转化为可重复执行的永久回归测试。
-* 无法自动化验证的场景（例如需要 Windows、真实 SAS、真实 CORE 或特定本机编码）必须补充人工验收用例，并记录无法自动化的原因。
+* 无法自动化验证的场景（例如需要 Windows、真实 SAS 或特定本机编码）必须补充人工验收用例，并记录无法自动化的原因。
 
 基础 Viewer 提交前按适用范围执行：
 
@@ -205,15 +196,6 @@ P21 Issue Explorer 与 CDISC Rules Checker 保持独立。
 涉及 Sidecar 时额外执行：
 
 ```bash
-PYTHONPATH=sidecars/cdisc-rules-checker/src \
-QT_QPA_PLATFORM=offscreen \
-.venv/bin/python -m unittest discover -s sidecars/cdisc-rules-checker/tests -v
-
-PYTHONPATH=sidecars/cdisc-rules-checker/src \
-.venv/bin/ruff check sidecars/cdisc-rules-checker/src \
-  sidecars/cdisc-rules-checker/scripts \
-  sidecars/cdisc-rules-checker/tests
-
 PYTHONPATH=sidecars/p21-issue-explorer/src \
 QT_QPA_PLATFORM=offscreen \
 .venv/bin/python -m unittest discover \
@@ -235,8 +217,6 @@ QT_QPA_PLATFORM=offscreen \
   sidecars/p21-issue-explorer/run_p21.py
 ```
 
-真实 CORE 集成测试需要明确设置 CORE_ROOT、CORE_PYTHON 和 fixture；跳过时必须在交付说明中注明，不能将其描述为真实 CORE 已验证。
-
 基础 Viewer 的日常修改至少运行 side-car 隔离回归：
 
 ```bash
@@ -244,7 +224,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest \
   tests.test_sidecar_isolation tests.test_packaging -v
 ```
 
-该回归必须确认 Base 不加载或启动任何 side-car，P21 与 CDISC 的启动入口互不调用，并验证 Base、P21-only、CDISC-only、P21 + CDISC 四种 bundle contract。涉及发布脚本或 side-car 本身时，仍须执行完整的基础及对应 side-car 测试。
+该回归必须确认 Base 不加载或启动任何 side-car，P21 只从自己的入口启动，并验证 Base 与 P21-only 两种 bundle contract。涉及发布脚本或 P21 side-car 本身时，仍须执行完整的基础及对应 side-car 测试。
 
 Windows 环境以 `scripts/build_windows.ps1` 为准执行对应的 Ruff、format、compileall、unittest 和 side-car smoke test；不得用 macOS/Linux 命令替代 Windows 打包验收。
 
@@ -252,14 +232,12 @@ Windows 环境以 `scripts/build_windows.ps1` 为准执行对应的 Ruff、forma
 
 阅读：`docs/windows-acceptance.md`。
 
-使用现有 Windows 构建脚本，不绕过打包及完整性检查。CDISC 构建使用项目规定的 Python 3.12 环境。
+使用现有 Windows 构建脚本，不绕过打包及完整性检查。
 
 涉及打包时，确认以下版本不发生非预期变化：
 
 * Base
 * P21-only
-* CDISC-only
-* P21 + CDISC
 
 macOS 开发环境测试通过，不代表 Windows 实机验收通过。未经实际执行，不得宣称 Windows 打包或用户实机验收通过。
 
@@ -286,7 +264,7 @@ macOS 开发环境测试通过，不代表 Windows 实机验收通过。未经�
 
 * 已实现并有自动化检查覆盖的步骤标记为 `[x]`；
 * 尚未实现的步骤保持未勾选，并写明当前状态；
-* Windows 打包、真实 SAS/CORE 执行和用户实机验收必须单独列为验收门槛，
+* Windows 打包、真实 SAS 执行和用户实机验收必须单独列为验收门槛，
   不得因为代码或自动化测试完成就标记为已验收；
 * 每次交付都要说明本次解决了哪些计划问题，以及哪些问题仍待处理。
 

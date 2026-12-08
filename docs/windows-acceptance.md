@@ -4,12 +4,7 @@
 
 ## Recorded acceptance results
 
-### 2026-12-04 — GitHub automatic CDISC package
-
-- **Package:** GitHub Actions 自动生成的 CDISC 压缩包。
-- **Action:** 在 Windows 上下载并完整解压后直接使用。
-- **Result:** CDISC 版本可以正常启动和使用，当前未发现阻塞问题。
-- **Scope:** 这是 CDISC 包的实际用户验收记录；不代表 Base、P21-only、组合包或完整真实 CORE/Windows 验收已经完成。
+此前独立验证应用的验收记录属于迁移计划的历史证据，不是 SASDataViewer 当前发布包的验收范围。
 
 1. 打开一个代表性的 SDTM/ADaM `.sas7bdat`，核对 row count、变量名、label、type、length、format 和若干日期/特殊 missing 显示。
 2. 加载完成后，在 SAS 中覆盖源文件；随后删除并重新生成源文件。两项操作都必须成功，旧 Tab 仍显示其临时快照。
@@ -43,4 +38,4 @@
 30. 将两个 ZIP 分别复制到没有 Python、没有项目源码且断开外网的干净 Windows 10/11 x64 机器，完整解压；确认两版 Viewer 都能打开 SAS 数据，基础版隐藏 P21 菜单，P21 版显示菜单并可启动/关闭 side-car。
 31. 在 P21 版打开对应 domain 的当前数据，导入 worksheet 名为 `Issue Details` 的最新 report；验证 Rule ID 汇总、issue 数与当前候选数、绿色 exact、黄色 review、红色 Not Found、单 issue 新结果视图、Rule 全部候选视图和可见 WHERE。多条候选必须全部保留。
 32. P21 Explorer 运行时强制结束 `P21IssueExplorer.exe`，确认 Viewer 和已打开的数据仍可使用；重新从 Tools 启动后应恢复。正常退出 Viewer 后，P21 snapshot/result 临时目录应清理。
-33. 在构建机运行 `scripts\build_windows_all.ps1`，确认一次构建生成四个唯一 ZIP：`SASDataViewer-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip`、`SASDataViewer-CDISC-Windows-x64.zip` 和 `SASDataViewer-P21-CDISC-Windows-x64.zip`。分别解压检查 Base 不含任何 side-car，P21-only 只含 P21，CDISC-only 只含 CDISC，组合包同时含两者；核对四个 ZIP 的 SHA256。CDISC 目标机验收仍需按前述 Python 3.12、runtime 安装和 CORE probe 流程执行。
+33. 在构建机运行 `scripts\build_windows_all.ps1`，确认一次构建生成 Base 和 P21 两个 ZIP；分别解压检查 Base 不含任何 side-car，P21-only 只含 P21，核对两个 ZIP 的 SHA256。若使用 `-IncludeValidationData`，另行核对独立 ETFL validation ZIP、内容结构和 `.sha256` 文件；该 artifact 不进入普通 Base/P21 发布包。

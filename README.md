@@ -34,7 +34,6 @@
   - [Compare Result 浏览和导出](#compare-result-浏览和导出)
   - [临时文件和安全限制](#临时文件和安全限制)
 - [P21 Issue Explorer 可选扩展](#p21-issue-explorer-可选扩展)
-- [CDISC Rules Checker 可选扩展](#cdisc-rules-checker-可选扩展)
 - [用户使用说明](#用户使用说明)
   - [启动程序](#启动程序)
   - [SAS Unicode 与 ENCODING=ANY](#sas-unicode-与-encodingany)
@@ -535,14 +534,6 @@ Explorer 可导入 P21 Excel report，自动定位 `Issue Details` worksheet 及
 
 用户可把候选记录打开为 Viewer 中的 `P21 Result View`，也可导出包含 P21 Record、Message、Match Status 和当前数据变量的 Excel。报告中引用 `DM:变量名` 时，结果视图与 Excel 可按 `USUBJID` 补充对应的 `DM_` 列，但这些补充列不参与 issue matching。扩展还支持比较 latest/previous report；所有数据交换均使用会话临时 snapshot，关闭进程后按生命周期清理。
 
-## CDISC Rules Checker 可选扩展
-
-CDISC Rules Checker 是另一个独立 lazy side-car，不属于 P21 Issue Explorer。第一阶段固定使用 Verisian CORE SQL Engine v1.0.0，由 CDISC 界面直接选择一个包含多个 SDTM XPT/SAS7BDAT 的数据集文件夹，执行整套 SDTMIG 3.2、3.3 或 3.4 validation，并保留 SUCCESS、ISSUE REPORTED、SKIPPED 和 EXECUTION ERROR。它不依赖 Viewer 当前打开任何数据集。
-
-只有 Windows 扩展包同时包含经过验证的 side-car executable、CORE、可移植 Python 3.12 runtime、批准的 rules/cache，以及通过 SHA-256 校验的 manifest 时，`Tools > CDISC Rules Check` 才会显示。普通基础版和仅 P21 版不会显示该入口。用户点击入口前不启动 side-car；点击 `Run Validation` 前不启动 CORE/PostgreSQL worker。
-
-Result Explorer 提供 Rules Report、Issue Summary 和分页 Issue Details，并可保存 CORE 原生 JSON/XLSX。结果表会给 `Message` 列更宽的初始空间，因为规则消息通常是最长的审阅内容；用户仍可拖动列边界调整宽度，长消息不会被静默截断，可通过水平滚动完整查看。运行 metadata 默认折叠，以保留结果表的垂直空间；SDTMIG 表格和选中条目详情之间可用垂直分隔条调整大小，未匹配提示保持简洁且不遮挡结果控件。另有独立的 `Save Enhanced XLSX...`，它在原生 CORE 工作簿副本上增加 `SDTMIG Content` tab，并从三个结果 tab 的 CORE ID 链接到对应内容；原生 XLSX 不被修改。第二阶段支持核对整套 study 源文件后定位到已打开或自动打开的具体数据集记录。源文件已变化、记录号不可核实或问题属于 dataset-level 时会保留问题明细并说明无法定位。Define-XML 保持可选，未提供时不阻止运行，但依赖 Define-XML 的规则可能被 CORE 标记为 SKIPPED 或 NOT APPLICABLE。详细范围和验收边界见 [CDISC Rules Checker 第二阶段更新计划](docs/plans/cdisc-rules-checker-phase-2-plan.md)。
-
 ## 用户使用说明
 
 ### 启动程序
@@ -788,80 +779,16 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1 -IncludeP21
 ```
 
-CDISC 扩展必须使用 Python 3.12 构建，并将批准的 CORE v1.0.0 和固定 rules/cache 随程序放入项目。默认的 Thin 模式不再把 Python runtime 放进 ZIP；目标机第一次打开 CDISC Rules Checker 时，使用已安装的 Python 3.12 建立专用环境并现场安装固定依赖。CORE 只需由项目维护者准备一次，普通用户不需要执行任何 CORE 配置。项目内固定结构如下：
-
-```text
-sidecars\cdisc-rules-checker\vendor\
-  RULES_REVISION.txt
-  core\
-    core.py
-    requirements.txt
-    resources\cache\
-    ...
-```
-
-`RULES_REVISION.txt` 只写一行批准版本，例如：
-
-```text
-v1.0.0-4a734105540a83f1df80d061df5049bd4b6bda4d
-```
-
-上述目录属于程序发布内容，应随项目版本管理并进入发布包。`requirements.txt` 必须来自批准的 CORE v1.0.0，不要在打包前临时升级其中版本。用户收到 ZIP 后不需要看到或准备这个目录。
-
-CDISC 包同时永久包含 CORE ID 到 SDTMIG 的本地 catalog：
-
-```text
-sidecars\cdisc-rules-checker\resources\core-rule-catalog.json
-```
-
-它会被打包到 `cdisc-sidecar\_internal\resources\core-rule-catalog.json`，并通过 manifest 以明确的 `--rule-catalog` 路径传给 CDISC Rules Checker。该文件与 `RULES_REVISION.txt` 及 rules cache 的 SHA-256 绑定；更新 CORE 或 rules/cache 时必须重新生成并和对应版本一起提交。缺少该文件时，CDISC side-car 构建会直接失败，不再静默生成没有 SDTMIG 内容的包。
-
-准备完成后，CDISC-only 日常打包只需：
-
-```powershell
-.\scripts\build_windows_cdisc.ps1
-```
-
-同时打包 P21 + CDISC：
-
-```powershell
-.\scripts\build_windows_cdisc.ps1 -IncludeP21
-```
-
-一次生成四个唯一发布包（Base、P21-only、CDISC-only、P21 + CDISC）：
-
-```powershell
-.\scripts\build_windows_all.ps1
-```
-
-该命令复用完整的 CDISC + P21 构建流程，只执行一次 Viewer 和 side-car 的测试、PyInstaller 构建及完整性检查；随后从已验证的组合包生成并再次验证 CDISC-only 包。最终文件为：
-
-```text
-dist\SASDataViewer-Windows-x64.zip
-dist\SASDataViewer-P21-Windows-x64.zip
-dist\SASDataViewer-CDISC-Windows-x64.zip
-dist\SASDataViewer-P21-CDISC-Windows-x64.zip
-```
-
-需要重建 Python 3.12 虚拟环境时：
-
-```powershell
-.\scripts\build_windows_all.ps1 -RecreateVenv
-```
-
-现有的 `build_windows.ps1`、`build_windows_cdisc.ps1` 仍可继续用于单个版本或指定组合的构建。
-
 构建命令与输出包对照：
 
 | 命令 | 生成的 ZIP |
 | --- | --- |
 | `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
 | `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip` |
-| `.\scripts\build_windows_cdisc.ps1` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-CDISC-Windows-x64.zip` |
-| `.\scripts\build_windows_cdisc.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip`、`SASDataViewer-P21-CDISC-Windows-x64.zip` |
-| `.\scripts\build_windows_all.ps1` | 以上四个 ZIP |
+| `.\scripts\build_windows_all.ps1` | Base 和 P21 两个 ZIP |
+| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Base/P21 两个 ZIP，加独立 `SASDataViewer-ETFL-ValidationData.zip` 和 `.sha256` |
 
-其中 Base 和 P21-only 在多个组合命令中可能会被重新生成并覆盖；如果需要四个唯一发布包，直接使用 `build_windows_all.ps1`。
+`build_windows_all.ps1` 只是 Base/P21 的便利包装器，不再生成或依赖其他产品的包。所有命令都会执行项目规定的 Ruff、format、compileall、unittest、PyInstaller 和 bundle residue 检查。
 
 #### ETFL 验证数据
 
@@ -871,59 +798,35 @@ dist\SASDataViewer-P21-CDISC-Windows-x64.zip
 .\scripts\build_windows_all.ps1 -IncludeValidationData
 ```
 
-该开关只对 `build_windows_all.ps1` 有效，并且只把数据放入最完整的 `SASDataViewer-P21-CDISC-Windows-x64.zip`；Base、P21-only 和 CDISC-only 三个包不包含这批数据。数据会以只读文件形式放在解压后程序目录的 `validation_data\etfl` 下，用户可以直接打开其中的 XPT 文件。该数据仅用于软件验证，不代表项目临床数据。
+该开关只对 `build_windows_all.ps1` 有效，并生成独立的 `SASDataViewer-ETFL-ValidationData.zip` 及对应 SHA-256 文件；普通 Base/P21 发布包不携带这批数据。ETFL ZIP 包含 `adam`、`metadata`、`reference`、`SOURCE.md` 和 `LICENSE.siera`，数据仅用于软件验证，不代表项目临床数据。
 
 #### GitHub Actions 自动构建
 
 仓库中的 `.github/workflows/windows-build.yml` 会在 push 到 `main` 后自动启动 Windows 构建和候选发布，不需要用户手动触发。工作流会：
 
 1. 在 GitHub Windows runner 上准备 64 位 Python 3.12。
-2. 执行现有的 `scripts\build_windows_all.ps1`，不绕过 Ruff、单元测试、PyInstaller 或 sidecar manifest/hash 校验。
-3. 生成 Base、P21-only、CDISC-only 和 P21 + CDISC 四个 ZIP。
+2. 执行现有的 `scripts\build_windows_all.ps1`，不绕过 Ruff、单元测试、PyInstaller 或 bundle residue 校验。
+3. 生成 Base 和 P21 两个 ZIP；如传入 `-IncludeValidationData`，另外生成独立 ETFL validation ZIP 及 SHA-256。
 4. 从 GitHub 读取最新正式 SemVer tag（例如 `v0.90.02`），自动生成类似 `v0.90.3-auto.20261203.42` 的 Pre-release tag。
-5. 使用 `-IncludeValidationData` 将 ETFL 验证数据只放入最完整的 P21 + CDISC 自动发布包。
-6. 计算 `SHA256SUMS.txt`，并把四个 ZIP 分别作为 GitHub Release assets 上传。
+5. 将 Base/P21 ZIP 分别作为 GitHub Release assets 上传；ETFL validation artifact 单独上传，不进入普通包的 `SHA256SUMS.txt`。
 
-构建完成后，在 GitHub **Releases** 页面可以分别下载四个 ZIP 和 `SHA256SUMS.txt`。Actions Artifact 仅用于构建过程传递文件，不作为最终用户下载入口。自动创建的版本带有 `-auto` 并标记为 Pre-release；完成 [Windows 验收清单](docs/windows-acceptance.md) 后，再由用户手动创建不带 `-auto` 的正式版本。若仓库没有正式的 `vMAJOR.MINOR.PATCH` tag，workflow 会停止并提示先创建初始版本，不会猜测版本号。
+构建完成后，在 GitHub **Releases** 页面可以分别下载 Base/P21 ZIP 和 `SHA256SUMS.txt`；ETFL validation artifact 单独提供。Actions Artifact 仅用于构建过程传递文件，不作为最终用户下载入口。自动创建的版本带有 `-auto` 并标记为 Pre-release；若仓库没有正式的 `vMAJOR.MINOR.PATCH` tag，workflow 会停止并提示先创建初始版本，不会猜测版本号。
 
-包装脚本会优先用 Windows `py -3.12` 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。如果现有 `.venv` 不是 Python 3.12，可执行：
+包装脚本会优先使用当前可用的 64 位 Python 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。需要重建环境时可执行：
 
 ```powershell
-.\scripts\build_windows_cdisc.ps1 -RecreateVenv
+.\scripts\build_windows.ps1 -RecreateVenv
 ```
-
-包装脚本最终仍调用完整的 `build_windows.ps1`，因此不会跳过 Ruff、单元测试、PyInstaller 或 manifest/hash 验证。Thin 模式的真实 CORE probe 会在目标机首次安装依赖后执行；只有返回 Engine `1.0.0` 才写入 runtime 完成标记。需要临时使用其他目录或制作完全离线 portable 包时，仍可直接调用 `build_windows.ps1` 的完整参数版本。
-
-目标机第一次点击 `Tools > CDISC Rules Check` 时：
-
-1. 检查 Windows Python 3.12 x64。
-2. 询问是否安装一次性 CDISC runtime。
-3. 在 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\<runtime-id>` 创建专用 venv。
-4. 执行固定 requirements 安装，命令包含 `--trusted-host pypi.org` 和 `--trusted-host files.pythonhosted.org`。
-5. 执行 `core.py version`；只有结果严格为 `1.0.0` 才启动 CDISC 界面。
-6. 后续启动核对 requirements SHA-256 后直接复用，不重复安装。Viewer 更新也不会重复安装相同 runtime。
-
-如果安装失败或被取消，不写完成标记，并清理不完整环境。目标机必须能从 pip 下载依赖；无法联网时应改用完整 portable 模式。
-
-Windows 11 首次验收步骤：
-
-1. 在打包机执行 `.\scripts\build_windows_cdisc.ps1`，取得 `dist\SASDataViewer-CDISC-Windows-x64.zip`。
-2. 在目标机完整解压 ZIP，确认目标机已安装 64 位 Python 3.12，然后启动 `SASDataViewer.exe`。
-3. 打开一个 SDTM 数据集，点击 `Tools > CDISC Rules Check`，在安装提示中选择 **Yes**。
-4. 确认安装窗口完成且 CDISC Rules Checker 正常打开；目录 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\` 下应出现版本化 runtime 和 `runtime-manifest.json`。
-5. 关闭 CDISC Rules Checker 后再次打开同一功能；第二次应直接打开，不再执行 pip 安装。
-6. 如需重新测试首次安装，可仅删除 `%LOCALAPPDATA%\SASDataViewer\components\cdisc-runtime\` 下对应的 `core-1.0.0-*` 目录，再重新打开功能。不要删除 Viewer 或其他组件目录。
 
 脚本会依次：
 
 1. 创建 `.venv`（不存在时）。
-2. 安装 PySide6、pyreadstat、SciPy、Ruff 和 PyInstaller；扩展开关还会安装对应 side-car 自身声明的依赖。
+2. 安装 PySide6、pyreadstat、SciPy、Ruff 和 PyInstaller；`-IncludeP21` 时再安装 P21 side-car 自身声明的依赖。
 3. 运行 Ruff、格式、Python 编译和全部单元测试。
-4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证基础包没有 P21 或 CDISC manifest。
+4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证基础包没有 P21 manifest 或已退役的历史 residue。
 5. 将基础版压缩为 `SASDataViewer-Windows-x64.zip`。
 6. 使用 `-IncludeP21` 时独立构建和 smoke-test side-car，将完整 onedir 放到 Viewer `_internal`，生成 executable SHA256 manifest，再生成 P21 ZIP。
-7. 使用 CDISC Thin 模式时检查 Python 3.12、独立构建和 smoke-test side-car、复制 CORE/rules，并计算 executable、requirements 和 rules SHA-256。真实 CORE probe 在目标机首次安装后执行。
-8. 输出 Viewer、side-car、rules 和 ZIP 的完整路径、大小与 SHA256。
+7. 输出 Viewer、P21 side-car（如适用）和 ZIP 的完整路径、大小与 SHA256。
 
 EXE、窗口标题栏和 Windows 任务栏图标使用 [assets/SASDataViewer.ico](assets/SASDataViewer.ico)。该文件由用户提供的 [原始 PNG](assets/SASDataViewer.png) 生成，内含 16、20、24、32、40、48、64、128 和 256 像素尺寸；正常构建无需再次手工转换图标。
 
@@ -950,20 +853,6 @@ dist\SASDataViewer-P21-Windows-x64.zip
 ```
 
 基础 ZIP 在注入 side-car 之前生成，因此不会包含 P21 manifest，`Tools` 菜单会隐藏入口。P21 ZIP 中只有 manifest 的协议版本、相对 executable 路径、启动参数和 SHA256，不包含患者数据或环境秘密。
-
-`-IncludeCdisc` 还会生成：
-
-```text
-dist\SASDataViewer\_internal\cdisc-rules-checker-manifest.json
-dist\SASDataViewer\_internal\cdisc-sidecar\
-  CdiscRulesChecker.exe
-  _internal\
-    core\
-dist\SASDataViewer-CDISC-Windows-x64.zip
-dist\SASDataViewer-P21-CDISC-Windows-x64.zip  # 同时使用 -IncludeP21 时
-```
-
-构建工具会拒绝 rules 路径位于 CORE 根目录之外、缺少固定 `requirements.txt`、空 rules revision、hash 不一致或不完整的 bundle。完整 portable 模式仍要求包内 runtime 含 `python.exe`。Windows 11 首次 pip 安装与真实 CORE 验收通过前，不能把开发机打包测试描述为正式发布可用。
 
 #### 方法二：手动打包
 
@@ -1054,7 +943,6 @@ clinical_data_viewer/
   merge_datasets/      Merge 配置、join engine、来源追踪与临时结果
   workspace/           Folder Panel、非递归扫描、Workspace 收藏及 SQLite 增量保存
   integrations/p21/    P21 side-car host、snapshot、Result View、DM enrichment 与 Excel export
-  integrations/cdisc/  CDISC side-car manifest、lazy host、认证 IPC 与源记录定位
   codegen/
     sas/               各表模块的 SAS Generator、共享 filter renderer 与 Jinja2 模板
     r/                 PROC MEANS R Generator 与 Jinja2 模板
@@ -1081,7 +969,6 @@ assets/               应用原始 PNG 与多尺寸 Windows ICO 图标
 docs/                 设计文档、施工手册、验收说明、shell DOCX 与界面截图
 sidecars/
   p21-issue-explorer/  可选 P21 report 导入、matching、比较及独立 PyInstaller 程序
-  cdisc-rules-checker/  可选 CORE SQL Engine 校验、结果浏览及独立 PyInstaller 程序
 tests/                Engine、JSON、codegen、Controller、Workspace、UI 与打包回归测试
 SASDataViewer.spec    Windows PyInstaller 打包配置
 ```

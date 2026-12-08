@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build four Windows packages
+    name: Build Base and P21 Windows packages
     runs-on: windows-latest
     timeout-minutes: 90
     outputs:
@@ -57,20 +57,28 @@ jobs:
           python-version: "3.12"
           architecture: x64
 
-      - name: Build all packages
+      - name: Build Base and P21 packages
         shell: pwsh
         run: .\scripts\build_windows_all.ps1 -IncludeValidationData
 
       - name: Write package checksums
         shell: pwsh
         run: |
-          $lines = Get-ChildItem .\dist\*.zip | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)"
+          $packageNames = @(
+            "SASDataViewer-Windows-x64.zip",
+            "SASDataViewer-P21-Windows-x64.zip"
+          )
+          $lines = $packageNames | ForEach-Object {
+            $file = Join-Path .\dist $_
+            if (-not (Test-Path $file -PathType Leaf)) {
+              throw "Missing application package: $_"
+            }
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $_"
           }
           $lines | Set-Content .\dist\SHA256SUMS.txt
 
-      - name: Verify Base and P21 archives contain no retired CDISC artifacts
+      - name: Verify Base and P21 archives contain no retired integration artifacts
         shell: pwsh
         run: |
           .\.venv\Scripts\python.exe scripts\verify_windows_bundle.py `
@@ -85,9 +93,17 @@ jobs:
           path: |
             dist/SASDataViewer-Windows-x64.zip
             dist/SASDataViewer-P21-Windows-x64.zip
-            dist/SASDataViewer-CDISC-Windows-x64.zip
-            dist/SASDataViewer-P21-CDISC-Windows-x64.zip
             dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ETFL validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: etfl-validation-data-${{ github.run_id }}
+          path: |
+            dist/SASDataViewer-ETFL-ValidationData.zip
+            dist/SASDataViewer-ETFL-ValidationData.zip.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -128,6 +144,4 @@ jobs:
             --prerelease \
             dist/SASDataViewer-Windows-x64.zip \
             dist/SASDataViewer-P21-Windows-x64.zip \
-            dist/SASDataViewer-CDISC-Windows-x64.zip \
-            dist/SASDataViewer-P21-CDISC-Windows-x64.zip \
             dist/SHA256SUMS.txt

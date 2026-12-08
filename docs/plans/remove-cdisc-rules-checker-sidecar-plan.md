@@ -1,7 +1,7 @@
 # SASDataViewer CDISC Rules Checker Sidecar Retirement Plan
 
 Updated: `2026-12-08`
-Status: **Implementation in progress; Viewer CDISC sidecar retained pending the one-time retirement prerequisite.**
+Status: **Viewer-side retirement implementation complete; Windows Base/P21 build and manual acceptance remain pending on a Windows machine.**
 Current Viewer baseline: `1493610` (before this implementation phase).
 Independent Checker repository: `Catppl/CDISC-Rules-Checker`.
 
@@ -387,3 +387,43 @@ The user confirmed that the remaining Windows 11 acceptance activities for the i
 ### Decision
 
 The one-time retirement prerequisite in Section 4 is considered satisfied for implementation purposes. This acceptance is a migration gate only; it does not create any continuing SASDataViewer dependency on the independent Checker. The Viewer sidecar can now be removed, while the pre-removal Viewer commit remains the rollback reference.
+
+## 25. Viewer retirement implementation — 2026-12-08 luna5.6 high
+
+### Implemented
+
+- Removed the Viewer CDISC host, manifest discovery, action/menu entry, IPC routing, and shutdown handling from `MainWindow`.
+- Removed the Viewer CDISC integration package, embedded side-car source/runtime/resources, CDISC-specific build script, bundle helper, and dedicated CDISC tests. The independent Checker repository was not modified.
+- Reduced the Windows build surface to Base and optional P21. `build_windows_all.ps1` now produces only Base/P21 packages and an optional independent ETFL validation artifact with its own SHA-256 file.
+- Moved the final Base/P21 archive hygiene check to the generic `scripts/verify_windows_bundle.py` path. It only rejects stale retired files; it does not inspect versions, releases, compatibility, or runtime behavior of another application.
+- Updated GitHub Actions to publish separate Base/P21 assets and a separate ETFL validation artifact. The ordinary `SHA256SUMS.txt` covers only Base/P21 release packages.
+- Updated current README, Windows acceptance guidance, and AGENTS.md to describe only the maintained Base Viewer, optional P21 extension, and Viewer-owned ETFL validation tooling. Current product documentation no longer presents the independent Checker as a Viewer feature or dependency.
+- Added/updated isolation and packaging regression tests, including a test that places old integration files beside a Base startup and verifies they are not read or launched.
+
+### Why this update was made
+
+The independent Checker acceptance recorded in Section 24 satisfied the one-time replacement gate. The final architecture must now make SASDataViewer unaware of that application's existence: no imports, IPC, manifest contract, launcher, runtime dependency, build dependency, release dependency, compatibility contract, or current user-facing product reference. The generic residue verifier remains solely as stale-artifact packaging hygiene so retired files cannot accidentally re-enter a Viewer bundle.
+
+ETFL validation data is not bound to P21 because its business purpose is Viewer/Table Builder validation. It remains in source control and is emitted only with `-IncludeValidationData` as a separately hashed artifact.
+
+### Verification performed
+
+- Focused UI/P21/workspace regression: **52 tests passed, 2 skipped** for sandbox-local socket limitations.
+- Focused side-car isolation, packaging, verifier, and P21 tests: **33 passed, 2 skipped** after adjusting the retired-source assertion for ignored local cache directories.
+- `README.md`, `README.en.md`, `AGENTS.md`, and `docs/windows-acceptance.md` contain no current product-level Checker references; the generic verifier and retirement tests retain only the literal stale paths needed for residue protection.
+
+### Not yet validated
+
+- Windows PowerShell execution of the post-removal Base/P21 build and Windows 11 Base/P21 manual acceptance must still be run on a Windows machine. The current environment cannot perform that platform validation.
+- Full repository unittest, Ruff, format, compileall, and `git diff --check` remain to be run after the documentation and test updates are complete.
+
+## 26. Verification update — 2026-12-08 luna5.6 high
+
+The implementation increment in Section 25 is now verified with the completed documentation and regression set:
+
+- Full Viewer unittest discovery: **549 passed, 2 skipped** (the two Qt local-socket tests are unavailable in this sandbox).
+- Focused post-retirement architecture, isolation, packaging, residue-verifier, P21 packaging, and P21 integration tests: **36 passed, 2 skipped**.
+- Ruff check, targeted Ruff format check for changed Python tests, compileall, and `git diff --check`: **passed**.
+- A whole-repository Ruff format check still reports unrelated pre-existing formatting differences in 40 files; no unrelated reformatting was applied.
+
+The remaining validation boundary is platform-specific: Windows PowerShell execution of the new Base/P21 build and Windows 11 Base/P21 manual acceptance must be performed on Windows. No claim of that platform validation is made from this environment.

@@ -342,8 +342,6 @@ The Explorer imports a P21 Excel report, locates the `Issue Details` worksheet a
 
 Candidate records can be opened as a Viewer `P21 Result View` or exported to Excel with P21 Record, Message, Match Status, and current-data variables. When a report references `DM:variable`, the Result View and Excel export can add matching `DM_` columns by `USUBJID`; those display-only columns do not participate in issue matching. The extension also compares latest and previous reports. Data exchange uses session-temporary snapshots that follow the Viewer/side-car lifecycle.
 
-CDISC Result Explorer tables give the `Message` column extra initial width because rule messages are commonly the longest review text. Users can drag the column boundary to resize it, and long messages remain available through horizontal scrolling rather than being silently elided. Run metadata is collapsed by default; the SDTMIG table and selected-entry details use a user-resizable vertical splitter, while concise no-match feedback remains visible without hiding result controls. `Save Enhanced XLSX...` creates a separate copy of the native CORE workbook, adds an `SDTMIG Content` sheet, and links CORE IDs from the three result sheets to the matching traceability row; the native workbook is unchanged.
-
 ## System testing and packaging
 
 ### Test environment
@@ -419,19 +417,17 @@ The default command builds the base package. To build both the base and optional
 
 The base ZIP is created before the side-car is injected and contains no P21 manifest, so its Tools menu does not expose P21 Issue Explorer. The P21 build places the independently packaged side-car under `_internal\p21-sidecar`, writes a protocol/executable/SHA256 manifest, and produces `dist\SASDataViewer-P21-Windows-x64.zip`. The manifest contains no patient data or environment secrets.
 
-To create all four unique release packages (Base, P21-only, CDISC-only, and P21 + CDISC) in one command, use:
+To create both Viewer editions in one command, use:
 
 ```powershell
 .\scripts\build_windows_all.ps1
 ```
 
-This reuses the full CDISC + P21 build once, then derives and re-verifies the CDISC-only package from the verified combined bundle. It produces:
+This runs the same validated Base/P21 build path used by CI and produces:
 
 ```text
 dist\SASDataViewer-Windows-x64.zip
 dist\SASDataViewer-P21-Windows-x64.zip
-dist\SASDataViewer-CDISC-Windows-x64.zip
-dist\SASDataViewer-P21-CDISC-Windows-x64.zip
 ```
 
 Use `-RecreateVenv` when the existing build environment must be recreated:
@@ -440,19 +436,16 @@ Use `-RecreateVenv` when the existing build environment must be recreated:
 .\scripts\build_windows_all.ps1 -RecreateVenv
 ```
 
-The existing `build_windows.ps1` and `build_windows_cdisc.ps1` scripts remain available for single-edition or selected-combination builds.
-
 Command-to-package mapping:
 
 | Command | ZIP packages |
 | --- | --- |
 | `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
 | `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-P21-Windows-x64.zip` |
-| `.\scripts\build_windows_cdisc.ps1` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-CDISC-Windows-x64.zip` |
-| `.\scripts\build_windows_cdisc.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-P21-Windows-x64.zip`, `SASDataViewer-P21-CDISC-Windows-x64.zip` |
-| `.\scripts\build_windows_all.ps1` | All four ZIP files above |
+| `.\scripts\build_windows_all.ps1` | Base and P21 ZIP files |
+| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Base/P21 ZIP files plus `SASDataViewer-ETFL-ValidationData.zip` and `.sha256` |
 
-Base and P21-only may be regenerated and overwritten by combination builds. Use `build_windows_all.ps1` when all four unique release packages are required.
+The wrapper builds only SASDataViewer editions; it does not generate or depend on another product's package.
 
 #### ETFL validation data
 
@@ -462,20 +455,20 @@ The repository keeps the siera ETFL validation corpus under `validation_data\etf
 .\scripts\build_windows_all.ps1 -IncludeValidationData
 ```
 
-The switch is available only on `build_windows_all.ps1` and places the corpus only in the most complete `SASDataViewer-P21-CDISC-Windows-x64.zip`; the Base, P21-only, and CDISC-only packages do not contain it. The files are copied read-only to `validation_data\etfl` in the extracted application directory, where users can open the XPT files directly. This corpus is for software validation only and is not project clinical data.
+The switch is available only on `build_windows_all.ps1` and creates a separate `SASDataViewer-ETFL-ValidationData.zip` with a matching SHA-256 file. Standard Base/P21 packages do not contain the corpus. The ETFL ZIP contains `adam`, `metadata`, `reference`, `SOURCE.md`, and `LICENSE.siera`; it is for software validation only and is not project clinical data.
 
 #### GitHub Actions automatic build
 
 The repository workflow at `.github/workflows/windows-build.yml` starts the Windows build and candidate release automatically after a push to `main`; no manual trigger is required. The workflow:
 
 1. Prepares 64-bit Python 3.12 on a GitHub Windows runner.
-2. Runs the existing `scripts\build_windows_all.ps1` without skipping Ruff, unit tests, PyInstaller, or side-car manifest/hash verification.
-3. Produces the Base, P21-only, CDISC-only, and P21 + CDISC ZIP files.
+2. Runs the existing `scripts\build_windows_all.ps1` without skipping Ruff, unit tests, PyInstaller, or bundle residue verification.
+3. Produces the Base and P21 ZIP files; with `-IncludeValidationData`, it also produces the separate ETFL validation ZIP and SHA-256.
 4. Reads the latest formal SemVer tag from GitHub (for example, `v0.90.02`) and generates a pre-release tag such as `v0.90.3-auto.20261203.42`.
-5. Uses `-IncludeValidationData` so the ETFL validation corpus is included only in the most complete P21 + CDISC automatic release package.
-6. Calculates `SHA256SUMS.txt` and uploads each ZIP as a separate GitHub Release asset.
+5. Uploads Base/P21 as separate Release assets and uploads the ETFL validation artifact separately; ETFL is not added to the ordinary package checksum file.
+6. Calculates `SHA256SUMS.txt` for the Base/P21 release assets.
 
-After the run completes, download the four ZIP files and `SHA256SUMS.txt` separately from the GitHub **Releases** page. The Actions Artifact is only used to transfer files inside the build and is not the end-user download entry. Automatically created versions carry the `-auto` suffix and are marked as pre-releases; after completing the [Windows acceptance checklist](docs/windows-acceptance.md), create the formal version manually without the `-auto` suffix. If the repository has no formal `vMAJOR.MINOR.PATCH` tag, the workflow stops and asks for an initial version instead of guessing.
+After the run completes, download the Base/P21 ZIP files and `SHA256SUMS.txt` separately from the GitHub **Releases** page; the ETFL validation artifact is separate. The Actions Artifact is only used to transfer files inside the build and is not the end-user download entry. Automatically created versions carry the `-auto` suffix and are marked as pre-releases. If the repository has no formal `vMAJOR.MINOR.PATCH` tag, the workflow stops and asks for an initial version instead of guessing.
 
 The script accepts any Python 3.11+ interpreter without hard-coding a patch version:
 
