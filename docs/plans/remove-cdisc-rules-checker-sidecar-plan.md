@@ -333,3 +333,24 @@ The package boundary is the last point at which stale files can be introduced by
 ### Remaining gate
 
 The old CDISC sidecar and its current four-package release path remain untouched until the Section 4 retirement evidence is available.
+
+## 22. Implementation record — 2026-12-08 luna5.6 high
+
+### Implemented
+
+- Reduced `scripts/cdisc_rules_bundle.py` to CDISC sidecar staging and CDISC-package verification only; its former Base/P21 “no CDISC sidecar” branch was removed.
+- Updated the current tests to call `scripts/verify_windows_bundle.py` for Base/P21 residue checks and kept the CDISC staging tests focused on the CDISC package contract.
+- Updated the transitional build callers to use the simplified CDISC verifier interface.
+
+### Why this update was made
+
+Keeping Base/P21 residue logic inside a CDISC-specific script would preserve an unnecessary product coupling after retirement. The generic verifier is now the sole owner of stale-artifact hygiene, while the temporary CDISC staging path retains only the checks needed to produce and validate the still-supported transition package.
+
+### Verification performed
+
+- CDISC packaging, sidecar isolation, packaging, and generic verifier tests: **22 passed**.
+- Affected Python files pass Ruff check and format check; `git diff --check` passed.
+
+### Remaining gate
+
+This is still a transition-stage refactor. The CDISC staging script, sidecar integration, and CDISC package workflow remain until the one-time independent Checker evidence in Section 4 is available.
