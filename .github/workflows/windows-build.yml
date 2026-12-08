@@ -70,6 +70,14 @@ jobs:
           }
           $lines | Set-Content .\dist\SHA256SUMS.txt
 
+      - name: Verify Base and P21 archives contain no retired CDISC artifacts
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe scripts\verify_windows_bundle.py `
+            dist\SASDataViewer-Windows-x64.zip
+          .\.venv\Scripts\python.exe scripts\verify_windows_bundle.py `
+            dist\SASDataViewer-P21-Windows-x64.zip
+
       - name: Upload release files for publishing
         uses: actions/upload-artifact@v4
         with:

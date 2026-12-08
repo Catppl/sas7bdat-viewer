@@ -56,6 +56,16 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("CdiscRulesChecker.exe".casefold(), script.casefold())
         self.assertIn("zipfile.ZipFile", script)
 
+    def test_windows_workflow_verifies_base_and_p21_archives(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/windows-build.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Verify Base and P21 archives", workflow)
+        self.assertIn("scripts\\verify_windows_bundle.py", workflow)
+        self.assertIn("dist\\SASDataViewer-Windows-x64.zip", workflow)
+        self.assertIn("dist\\SASDataViewer-P21-Windows-x64.zip", workflow)
+
     def test_short_cdisc_build_wrapper_uses_fixed_vendor_layout(self) -> None:
         root = Path(__file__).resolve().parents[1]
         script = (root / "scripts" / "build_windows_cdisc.ps1").read_text(
