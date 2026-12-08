@@ -187,3 +187,10 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 - 该 workflow 仅监听严格的 `vMAJOR.MINOR.PATCH` tag；本次普通分支 push 没有产生 workflow run，这是预期行为，不代表 Windows 构建失败。
 - 远程 GitHub Releases 当前仍为空，尚未创建正式 versioned Release；因此“稳定获取方式”替代门槛仍未通过。Windows 11 实机、真实 CORE study validation、结果/三类导出和同一正式 ZIP 的 SHA-256 闭环也仍未形成。
 - 本次只完成远程状态核对和记录同步，没有创建 tag、触发 Release、删除 Viewer CDISC sidecar 或改变 Viewer 的四包回退基线。
+
+### [2026-12-08 luna5.6 high] 用户确认：Viewer 与独立 Checker 完全解耦
+
+- 用户确认移除完成后，SASDataViewer 不需要实现、启动、安装、调用或关联独立 CDISC Rules Checker。Viewer 不保留 CDISC 菜单、manifest 探测、IPC、记录跳转、运行时资源或任何自动关联；独立 Checker 作为单独 Windows 应用维护和运行。
+- 用户进一步确认不等待正式 GitHub Release 才开始 Viewer 施工。本项修订仅取消“正式 Release”作为 sidecar 移除的前置阻塞，不降低 Windows 11、真实 CORE、结果/导出、ZIP SHA-256 和 Viewer/P21 回归等验证要求。
+- 在正式 Release 尚未创建时，独立 Checker 的替代证据可绑定到已推送的独立仓库 commit、对应构建产物和 SHA-256；Actions Artifact 仅作为当前施工验证输入，不能被描述为正式用户分发渠道。正式 Release 保留为后续独立应用发布工作，不再阻塞本计划的 Viewer 解耦施工。
+- 当前执行顺序调整为：冻结 Viewer 回退基线 → 迁移并验证通用包残留校验 → 删除 Viewer CDISC 集成及资源 → 两包构建/CI/文档更新 → Windows 11/P21 回归；独立 Checker 的正式 Release 继续单独跟踪。
