@@ -34,13 +34,6 @@ from ..domain import CacheProgress, DatasetHandle
 from ..excel_exporter import LARGE_EXPORT_BYTES, ExcelExporter, ExcelExportView
 from ..filter_engine import FilterEngine
 from ..filter_history import FilterHistory
-from ..integrations.cdisc import (
-    CdiscHostController,
-    CdiscSidecarManifest,
-)
-from ..integrations.cdisc import (
-    discover_sidecar_manifest as discover_cdisc_sidecar_manifest,
-)
 from ..integrations.p21 import (
     P21HostController,
     P21SidecarManifest,
@@ -115,7 +108,6 @@ class MainWindow(QMainWindow):
         parent=None,
         *,
         p21_manifest: P21SidecarManifest | None = None,
-        cdisc_manifest: CdiscSidecarManifest | None = None,
     ) -> None:
         super().__init__(parent)
         self.settings = settings
@@ -163,10 +155,6 @@ class MainWindow(QMainWindow):
         self._p21_result_generation = 0
         self._p21_result_builder = P21ResultBuilder(temp_manager)
         self._p21_excel_exporter = P21DomainExcelExporter()
-        self._cdisc_manifest = cdisc_manifest or discover_cdisc_sidecar_manifest(
-            resource_path(".")
-        )
-        self._cdisc_host: CdiscHostController | None = None
         self.setWindowTitle("SASDataViewer")
         self.resize(1280, 790)
         self.setMinimumSize(850, 560)
@@ -196,7 +184,6 @@ class MainWindow(QMainWindow):
         self._create_merge_panel()
         self._create_status_bar()
         self._create_p21_host()
-        self._create_cdisc_host()
         self._sync_active_tab()
 
     def _create_actions(self) -> None:
@@ -358,13 +345,6 @@ class MainWindow(QMainWindow):
             self.p21_issue_explorer_action.triggered.connect(
                 self._launch_p21_issue_explorer
             )
-        self.cdisc_rules_checker_action: QAction | None = None
-        if self._cdisc_manifest is not None:
-            self.cdisc_rules_checker_action = QAction("CDISC Rules Check", self)
-            self.cdisc_rules_checker_action.triggered.connect(
-                self._launch_cdisc_rules_checker
-            )
-
     def _create_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
@@ -395,8 +375,6 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.table_shell_gallery_action)
         if self.p21_issue_explorer_action is not None:
             tools_menu.addAction(self.p21_issue_explorer_action)
-        if self.cdisc_rules_checker_action is not None:
-            tools_menu.addAction(self.cdisc_rules_checker_action)
         tools_menu.addSeparator()
         tools_menu.addAction(self.analysis_action)
         tools_menu.addAction(self.proc_means_builder_action)
@@ -651,118 +629,6 @@ class MainWindow(QMainWindow):
     def _launch_p21_issue_explorer(self) -> None:
         if self._p21_host is not None:
             self._p21_host.launch()
-
-    def _create_cdisc_host(self) -> None:
-        if self._cdisc_manifest is None:
-            return
-        self._cdisc_host = CdiscHostController(
-            self._cdisc_manifest,
-            lambda: (
-                self.current_dataset_tab().handle
-                if self.current_dataset_tab() is not None
-                else None
-            ),
-            self._handle_cdisc_locate_request,
-            self,
-        )
-        self._cdisc_host.status_changed.connect(self.task_status.setText)
-        self._cdisc_host.launch_failed.connect(
-            lambda message: self._show_error(
-                "CDISC Rules Checker",
-                f"The side-car could not be started: {message}",
-            )
-        )
-
-    def _launch_cdisc_rules_checker(self) -> None:
-        if self._cdisc_host is not None:
-            self._cdisc_host.launch()
-
-    def _handle_cdisc_locate_request(
-        self,
-        payload: dict[str, object],
-    ) -> dict[str, object]:
-        dataset = payload.get("dataset")
-        raw_source_directory = payload.get("source_directory")
-        raw_source_path = payload.get("source_path")
-        row = payload.get("row")
-        variable = payload.get("variable", "")
-        raw_source = payload.get("verified_source_path")
-        if not isinstance(dataset, str) or not dataset.strip():
-            raise ValueError("CDISC record location requires a dataset.")
-        if not isinstance(raw_source_directory, str) or not raw_source_directory:
-            raise ValueError("CDISC record location source directory is missing.")
-        if not isinstance(raw_source_path, str) or not raw_source_path:
-            raise ValueError("CDISC record location source file is missing.")
-        if not isinstance(row, int) or row < 1:
-            raise ValueError("CDISC record location requires a positive row.")
-        if not isinstance(variable, str):
-            raise TypeError("CDISC record location variable must be text.")
-        if not isinstance(raw_source, str) or not raw_source:
-            raise ValueError("CDISC record location source was not verified.")
-        source = Path(raw_source).resolve()
-        expected_directory = Path(raw_source_directory).resolve()
-        expected_source = Path(raw_source_path).resolve()
-        if (
-            source != expected_source
-            or source.parent != expected_directory
-            or not source.is_file()
-        ):
-            raise ValueError("The verified CDISC source file does not match the issue.")
-        source_tab = next(
-            (
-                tab
-                for index in range(self.tabs.count())
-                if isinstance((tab := self.tabs.widget(index)), DatasetTab)
-                and tab.handle.kind == "sas"
-                and tab.handle.source_path.resolve() == source
-            ),
-            None,
-        )
-
-        def locate_in_tab(tab: DatasetTab) -> None:
-            target_variable = variable.strip()
-            source_variables = {item.name for item in tab.handle.metadata.variables}
-            if target_variable not in source_variables:
-                if not tab.visible_columns:
-                    raise ValueError("The source dataset has no visible variables.")
-                target_variable = tab.visible_columns[0]
-            self._locate_source_observation(
-                tab,
-                row,
-                target_variable,
-                allow_clear_prompt=True,
-            )
-
-        if source_tab is None:
-            self._open_path(source, locate_in_tab)
-            return {
-                "located": False,
-                "opening": True,
-                "message": f"Opening {source.name} to locate row {row}.",
-            }
-        if not source_tab.cache_complete:
-            self._continue_cache(source_tab, locate_in_tab)
-            return {
-                "located": False,
-                "opening": True,
-                "message": f"Loading {source.name} to locate row {row}.",
-            }
-        target_variable = variable.strip()
-        source_variables = {item.name for item in source_tab.handle.metadata.variables}
-        if target_variable not in source_variables:
-            if not source_tab.visible_columns:
-                raise ValueError("The source dataset has no visible variables.")
-            target_variable = source_tab.visible_columns[0]
-        self._locate_source_observation(
-            source_tab,
-            row,
-            target_variable,
-            allow_clear_prompt=True,
-        )
-        return {
-            "located": True,
-            "message": f"Located {dataset.upper()} source row {row}.",
-        }
 
     def _resolve_p21_dataset(self, domain: str) -> DatasetHandle | None:
         folded = domain.strip().casefold()
@@ -3151,8 +3017,6 @@ class MainWindow(QMainWindow):
         self._closing = True
         if self._p21_host is not None:
             self._p21_host.shutdown()
-        if self._cdisc_host is not None:
-            self._cdisc_host.shutdown()
         self._remember_navigation_panel_widths()
         for workers in self._workers.values():
             for worker in workers:
