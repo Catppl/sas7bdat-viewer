@@ -154,3 +154,23 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 ## 计划依据
 
 已从本地仓库核对源码边界、P21 的独立接口、旧包校验、四包 CI、ETFL 来源和独立 Checker 的构建入口。替代门槛证据、新包构建和实机验收仍待取得。
+
+## [2026-12-08 luna5.6 high] 当前施工记录
+
+### 独立 Checker 替代门槛核查
+
+- 独立仓库 `Catppl/CDISC-Rules-Checker` 当前本地基线为 `75e7430`。其 `README.md` 仍明确记录 Windows x64 构建、真实 CORE 对照、Windows 目标机验收和正式发布尚未完成。
+- 通过 GitHub 仓库接口核查，当前没有任何正式 GitHub Release。现有 `.github/workflows/windows-build.yml` 只构建并上传临时 Actions Artifact `CDISC-Rules-Checker-Windows-x64` 和 `SHA256SUMS.txt`，没有 versioned Release 资产。
+- 因此“稳定获取方式”未通过；临时 Artifact 不能替代正式 Release。Windows 11 启动、真实 CORE study validation、结果/导出核对和同一正式 ZIP 的 SHA-256 证据也尚未形成闭环。
+- 本次只做了只读核查，没有修改独立 Checker，也没有触发 GitHub Actions、创建 Release 或删除 Viewer sidecar。
+
+### 本次测试与限制
+
+- 尝试在当前 macOS 开发机运行独立 Checker 的完整 unittest。由于当前环境未安装独立项目依赖且未配置其 Python 3.12 虚拟环境，测试加载阶段出现 `ModuleNotFoundError`（包括 `cdisc_rules_checker`、`openpyxl` 和 `pandas`），另有依赖这些模块的编排测试失败；该结果不作为独立 Checker 通过证据。
+- macOS 本地构建或 fake-engine smoke test 不能替代 Windows 11 x64、真实 CORE、正式 Release ZIP 或用户实机证据。
+
+### 施工状态与下一步
+
+- 阶段 1“独立 Checker 替代验收”仍为 `[ ]`，阶段 2 至阶段 6 均不得提前施工。
+- 在取得正式 versioned GitHub Release、对应 ZIP 的 SHA-256、Windows 11 实机启动、真实 XPT/SAS7BDAT CORE validation、结果与三类导出核对证据后，才冻结 Viewer CDISC 回退基线并进入通用残留校验迁移。
+- 在替代门槛满足前，Viewer 的 CDISC sidecar、入口、资源和四包发布流程继续作为可回退基线保留。
