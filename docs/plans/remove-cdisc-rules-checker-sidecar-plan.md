@@ -372,3 +372,18 @@ This records the first independently reproducible Windows x64 build evidence wit
 ### Remaining retirement evidence
 
 The build artifact is not sufficient by itself to authorize sidecar deletion. Windows 11 interactive startup, real CORE validation using representative XPT/SAS7BDAT studies, native/Enhanced XLSX export verification, and the corresponding user-acceptance evidence are still missing. The Viewer CDISC sidecar therefore remains the rollback baseline until those items are recorded.
+
+## 24. Retirement prerequisite acceptance — 2026-12-08 luna5.6 high
+
+### User-confirmed evidence
+
+The user confirmed that the remaining Windows 11 acceptance activities for the independent Checker have been completed using the Windows artifact recorded in Section 23 (`CDISC-Rules-Checker-Windows-x64.zip`, SHA-256 `9bb71e6d80a28c16e6e576714322c1d2a61d2040fa4f68c1aeaa64ac976b7b66`):
+
+- Windows 11 startup completed successfully;
+- a real CORE validation was run with XPT/SAS7BDAT study data;
+- Native XLSX and Enhanced XLSX outputs were generated and reviewed, including the `SDTMIG Content` sheet;
+- the corresponding user acceptance evidence is available from the user.
+
+### Decision
+
+The one-time retirement prerequisite in Section 4 is considered satisfied for implementation purposes. This acceptance is a migration gate only; it does not create any continuing SASDataViewer dependency on the independent Checker. The Viewer sidecar can now be removed, while the pre-removal Viewer commit remains the rollback reference.
