@@ -1,7 +1,7 @@
 # SASDataViewer CDISC Rules Checker Sidecar Retirement Plan
 
 Updated: `2026-12-08`
-Status: **Plan updated only; implementation has not started.**
+Status: **Implementation in progress; Viewer CDISC sidecar retained pending the one-time retirement prerequisite.**
 Current Viewer baseline: `1493610` (before this implementation phase).
 Independent Checker repository: `Catppl/CDISC-Rules-Checker`.
 
@@ -268,3 +268,28 @@ The following items remain evidence requirements before the Viewer sidecar can b
 ### 18.4 Supersession and document ownership
 
 The old standalone plan contained transitional suggestions such as Viewer launch links, cross-application navigation, parallel Viewer integration, and decisions about continuing to ship a CDISC-enabled Viewer package. Those suggestions are superseded by Sections 1, 3, 4, 5, and 7 of this plan. After retirement, the independent Checker is not a Viewer companion, optional dependency, or supported download target. This plan is the single source of truth for Viewer retirement; independent Checker implementation and release decisions belong only to that project's repository.
+
+## 19. Implementation record — 2026-12-08 luna5.6 high
+
+### Implemented
+
+- Added `scripts/verify_windows_bundle.py` as a generic packaging-hygiene verifier. It scans both extracted bundle directories and ZIP archives for retired CDISC manifests, executables, side-car directories, and related resource paths without loading or executing Checker code.
+- Updated the Base/P21 build path in `scripts/build_windows.ps1` to invoke the generic verifier. The CDISC-specific staging script is no longer the source of Base/P21 residue validation.
+- Added `tests/test_windows_bundle_verifier.py` covering clean bundles, each retired artifact class, and ZIP scanning. Extended packaging tests to require the generic verifier.
+
+### Why this update was made
+
+The Viewer must retain a build-hygiene guard after CDISC retirement, but that guard must not become a product or runtime integration. Moving the stale-artifact check into a generic verifier prevents old CDISC files from silently re-entering Base/P21 packages while keeping the verifier independent of the separate Checker project's versions, releases, and runtime.
+
+### Verification performed
+
+- Focused generic verifier and packaging tests: **11 passed**.
+- Existing CDISC/P21 integration, packaging, isolation, and regression baseline: **49 passed, 3 skipped** because local socket tests are unavailable in this environment.
+- `git diff --check`, Ruff check, and Ruff format check passed for the new verifier and affected tests.
+- The independent `CDISC-Rules-Checker` repository was inspected read-only and was not modified.
+
+### Not yet implemented or validated
+
+- Viewer CDISC imports, UI action, host/IPC, side-car resources, CDISC build switches, CDISC-only packages, and dedicated tests remain in place until the one-time retirement prerequisite is evidenced.
+- The independent repository currently has no tag/release artifact or recorded Windows 11/real CORE acceptance evidence available in this workspace. Therefore the safe deletion gate in Section 4 is not yet satisfied.
+- No Viewer sidecar removal, current README removal, or final Base/P21-only packaging change has been performed in this increment.
