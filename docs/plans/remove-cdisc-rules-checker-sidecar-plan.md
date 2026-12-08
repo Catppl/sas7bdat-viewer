@@ -427,3 +427,18 @@ The implementation increment in Section 25 is now verified with the completed do
 - A whole-repository Ruff format check still reports unrelated pre-existing formatting differences in 40 files; no unrelated reformatting was applied.
 
 The remaining validation boundary is platform-specific: Windows PowerShell execution of the new Base/P21 build and Windows 11 Base/P21 manual acceptance must be performed on Windows. No claim of that platform validation is made from this environment.
+
+## 27. Current acceptance state — 2026-12-08 luna5.6 high
+
+### Complete in source and CI
+
+- Independent Checker acceptance gate recorded and treated only as a one-time migration prerequisite.
+- Viewer CDISC runtime/UI/build/release integration removed; independent repository untouched.
+- Base/P21 package generation, optional ETFL artifact generation, generic residue validation, CI asset separation, architecture scan, and regression coverage implemented.
+- Current Viewer documentation and AGENTS.md describe no functional Checker dependency or product-level download path.
+
+### Pending on Windows
+
+- Execute `scripts\build_windows.ps1 -IncludeP21` or `scripts\build_windows_all.ps1` on Windows 11.
+- Inspect both resulting ZIPs and, when requested, the separately hashed ETFL validation artifact.
+- Complete the Base/P21 Windows 11 smoke and manual acceptance checklist, then attach the resulting evidence to this plan.
