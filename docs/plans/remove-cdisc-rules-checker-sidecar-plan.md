@@ -230,3 +230,11 @@ Do not combine independent Checker evidence with SASDataViewer release or compat
 ## 16. Plan-only status
 
 This update changes only this plan. No Viewer sidecar, integration code, build script, CI file, README, or test code is deleted or modified in this update.
+
+## 17. Repository boundary — [2026-12-08 luna5.6 high]
+
+- The SASDataViewer retirement work must not modify any file under the independent `CDISC-Rules-Checker` repository.
+- This prohibition includes source code, tests, CORE, rules, runtime, resources, CI workflows, README files, plans, decision records, update records, and release metadata in that repository.
+- Any evidence about the independent Checker must be collected read-only and recorded only in SASDataViewer's retirement plan or explicitly historical audit documentation.
+- Commits and pushes for this plan must target only the SASDataViewer repository. No independent Checker commit, revert, documentation update, or push is authorized by this plan.
+- Add an acceptance check that the independent repository working tree and remote commit history are unchanged by the SASDataViewer retirement task.
