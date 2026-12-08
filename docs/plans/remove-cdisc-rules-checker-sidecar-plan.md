@@ -179,4 +179,11 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 
 - 独立 `CDISC-Rules-Checker` 已新增 `.github/workflows/windows-release.yml`，并在本地提交 `6125bf6`。该 workflow 只接受严格的 `vMAJOR.MINOR.PATCH` tag，复用 Windows 3.12 构建，核对 ZIP 与 `SHA256SUMS.txt`，再创建包含版本、源 commit、ZIP 文件名和 SHA-256 的正式 GitHub Release。
 - 同步新增独立 workflow 的静态回归测试 `tests/unit/test_release_workflow.py`，当前 focused tests `3/3 PASS`；YAML 解析、Python compileall 和 `git diff --check` 通过。
-- 该提交尚未推送，正式 Release 尚未创建，Windows 11、真实 CORE、导出和用户实机证据仍未完成。因此替代门槛仍为 `[ ]`，Viewer CDISC sidecar 与四包回退基线继续保留。
+- 该提交随后已推送并从 GitHub 远程复核可见：`6125bf6d67de26a7e2ca1703f5b0fa095b6025ed`。由于 workflow 只监听严格 `vMAJOR.MINOR.PATCH` tag，普通分支 push 没有产生 workflow run；GitHub Releases 仍为空。正式 Release、Windows 11、真实 CORE、导出和用户实机证据仍未完成，因此替代门槛仍为 `[ ]`，Viewer CDISC sidecar 与四包回退基线继续保留。
+
+### [2026-12-08 luna5.6 high] 独立 Release workflow 远程推送复核
+
+- 独立仓库远程已确认包含提交 `6125bf6d67de26a7e2ca1703f5b0fa095b6025ed`（`add versioned Windows release workflow`），本地独立仓库状态为 `main...origin/main`，没有未推送提交。
+- 该 workflow 仅监听严格的 `vMAJOR.MINOR.PATCH` tag；本次普通分支 push 没有产生 workflow run，这是预期行为，不代表 Windows 构建失败。
+- 远程 GitHub Releases 当前仍为空，尚未创建正式 versioned Release；因此“稳定获取方式”替代门槛仍未通过。Windows 11 实机、真实 CORE study validation、结果/三类导出和同一正式 ZIP 的 SHA-256 闭环也仍未形成。
+- 本次只完成远程状态核对和记录同步，没有创建 tag、触发 Release、删除 Viewer CDISC sidecar 或改变 Viewer 的四包回退基线。
