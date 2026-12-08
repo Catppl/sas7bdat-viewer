@@ -30,15 +30,15 @@
 
 ### 独立 Checker 替代门槛
 
-以下五项必须全部通过并登记证据，且对应同一个可下载版本和 ZIP。任一项未通过或证据缺失时，继续保留 Viewer CDISC sidecar、现有入口和四包发布流程。
+以下五项必须全部通过并登记证据，且对应独立 Checker 正式 GitHub Release 中的同一个 Windows x64 ZIP。任一项未通过或证据缺失时，继续保留 Viewer CDISC sidecar、现有入口和四包发布流程。
 
 | 必须通过的项目 | 实测证据 |
 | --- | --- |
 | Windows x64 实际构建 | 从独立仓库构建 Windows x64 onedir EXE 和完整 ZIP，记录版本、源码完整 SHA、构建记录、ZIP 文件名和 SHA-256 |
-| Windows 11 实机启动 | 在没有 SASDataViewer 的 Windows 11 x64 机器上完整解压并启动。按发行模式验证 runtime 初始化，记录系统版本、启动结果和诊断摘要 |
+| Windows 11 实机启动 | 在没有 SASDataViewer 的 Windows 11 x64 机器上完整解压并启动。使用正式 Release 下载的 ZIP，或用 SHA-256 证明已验收 ZIP 与正式 Release 的 ZIP 相同。按发行模式验证 runtime 初始化，记录系统版本、启动结果和诊断摘要 |
 | 真实 CORE study validation | 用合成或已批准的多域 SDTM 数据执行 Full Study，覆盖 XPT 与 SAS7BDAT。记录输入格式、SDTMIG 版本、CORE 版本、rules revision/hash、代表性规则的预期命中与实测结果 |
 | 结果与导出 | 核对界面规则状态、问题数和代表性明细。导出并打开原生 JSON、原生 XLSX 和 Enhanced XLSX，核对内容与运行结果，确认增强工作簿含 `SDTMIG Content` |
-| 稳定获取方式 | 从版本化 Release 或确认的稳定渠道，以目标用户权限下载并核对同一 ZIP 的 SHA-256。记录安装前提和入口。临时 CI artifact 只用于证明构建 |
+| 稳定获取方式 | 独立 Checker 必须通过带版本标签的正式 GitHub Release 提供可下载 ZIP，并明确关联源码完整 commit SHA、版本号、ZIP 文件名和 SHA-256。以目标用户权限实际下载，核对发布摘要和 Windows 11 替代验收所用 ZIP 的摘要，并记录下载入口和安装前提。GitHub Actions 临时 Artifact 仅用于构建验证，不能作为退役所需的正式获取渠道 |
 
 通过后冻结移除前最后一个可回退的 Viewer commit，并登记可取得的 CDISC-only／组合 ZIP、其 SHA-256 和回退方法。切换发生回归时可使用冻结 ZIP 或从该 commit 恢复构建。验收记录使用脱敏证据。
 
@@ -60,15 +60,17 @@
 | `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
 | `.\scripts\build_windows.ps1 -IncludeP21` | Base ZIP 和 `SASDataViewer-P21-Windows-x64.zip` |
 | `.\scripts\build_windows_all.ps1` | 同时生成 Base 和 P21 |
-| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Base、P21，以及单独的 `dist/validation/SASDataViewer-ETFL-ValidationData.zip` |
+| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Base、P21，以及单独的 `dist/validation/SASDataViewer-ETFL-ValidationData.zip` 和同目录的 `SASDataViewer-ETFL-ValidationData.zip.sha256` |
 
 `build_windows_all.ps1` 复用一次主构建并保留 `-RecreateVenv`。两种程序 ZIP 默认和开启验证数据开关时均无 ETFL。独立数据 ZIP 沿用 `validation_data/etfl/` 结构，包含 `adam`、`metadata`、`reference`、`SOURCE.md` 和 `LICENSE.siera`。用户解压数据后可从任一 Viewer 版打开其中的 XPT。
 
-CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，默认构建 Base/P21。两个程序 ZIP 作为独立下载资产，`SHA256SUMS.txt` 只列这两项。构建、上传、校验和发布共用明确的文件名单。显式通过 CI 构建的 ETFL ZIP 归入单独的验证 artifact。
+对生成完毕的 ETFL ZIP 计算 SHA-256，将 ZIP 文件名和摘要写入同目录的 `.zip.sha256`。验证记录关联 `SOURCE.md` 中的上游固定版本或 commit、ETFL ZIP SHA-256，以及被验证的 Viewer/Table Builder 源码 commit。corpus 内容变化时，即使 ZIP 名称相同，也须重新生成并登记新摘要。此前的验证记录仍关联当时的摘要。
+
+CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，默认构建 Base/P21。两个程序 ZIP 作为独立下载资产，普通 Release 的 `SHA256SUMS.txt` 只列这两项。构建、上传、校验和发布共用明确的文件名单。显式通过 CI 构建时，ETFL ZIP 和其 `.zip.sha256` 一起归入单独的验证 artifact，并使用自己的校验记录。
 
 ### 文档处理
 
-中英文 README 的现行说明统一指向已验收的独立 Checker 获取渠道，并更新两包构建与 ETFL 使用方式。同步 `AGENTS.md` 的目录与测试范围。退役后为旧 sidecar 和 Phase 2 条目追加实际退役日期、版本和 `Retired` 状态，为旧四包发布条目追加 `Superseded`。Windows acceptance 追加新版用例，保留历史事实、测试结果和未完成项。指向已删源码的历史链接固定到确实包含该路径的完整 commit。 [固定旧入口示例](https://github.com/Catppl/sas7bdat-viewer/blob/6942a77c02d2ca9901047c04c5e18dd45781c93f/sidecars/cdisc-rules-checker/src/cdisc_rules_checker/app.py)
+中英文 README 的现行说明统一指向独立 Checker 已通过验收的正式 GitHub Release，并更新两包构建与 ETFL 使用方式。同步 `AGENTS.md` 的目录与测试范围。退役后为旧 sidecar 和 Phase 2 条目追加实际退役日期、版本和 `Retired` 状态，为旧四包发布条目追加 `Superseded`。Windows acceptance 追加新版用例，保留历史事实、测试结果和未完成项。指向已删源码的历史链接固定到确实包含该路径的完整 commit。 [固定旧入口示例](https://github.com/Catppl/sas7bdat-viewer/blob/6942a77c02d2ca9901047c04c5e18dd45781c93f/sidecars/cdisc-rules-checker/src/cdisc_rules_checker/app.py)
 
 ## 6. UI 行为
 
@@ -96,12 +98,22 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 ## 10. 测试策略
 
 1. **打包校验。** 用 Base 和 P21 的合成目录及 ZIP 分别验证干净包通过。单独注入旧 manifest、sidecar、没有 manifest 的 CORE、rules、catalog 或 runtime，逐类断言拦截并指出路径。保留正常的 P21 runtime 与 manifest 完整性用例。
-2. **ETFL 与 CI。** 覆盖普通构建、显式数据构建、corpus 缺失和复用输出目录。核对独立数据 ZIP 目录完整且普通程序 ZIP 均无数据。验证旧 CDISC ZIP、ETFL ZIP 和陈旧校验清单不会进入本次发布。
+2. **ETFL 与 CI。** 覆盖普通构建、显式数据构建、corpus 缺失和复用输出目录。
+
+   - 读取实际 ETFL ZIP，断言 `validation_data/etfl/` 下包含 `adam`、`metadata`、`reference`、`SOURCE.md` 和 `LICENSE.siera`，并验证两种程序 ZIP 均无 ETFL。
+   - 断言生成 `.zip.sha256`，重新计算最终 ZIP 并核对摘要。校验文件缺失或摘要不匹配时，验证数据任务应失败。
+   - 修改合成 corpus 后以同名 ZIP 重建，断言 SHA-256 变化。检查新验证记录关联上游固定版本或 commit、新 ZIP 摘要和 Viewer/Table Builder commit。
+   - 验证独立 ETFL artifact 同时包含 ZIP 和校验文件。旧 CDISC ZIP、ETFL ZIP、其校验文件和陈旧清单都不得混入普通 Base/P21 Release 或其 `SHA256SUMS.txt`。
+
 3. **Viewer 与 P21。** 验证旧 CDISC manifest 被忽略，有效 P21 包按需启动且损坏包校验失败。回归搜索／筛选、来源定位及 P21 IPC、快照、匹配、结果视图、导出和清理。执行 Viewer/P21 unittest 和项目规定的适用 Ruff、format、compileall、`git diff --check`。
 
 ## 11. 验证策略
 
-从干净检出构建 Windows x64 Base 和 P21，实际核对 ZIP 内容、P21 EXE 摘要与校验清单，并验证另行生成的 ETFL ZIP。在无 Python、无项目源码的 Windows 11 x64 环境分别完整解压启动两包，打开 SAS7BDAT/XPT，验证 P21 报告流程、通用来源定位和独立解压的 ETFL XPT。经明确授权触发 Actions 后，从新 Pre-release 分别下载两包并校验。构建、自动化、实机验收和发布证据分别记录。
+替代验收时，登记独立 Checker 的正式 GitHub Release 链接、版本号、源码 commit、ZIP 文件名和公布的 SHA-256。实际下载 ZIP 并重新计算摘要，与发布值及 Windows 11 实机所用 ZIP 的摘要一并核对。
+
+从干净检出构建 Windows x64 Base 和 P21，实际核对 ZIP 内容、P21 EXE 摘要与校验清单。验证独立 ETFL ZIP 的必备目录和文件，重新计算 SHA-256 并比对 `.zip.sha256` 文件。将 `SOURCE.md` 中的上游固定版本或 commit、验证所用 ETFL ZIP SHA-256 和 Viewer/Table Builder commit 记入同一份验收记录。同名数据包更新后以新摘要登记验证结果。
+
+在无 Python、无项目源码的 Windows 11 x64 环境分别完整解压启动两包，打开 SAS7BDAT/XPT，验证 P21 报告流程、通用来源定位和独立解压的 ETFL XPT。经明确授权触发 Actions 后，从新 Pre-release 分别下载两包并校验。构建、自动化、实机验收和发布证据分别记录。
 
 ## 12. 性能与诊断
 
@@ -111,9 +123,10 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 
 | 风险 | 控制 |
 | --- | --- |
-| 独立版还不能取得或完成真实验证，旧入口已消失 | 同一 ZIP 的五项替代证据齐全后才退役，冻结旧包和 commit 供回退 |
+| 临时 Artifact 过期，或实测 ZIP 与用户下载件不同，旧入口已消失 | 正式 GitHub Release 提供可校验的同一 ZIP，五项替代证据齐全后才退役，冻结旧包和 commit 供回退 |
 | 删除旧脚本后 CDISC 残留重新进入新包 | 先迁移通用校验，再删除脚本，对待打包目录与最终 ZIP 跑回归 |
 | 使用 ETFL 必须下载 P21，普通 ZIP 增大 | ETFL 独立分发，Base/P21 都可使用解压后的数据 |
+| 同名 ETFL ZIP 的数据变化后误用旧验证结果 | 为最终 ZIP 生成独立 SHA-256，验证记录同时绑定上游固定版本、数据摘要与 Viewer/Table Builder commit |
 | 历史验收被误读，源码链接失效 | 记录实际退役日期，保留历史结果并使用固定 commit 链接 |
 | P21 或共享来源定位回归，或发布脚本仍找四包 | 保留既有回归，把删除、构建和资产清单调整作为同一交付 |
 
@@ -128,13 +141,15 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 
 ## 15. 验收条件
 
-- [ ] 移除前，同一独立 Checker ZIP 的 Windows x64 构建、Windows 11 启动、真实 CORE study validation、结果及导出与稳定获取方式均有通过证据。
+- [ ] 移除前，独立 Checker 的带版本标签的正式 GitHub Release 提供可下载 ZIP，明确源码 commit、版本号、ZIP 文件名和 SHA-256。实际下载后重算的 SHA-256 与 Release 公布值及 Windows 11 实机验收所载值一致。临时 Actions Artifact 仅计作构建证据。
+- [ ] 同一正式 Release ZIP 的 Windows x64 构建、Windows 11 启动、真实 CORE study validation、结果及导出均有通过证据。
 - [ ] 移除前冻结的 Viewer CDISC commit 和旧 ZIP 可追溯，回退说明及 SHA-256 齐全。
 - [ ] Base 和 P21 的打包目录及最终 ZIP 均通过通用校验，各类残留注入均被拦截。Viewer 已移除 CDISC 集成和专用打包工具。
 - [ ] Viewer 和 P21 自动化回归通过。实际 Windows x64 构建生成两个程序包并记录各自的 SHA-256。
 - [ ] 两包分别完成 Windows 11 实机验收。Viewer 浏览和定位可用，P21 仍能按需启动、匹配、导出及关闭。
-- [ ] 普通及带开关生成的程序 ZIP 均无 ETFL。独立数据 ZIP 内容、来源及许可齐全，解压数据可从任一版 Viewer 使用。
-- [ ] 新 Pre-release 提供两个独立下载的程序 ZIP，与 `SHA256SUMS.txt` 一致。双语 README 指向已验证的独立 Checker，历史文档标明退役状态且源码链接可追溯。
+- [ ] 普通及带开关生成的程序 ZIP 均无 ETFL。独立数据 ZIP 含 `adam`、`metadata`、`reference`、`SOURCE.md` 和 `LICENSE.siera`，解压数据可从任一版 Viewer 使用。
+- [ ] ETFL ZIP 生成后已计算并记录独立 SHA-256，`.zip.sha256` 与实际 ZIP 一致。验证证据能追溯上游固定版本或 commit、ETFL ZIP SHA-256 和 Viewer/Table Builder commit。corpus 内容发生变化时，同名 ZIP 产生新摘要且验证记录体现该变化。
+- [ ] 新 Pre-release 提供两个独立下载的程序 ZIP，与 `SHA256SUMS.txt` 一致。ETFL ZIP 和其校验文件独立管理，均不进入该清单。双语 README 指向已验证的独立 Checker 正式 GitHub Release，历史文档标明退役状态且源码链接可追溯。
 
 ## 计划依据
 
