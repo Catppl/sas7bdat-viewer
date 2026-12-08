@@ -313,3 +313,23 @@ Directory-level checks alone do not prove that the final distributable archive i
 ### Remaining gate
 
 The final sidecar removal is still intentionally blocked by the one-time independent Checker evidence required in Section 4. No CDISC integration or sidecar files were deleted in this increment.
+
+## 21. Implementation record — 2026-12-08 luna5.6 high
+
+### Implemented
+
+- Added a Windows Actions step that scans the final Base and P21-only ZIP archives with `scripts/verify_windows_bundle.py` after the all-editions build and before release assets are uploaded.
+- Added a packaging regression test that checks the workflow invokes the verifier for both archive names.
+
+### Why this update was made
+
+The package boundary is the last point at which stale files can be introduced by compression or archive derivation. Running the same generic check in CI makes the residue control reproducible for automatic builds and keeps it independent of the separate Checker project's release state.
+
+### Verification performed
+
+- Packaging and verifier tests: **12 passed**.
+- `git diff --check`, Ruff check, and Ruff format check passed for the affected files.
+
+### Remaining gate
+
+The old CDISC sidecar and its current four-package release path remain untouched until the Section 4 retirement evidence is available.
