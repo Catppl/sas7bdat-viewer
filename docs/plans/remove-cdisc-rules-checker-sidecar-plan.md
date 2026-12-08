@@ -354,3 +354,21 @@ Keeping Base/P21 residue logic inside a CDISC-specific script would preserve an 
 ### Remaining gate
 
 This is still a transition-stage refactor. The CDISC staging script, sidecar integration, and CDISC package workflow remain until the one-time independent Checker evidence in Section 4 is available.
+
+## 23. Independent Windows build evidence — 2026-12-08 luna5.6 high
+
+### Evidence recorded
+
+- The independent `Catppl/CDISC-Rules-Checker` repository was inspected read-only; its working tree remains clean and no files were changed by this task.
+- GitHub Actions run [48048518525](https://github.com/Catppl/CDISC-Rules-Checker/actions/runs/48048518525) completed successfully for source commit [`6125bf6d67de26a7e2ca1703f5b0fa095b6025ed`](https://github.com/Catppl/CDISC-Rules-Checker/commit/6125bf6d67de26a7e2ca1703f5b0fa095b6025ed).
+- The uploaded Windows artifact was downloaded to a temporary directory and its checksum was verified against `SHA256SUMS.txt`:
+  `CDISC-Rules-Checker-Windows-x64.zip` → `9bb71e6d80a28c16e6e576714322c1d2a61d2040fa4f68c1aeaa64ac976b7b66`.
+- The packaged `release-manifest.json` identifies target platform `windows-11-x64`, CORE Engine `1.0.0`, SDTMIG `3.2`, `3.3`, and `3.4`, and supported `xpt` and `sas7bdat` formats.
+
+### Why this update was made
+
+This records the first independently reproducible Windows x64 build evidence without creating a Viewer build, runtime, release, or documentation dependency on the Checker. The artifact and hash are evidence for the one-time retirement prerequisite only; the Viewer does not consume or validate them at runtime.
+
+### Remaining retirement evidence
+
+The build artifact is not sufficient by itself to authorize sidecar deletion. Windows 11 interactive startup, real CORE validation using representative XPT/SAS7BDAT studies, native/Enhanced XLSX export verification, and the corresponding user-acceptance evidence are still missing. The Viewer CDISC sidecar therefore remains the rollback baseline until those items are recorded.
