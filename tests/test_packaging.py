@@ -23,7 +23,7 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("SASDataViewer-CDISC-Windows-x64.zip", script)
         self.assertIn("SASDataViewer-P21-CDISC-Windows-x64.zip", script)
         self.assertIn("-IncludeCdisc", script)
-        self.assertIn("cdisc_rules_bundle.py", script)
+        self.assertIn("verify_windows_bundle.py", script)
         self.assertIn("Compress-Archive", script)
         self.assertIn("ZIP SHA256", script)
 
@@ -44,6 +44,15 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("p21-sidecar-manifest.json", script)
         self.assertIn("p21_bundle.py", script)
         self.assertIn("cdisc_rules_bundle.py", script)
+
+    def test_generic_bundle_residue_verifier_is_present(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        verifier = root / "scripts" / "verify_windows_bundle.py"
+        self.assertTrue(verifier.is_file())
+        script = verifier.read_text(encoding="utf-8")
+        self.assertIn("cdisc-rules-checker-manifest.json", script)
+        self.assertIn("CdiscRulesChecker.exe".casefold(), script.casefold())
+        self.assertIn("zipfile.ZipFile", script)
 
     def test_short_cdisc_build_wrapper_uses_fixed_vendor_layout(self) -> None:
         root = Path(__file__).resolve().parents[1]

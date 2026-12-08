@@ -53,9 +53,9 @@ finally {
 $BundleDirectory = (Resolve-Path "dist\SASDataViewer").Path
 $Executable = Resolve-Path "dist\SASDataViewer\SASDataViewer.exe"
 $BundleVerifier = (Resolve-Path "scripts\p21_bundle.py").Path
-$CdiscBundleVerifier = (Resolve-Path "scripts\cdisc_rules_bundle.py").Path
+$ResidueVerifier = (Resolve-Path "scripts\verify_windows_bundle.py").Path
 & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition base
-& $VenvPython $CdiscBundleVerifier verify --viewer-bundle $BundleDirectory --edition base
+& $VenvPython $ResidueVerifier $BundleDirectory
 $ExecutableInfo = Get-Item $Executable
 $ExecutableHash = Get-FileHash $Executable -Algorithm SHA256
 $ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-Windows-x64.zip"
@@ -102,6 +102,7 @@ if ($IncludeP21) {
     }
     & $VenvPython $BundleVerifier stage --viewer-bundle $BundleDirectory --sidecar-bundle $SidecarBundle
     & $VenvPython $BundleVerifier verify --viewer-bundle $BundleDirectory --edition p21
+    & $VenvPython $ResidueVerifier $BundleDirectory
 
     $P21ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-P21-Windows-x64.zip"
     if (Test-Path $P21ArchivePath) {
