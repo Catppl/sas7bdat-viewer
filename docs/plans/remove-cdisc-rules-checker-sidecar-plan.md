@@ -174,3 +174,9 @@ CI 保留 `main` push、自动 tag、Pre-release 和人工正式发布流程，�
 - 阶段 1“独立 Checker 替代验收”仍为 `[ ]`，阶段 2 至阶段 6 均不得提前施工。
 - 在取得正式 versioned GitHub Release、对应 ZIP 的 SHA-256、Windows 11 实机启动、真实 XPT/SAS7BDAT CORE validation、结果与三类导出核对证据后，才冻结 Viewer CDISC 回退基线并进入通用残留校验迁移。
 - 在替代门槛满足前，Viewer 的 CDISC sidecar、入口、资源和四包发布流程继续作为可回退基线保留。
+
+### [2026-12-08 luna5.6 high] 独立 Release 渠道施工进展
+
+- 独立 `CDISC-Rules-Checker` 已新增 `.github/workflows/windows-release.yml`，并在本地提交 `6125bf6`。该 workflow 只接受严格的 `vMAJOR.MINOR.PATCH` tag，复用 Windows 3.12 构建，核对 ZIP 与 `SHA256SUMS.txt`，再创建包含版本、源 commit、ZIP 文件名和 SHA-256 的正式 GitHub Release。
+- 同步新增独立 workflow 的静态回归测试 `tests/unit/test_release_workflow.py`，当前 focused tests `3/3 PASS`；YAML 解析、Python compileall 和 `git diff --check` 通过。
+- 该提交尚未推送，正式 Release 尚未创建，Windows 11、真实 CORE、导出和用户实机证据仍未完成。因此替代门槛仍为 `[ ]`，Viewer CDISC sidecar 与四包回退基线继续保留。
