@@ -238,3 +238,33 @@ This update changes only this plan. No Viewer sidecar, integration code, build s
 - Any evidence about the independent Checker must be collected read-only and recorded only in SASDataViewer's retirement plan or explicitly historical audit documentation.
 - Commits and pushes for this plan must target only the SASDataViewer repository. No independent Checker commit, revert, documentation update, or push is authorized by this plan.
 - Add an acceptance check that the independent repository working tree and remote commit history are unchanged by the SASDataViewer retirement task.
+
+## 18. Merged standalone migration record (historical/audit only)
+
+The former `cdisc-rules-checker-standalone-implementation-plan.md` has been merged into this plan and is retired as a separate planning document. Its implementation notes are retained here only to preserve the evidence trail for the one-time retirement prerequisite. They do not create a Viewer integration roadmap or a continuing product relationship.
+
+### 18.1 Historical migration scope
+
+- The independent application was planned as a Windows 11 x64 desktop application with its own entry point, package layout, runtime directories, release metadata, validation flow, reports, and maintenance cycle.
+- The migration source was the approved SASDataViewer baseline `6942a77`; `fd1326d` was an earlier investigation anchor only.
+- The intended standalone feature set included study-folder selection, XPT/SAS7BDAT input, optional Define-XML, CT packages and local dictionaries, progress/cancel behavior, Rules Report, Issue Summary, paginated Issue Details, SDTMIG Content, native JSON/XLSX, Enhanced XLSX, and diagnostics.
+- The historical design explicitly separated the independent runtime and temporary run directories from SASDataViewer paths and treated source study data as read-only.
+
+### 18.2 Historical implementation evidence
+
+The following work was recorded in the retired plan and is now evidence to be considered under Section 4 only:
+
+- standalone source, applicable tests, CORE/catalog resources, rules revision metadata, runtime entry points, and PyInstaller configuration were staged in the independent project;
+- managed-pip and temporary run roots were changed to `CDISC-Rules-Checker`-owned directories;
+- package `release-manifest.json` validation covered relative paths, component identity, platform identity, executable and rules-tree hashes, catalog presence, and package-boundary checks;
+- the independent Windows build foundation generated the application ZIP and `SHA256SUMS.txt`, with CI lint, format, compileall, unittest, PyInstaller, smoke/probe, and manifest checks specified;
+- the independent result flow retained report and SDTMIG Content behavior without Viewer IPC, and migration regression tests covered manifest path, tampering/path-escape, and disabled Viewer record-location behavior;
+- a local macOS onedir PyInstaller check and source smoke/probe were recorded, but these were not Windows 11, Python 3.12, real CORE, or end-user acceptance evidence.
+
+### 18.3 Unresolved evidence carried into the retirement prerequisite
+
+The following items remain evidence requirements before the Viewer sidecar can be removed: Windows x64 build and ZIP hash, Windows 11 startup, real CORE validation for representative XPT/SAS7BDAT studies, result and Enhanced XLSX export verification, licensing/re-distribution review, and a stable user acquisition path. Any historical test count or local-build result is descriptive only and cannot satisfy those gates without current evidence.
+
+### 18.4 Supersession and document ownership
+
+The old standalone plan contained transitional suggestions such as Viewer launch links, cross-application navigation, parallel Viewer integration, and decisions about continuing to ship a CDISC-enabled Viewer package. Those suggestions are superseded by Sections 1, 3, 4, 5, and 7 of this plan. After retirement, the independent Checker is not a Viewer companion, optional dependency, or supported download target. This plan is the single source of truth for Viewer retirement; independent Checker implementation and release decisions belong only to that project's repository.
