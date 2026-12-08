@@ -293,3 +293,23 @@ The Viewer must retain a build-hygiene guard after CDISC retirement, but that gu
 - Viewer CDISC imports, UI action, host/IPC, side-car resources, CDISC build switches, CDISC-only packages, and dedicated tests remain in place until the one-time retirement prerequisite is evidenced.
 - The independent repository currently has no tag/release artifact or recorded Windows 11/real CORE acceptance evidence available in this workspace. Therefore the safe deletion gate in Section 4 is not yet satisfied.
 - No Viewer sidecar removal, current README removal, or final Base/P21-only packaging change has been performed in this increment.
+
+## 20. Implementation record — 2026-12-08 luna5.6 high
+
+### Implemented
+
+- Extended `scripts/build_windows_all.ps1` to run the generic residue verifier against the Base and P21-only ZIP archives after they are created. Transitional CDISC-containing ZIPs are intentionally not passed to this verifier while the old sidecar remains present.
+- Extended `tests/test_packaging.py` to protect this Base/P21-only archive check.
+
+### Why this update was made
+
+Directory-level checks alone do not prove that the final distributable archive is clean. Checking the two Viewer packages at the archive boundary catches stale CDISC files introduced during compression or package derivation without treating the still-supported transitional CDISC packages as invalid.
+
+### Verification performed
+
+- Packaging and generic verifier tests: **11 passed**.
+- `git diff --check`, Ruff check, and Ruff format check passed for the affected files.
+
+### Remaining gate
+
+The final sidecar removal is still intentionally blocked by the one-time independent Checker evidence required in Section 4. No CDISC integration or sidecar files were deleted in this increment.
