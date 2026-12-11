@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from contextlib import closing
 
@@ -86,4 +87,73 @@ def build_cell_filter(metadata, config, cell, *, denominator=False):
     return _and(*clauses)
 
 
-__all__ = ["AeTableCell", "build_cell_filter", "lookup_cell"]
+def _literal(value: object, variable) -> str:
+    if variable.kind == "character":
+        return '"' + str(value).replace('"', '""') + '"'
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{variable.name} requires a numeric value.")
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        raise ValueError(f"{variable.name} requires a finite value.")
+    return format(numeric, ".15g")
+
+
+def _missing_text(variable, *, missing: bool) -> str:
+    return f"{'missing' if missing else 'not missing'}({variable.name})"
+
+
+def _hierarchy_text(metadata, variable_name: str, value: object, config) -> str:
+    variable = _field(metadata, variable_name)
+    level = (
+        "soc" if variable_name.casefold() == config.soc_variable.casefold() else "pt"
+    )
+    if config.missing_policy_for(level) == "uncoded" and value == "Uncoded":
+        return (
+            f"({_missing_text(variable, missing=True)} or "
+            f"{variable.name} = {_literal(value, variable)})"
+        )
+    return f"{variable.name} = {_literal(value, variable)}"
+
+
+def build_cell_where_text(metadata, config, cell, *, denominator=False) -> str:
+    """Build the readable provenance WHERE shown on an AE drill-down tab."""
+    clauses: list[str] = []
+    filter_text = (
+        config.denominator.population_filter_text
+        if denominator and config.denominator.type == "population"
+        else config.dataset_filter_text
+    )
+    if filter_text.strip():
+        clauses.append(f"({filter_text.strip()})")
+
+    subject = _field(metadata, config.subject_id_variable)
+    clauses.append(_missing_text(subject, missing=False))
+
+    if cell.treatment is not None:
+        treatment_name = (
+            config.denominator.population_treatment_variable
+            or config.treatment_variable
+            if denominator and config.denominator.type == "population"
+            else config.treatment_variable
+        )
+        treatment = _field(metadata, treatment_name)
+        clauses.append(f"{treatment.name} = {_literal(cell.treatment, treatment)}")
+
+    if not denominator:
+        if cell.soc is not None:
+            clauses.append(
+                _hierarchy_text(metadata, config.soc_variable, cell.soc, config)
+            )
+        if cell.pt is not None:
+            clauses.append(
+                _hierarchy_text(metadata, config.pt_variable, cell.pt, config)
+            )
+    return " and ".join(clauses)
+
+
+__all__ = [
+    "AeTableCell",
+    "build_cell_filter",
+    "build_cell_where_text",
+    "lookup_cell",
+]

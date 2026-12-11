@@ -20,6 +20,7 @@ from ...ae_table import (
     build_ae_worst_grade_configuration,
 )
 from ...ae_table.drilldown import build_cell_filter as build_ae_cell_filter
+from ...ae_table.drilldown import build_cell_where_text as build_ae_cell_where_text
 from ...ae_table.drilldown import lookup_cell as lookup_ae_cell
 from ...ae_table.worst_grade_drilldown import (
     AeWorstGradeQueryBuilder,
@@ -495,7 +496,13 @@ class AeTableController(AnalysisModuleController):
                     denominator=is_denominator,
                 )
                 eligible_subjects = None
-        except (KeyError, ValueError, StopIteration) as error:
+            where_text = build_ae_cell_where_text(
+                target.metadata,
+                context.config.base if worst_grade else context.config,
+                cell,
+                denominator=is_denominator,
+            )
+        except (KeyError, TypeError, ValueError, StopIteration) as error:
             QMessageBox.warning(
                 self._parent_widget(), "AE Table Drill-down", str(error)
             )
@@ -537,13 +544,18 @@ class AeTableController(AnalysisModuleController):
                     ),
                 )
             ),
-            lambda handle: self._host.show_analysis_result_tab(
-                self._host.create_analysis_result_tab(handle), title
-            ),
+            lambda handle: self._show_ae_drilldown_result(handle, title, where_text),
             lambda message, details: self._host.show_analysis_error(
                 "AE Table Drill-down Failed", message, details
             ),
         )
+
+    def _show_ae_drilldown_result(
+        self, handle: DatasetHandle, title: str, where_text: str
+    ) -> None:
+        query_tab = self._host.create_analysis_result_tab(handle)
+        query_tab.set_where_display(where_text)
+        self._host.show_analysis_result_tab(query_tab, title)
 
     def open_ae_table_long_result(self) -> None:
         tab = self._host.current_dataset_tab()

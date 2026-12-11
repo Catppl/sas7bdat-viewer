@@ -15,7 +15,11 @@ from clinical_data_viewer.ae_table import (
     MissingTreatmentError,
 )
 from clinical_data_viewer.ae_table.configuration import build_ae_table_configuration
-from clinical_data_viewer.ae_table.drilldown import AeTableCell, build_cell_filter
+from clinical_data_viewer.ae_table.drilldown import (
+    AeTableCell,
+    build_cell_filter,
+    build_cell_where_text,
+)
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
 from clinical_data_viewer.temp_manager import TempManager
@@ -54,6 +58,53 @@ def handle(root, name, variables, rows):
 
 
 class AeTableTests(unittest.TestCase):
+    def test_drilldown_where_text_matches_cell_scope_and_dataset_filter(self):
+        variables = tuple(
+            VariableMetadata(n) for n in ("USUBJID", "TRT", "SOC", "PT")
+        )
+        source_filter = FilterEngine(variables).compile('TRT in ("A", "B")')
+        config = AeTableConfig(
+            "SOC",
+            "PT",
+            "TRT",
+            dataset_filter=source_filter,
+            dataset_filter_text='TRT in ("A", "B")',
+        )
+        text = build_cell_where_text(
+            DatasetMetadata("ADAE", 0, variables),
+            config,
+            AeTableCell("pt", "GI", "Nausea", "A"),
+        )
+        self.assertEqual(
+            text,
+            '(TRT in ("A", "B")) and not missing(USUBJID) and '
+            'TRT = "A" and SOC = "GI" and PT = "Nausea"',
+        )
+
+    def test_drilldown_where_text_uses_population_filter_for_population_denominator(self):
+        population_variables = tuple(
+            VariableMetadata(n) for n in ("USUBJID", "TRT", "SAFFL")
+        )
+        population_filter = FilterEngine(population_variables).compile('SAFFL = "Y"')
+        config = AeTableConfig(
+            "SOC",
+            "PT",
+            "TRT",
+            denominator=AeTableDenominator(
+                "population", population_filter, 'SAFFL = "Y"'
+            ),
+        )
+        text = build_cell_where_text(
+            DatasetMetadata("ADSL", 0, population_variables),
+            config,
+            AeTableCell("pt", "GI", "Nausea", "A"),
+            denominator=True,
+        )
+        self.assertEqual(
+            text,
+            '(SAFFL = "Y") and not missing(USUBJID) and TRT = "A"',
+        )
+
     def test_missing_treatment_blocks_calculation(self):
         variables = tuple(VariableMetadata(n) for n in ("USUBJID", "TRT", "SOC", "PT"))
         with tempfile.TemporaryDirectory() as d:

@@ -70,6 +70,29 @@ class AnalysisControllerTests(unittest.TestCase):
                 engine, 'TRTEMFL = "Y', "Population WHERE"
             )
 
+    def test_ae_drilldown_result_preserves_where_display(self) -> None:
+        from clinical_data_viewer.controllers.analysis.ae_table import (
+            AeTableController,
+        )
+
+        controller = AeTableController.__new__(AeTableController)
+        controller._host = Mock()
+        query_tab = Mock()
+        controller._host.create_analysis_result_tab.return_value = query_tab
+
+        controller._show_ae_drilldown_result(
+            Mock(),
+            "Query: Numerator Records",
+            '(SAFFL = "Y") and not missing(USUBJID) and TRT = "A"',
+        )
+
+        query_tab.set_where_display.assert_called_once_with(
+            '(SAFFL = "Y") and not missing(USUBJID) and TRT = "A"'
+        )
+        controller._host.show_analysis_result_tab.assert_called_once_with(
+            query_tab, "Query: Numerator Records"
+        )
+
     def test_table_shell_gallery_routes_through_main_window_builder_entries(
         self,
     ) -> None:
