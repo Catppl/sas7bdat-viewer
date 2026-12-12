@@ -30,3 +30,22 @@
 
 * 本次只更新项目文档和开发规则。
 * 未修改程序代码、构建脚本或 Git remote 配置。
+
+## [2026-12-12 luna5.6 high] AE Drill-down plan guardrails amendment
+
+### Updated
+
+* 在 `docs/plans/ae-drilldown-condition-ast-plan.md` 末尾追加当前实施边界，明确
+  `SourceFilter` 复用现有 `CompiledFilter`、Controller 每次只构造一个条件对象、
+  Uncoded 语义、Worst Grade hierarchy eligibility 和无患者 ID AST 约束。
+* 明确 Phase 1 只实现 SQLite/Display renderer；SAS Generator、全局 FilterEngine、
+  persisted Configuration JSON 和统计业务定义均不改。
+* 补充分层测试、独立 expected rows/subjects、Controller one-build 验证和 Qt/Windows
+  验收边界。
+* 在 `docs/decisions.md` 记录上述边界及其原因。
+
+### Status
+
+* 本次仅更新计划和决定记录。
+* 未修改 AE Drill-down、Worst Grade、Controller、FilterEngine、SAS Generator 或测试代码。
+* 未执行实现测试；待用户确认后再开始代码施工。

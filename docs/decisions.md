@@ -76,3 +76,29 @@ repository or Git configuration problem.
 
 The remote URL, TLS/security checks, and repository history must not be weakened or
 changed merely to work around the network boundary.
+
+## AE Drill-down implementation boundary amendment
+
+**Date:** 2026-12-12
+**Status:** Approved for planning; implementation not started.
+
+### Decision
+
+The next AE Drill-down phase is a targeted semantic de-duplication refactor. It
+must reuse the existing compiled `FilterEngine` results as opaque `SourceFilter`
+leaves, build one immutable condition object per Controller action, and render that
+object to SQLite and Display outputs. Phase 1 must not change the global filter
+engine, persisted configuration contract, or SAS Generator.
+
+Worst Grade derived subject selection remains a runtime resolver concern. The AST
+may contain only a resolver specification and hierarchy eligibility semantics, never
+patient-level subject identifiers.
+
+### Why
+
+The risk being addressed is semantic drift between actual query filtering and
+displayed WHERE provenance. Reusing the existing compiled filters avoids creating a
+second global WHERE implementation, while the one-build-per-click rule guarantees
+that SQLite execution and display rendering share the same AE business composition.
+Keeping SAS and persisted JSON outside Phase 1 limits the change to the approved
+runtime drill-down boundary and protects existing code generation behavior.
