@@ -205,16 +205,32 @@
 * `production implementation: NOT STARTED`。
 * `new implementation tests: NOT RUN`。
 * 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`；未修改生产代码或测试。
-
-### Status
-
-* 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`。
-* `production implementation: NOT STARTED`。
-* `new implementation tests: NOT RUN`。
 * 未修改 production Python、tests、DataStore、sas_reader、AE conditions、JSON、
   SAS/R generator 或 source lifecycle。
 * reload 结论来自代码路径核对；旧 result reload 的自动化 regression 仍待后续
   implementation phase 执行。
+
+## [2026-12-12 luna5.6 high] Rule-Based missing-treatment scope refinement
+
+### Updated
+
+* 将 `RuleBasedScope` 的 filter 字段明确为 target-neutral `target_filter`，分别
+  对应 source Dataset Filter 和 population Population Filter。
+* 将 `treatment_predicate` 明确为三种语义：treatment-level resolution 使用
+  `None`，普通 cell 使用 `Equals(VariableRef, value)`，missing-treatment
+  validation 使用显式 `Missing(VariableRef)`。
+* 明确 source/population missing-treatment checks 也必须经过同一个 Scope builder
+  和 Phase B effective-value adapter，不能保留 Engine-only handwritten SQL path。
+* 补充 character blank/NULL、numeric NULL、effective override 将 raw missing/
+  corrupt treatment 转为 nonmissing 的 scope-builder 和 encoding test 要求。
+* 修正 Phase A 名称为 semantic scope consistency，并合并本条目原有重复的两个
+  `### Status` 区块。
+
+### Status
+
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`；未修改生产代码或测试。
 
 ## [2026-12-12 luna5.6 high] PROC MEANS Query Tab materialization contract finalized
 

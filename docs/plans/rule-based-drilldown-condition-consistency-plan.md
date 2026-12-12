@@ -216,9 +216,12 @@ module naming conflict is discovered). It must remain equivalent to:
 ```text
 RuleBasedScope
     target: source | population
-    source_filter: SourceFilter
+    target_filter: SourceFilter
     row_filter: SourceFilter | None
-    treatment: Equals(VariableRef, value) | None
+    treatment_predicate:
+        Equals(VariableRef, value)
+        | Missing(VariableRef)
+        | None
     analysis_nonmissing: NotMissing(VariableRef) | None
 ```
 
@@ -230,6 +233,32 @@ SQL back into a new AST or create a second FilterEngine.
 `RuleBasedScope` answers only: **which source rows belong to this Rule-Based
 business universe?** It contains no Records/Subjects/Denominator projection
 choice and no UI-oriented materialization mode.
+
+`target_filter` is deliberately target-neutral: when `target=source` it carries
+the Dataset Filter; when `target=population` it carries the Population Filter.
+Source and population execution snapshots remain independent.
+
+`treatment_predicate=None` means treatment-level resolution with no treatment
+restriction. A normal cell uses `Equals(VariableRef, value)`. Missing-treatment
+validation uses explicit `Missing(VariableRef)`, including the existing project
+semantics for SQL NULL and blank character values; `Equals(variable, None)` must
+not be used as an undocumented missing-value encoding.
+
+The implementation mapping is frozen as follows:
+
+| Consumer | Target | `target_filter` | `row_filter` | `treatment_predicate` | `analysis_nonmissing` |
+|---|---|---|---|---|---|
+| Numerator | source | Dataset Filter | Row Filter | optional `Equals` | none |
+| Same-universe denominator | source | Dataset Filter | none | optional `Equals` | none |
+| Nonmissing denominator | source | Dataset Filter | none | optional `Equals` | `NotMissing(analysis)` |
+| Population denominator | population | Population Filter | none | optional population `Equals` | none |
+| Total | corresponding target | corresponding filter | corresponding scope | none | corresponding scope |
+| Treatment-level resolution | source/population | applicable filter | applicable row scope | `None` | none |
+| Source missing-treatment validation | source | Dataset Filter | Row Filter | `Missing(source treatment)` | none |
+| Population missing-treatment validation | population | Population Filter | none | `Missing(population treatment)` | none |
+
+The Total row is the corresponding numerator or denominator scope with treatment
+equality removed; it is not a separate business universe.
 
 The boundary is:
 
@@ -261,13 +290,20 @@ The scope builder must encode the current scopes exactly:
   optional treatment;
 * population denominator: population Filter + optional population treatment;
 * Total: the corresponding scope without a treatment equality;
+* treatment-level resolution: the applicable Dataset/Population scope with no
+  treatment predicate;
+* missing-treatment validation: source Dataset Filter + Row Filter +
+  `Missing(source treatment)`;
+* population missing-treatment validation: population Filter +
+  `Missing(population treatment)`;
 * subject projection: existing Categorical materialization adds the nonmissing
   subject and distinct-subject grouping, without changing the Engine's count
   definition.
 
 The Engine's treatment-level resolution and missing-treatment checks must consume
 the same scope builder for each row and for the population scope. This preserves
-the current union/order behavior while removing independent condition assembly.
+the current union/order behavior while removing independent condition assembly;
+there must be no separate handwritten missing-treatment SQL path.
 
 ### 4.3 Effective-value execution adapter
 
@@ -283,13 +319,15 @@ result-owned execution snapshot adapter
         ↓
 effective source-row predicate
         ↓
-Engine calculation or Drill-down row selection
+Engine calculation, treatment resolution/checks, or Drill-down row selection
 ```
 
 The adapter may use the existing overlay expression pattern or a narrow equivalent
 that joins `display_encoding_overrides` by `_source_row` and variable. It must
 preserve bound parameters and quote identifiers through existing utilities. It
-must not put encoding names or patient values into the semantic condition model.
+must apply equally to `Equals`, explicit `Missing`, `NotMissing`, and compiled
+filters; it must not put encoding names or patient values into the semantic scope
+model.
 
 ### 4.4 Result-owned execution snapshot
 
@@ -436,9 +474,12 @@ Construct scopes directly and assert semantic structure for:
 * nonmissing denominator;
 * population denominator and alternate population treatment variable;
 * Total without treatment equality;
+* treatment-level resolution with `treatment_predicate=None`;
+* source missing-treatment validation with `Missing(Treatment)`;
+* population missing-treatment validation with `Missing(Population Treatment)`;
 * empty filters;
 * numeric and character treatment values, quoted values, and Unicode;
-* treatment-level resolution and missing-treatment scope.
+* character blank/NULL and numeric NULL missing semantics.
 
 ### Phase A parity tests
 
@@ -470,8 +511,12 @@ Use a controlled raw/override fixture and verify all of the following:
 4. Population Filter and Population Treatment override are bound to the
    population snapshot, while source filtering remains source-bound.
 5. Mixed source/population overrides never cross-apply.
-6. No active override follows the current behavior without extra transformation.
-7. Query result materializes effective overridden values and raw values for
+6. An effective override that turns a raw blank/corrupt treatment into a
+   nonmissing value is recognized by missing-treatment validation.
+7. Effective missing checks preserve character blank/NULL and numeric NULL
+   semantics; they do not encode missingness as `Equals(variable, None)`.
+8. No active override follows the current behavior without extra transformation.
+9. Query result materializes effective overridden values and raw values for
    non-overridden columns.
 
 ### Lifecycle and controller tests
@@ -486,6 +531,8 @@ Use a controlled raw/override fixture and verify all of the following:
 * Snapshot identity mismatch fails explicitly.
 * The Controller does not call separate scope builders for calculation and
   Drill-down.
+* No handwritten Engine-only missing-treatment SQL path remains outside the
+  RuleBasedScope builder.
 
 ### Regression gates
 
@@ -540,13 +587,14 @@ synthetic UI validation, real clinical-data validation, and Windows acceptance.
 
 ## 13. Implementation order
 
-### Phase A — semantic condition consistency
+### Phase A — semantic scope consistency
 
-1. Freeze the Rule-Based scope contract and mapping table.
+1. Freeze the Rule-BasedScope contract and mapping table, including explicit
+   `Missing(VariableRef)` treatment predicates.
 2. Add immutable Rule-Based scope types/builders without changing persisted
    configuration.
-3. Route Engine treatment resolution, missing checks, numerator, denominator, and
-   Total scope construction through that builder.
+3. Route Engine treatment resolution, missing-treatment checks, numerator,
+   denominator, and Total scope construction through that builder.
 4. Route Rule-Based Drill-down filters through the same builder while preserving
    Categorical Records/Subjects materialization.
 5. Add condition, parity, controller, and no-override regression tests.
@@ -561,8 +609,9 @@ current no-override behavior worse.
 2. Capture it at Run time and bind it to the exact retained DatasetHandle.
 3. Adapt shared semantic predicates to effective-value SQLite expressions without
    rebuilding FilterEngine.
-4. Apply the same snapshot to Engine calculation, treatment resolution/checks,
-   source/population denominators, and Drill-down selection.
+4. Apply the same snapshot to Engine calculation, treatment resolution,
+   missing-treatment checks, source/population denominators, and Drill-down
+   selection.
 5. Materialize effective values into selected temporary Drill-down results.
 6. Add encoding, mutation, reload, identity, cleanup, and performance tests.
 7. Run all regression and validation gates.
@@ -578,8 +627,19 @@ calculation contract or persisted configuration.
 ### Review/implementation contract
 
 - [ ] Engine and Drill-down use one Rule-Based-specific `RuleBasedScope` source.
+- [ ] `RuleBasedScope` uses target-neutral `target_filter`; source maps it to the
+      Dataset Filter and population maps it to the Population Filter.
 - [ ] Dataset Filter, Row Filter, treatment, same-universe, nonmissing, population,
-      and Total scopes are explicitly mapped and unchanged.
+      Total, treatment-level resolution, and missing-treatment scopes are explicitly
+      mapped and unchanged.
+- [ ] `treatment_predicate=None` represents treatment-level resolution.
+- [ ] Normal treatment cells use `Equals(VariableRef, value)`.
+- [ ] Source missing-treatment validation uses `Missing(source treatment)` and
+      population missing-treatment validation uses `Missing(population treatment)`.
+- [ ] Character blank/NULL and numeric NULL missing semantics remain explicit and
+      are not represented by `Equals(variable, None)`.
+- [ ] Engine missing-treatment validation has no separate handwritten SQL path
+      outside the `RuleBasedScope` builder.
 - [ ] Treatment-level resolution and missing-treatment validation use the same
       source/population scope semantics as cell Drill-down.
 - [ ] `CategoricalQueryBuilder` remains a materializer, not a second Rule-Based
@@ -591,8 +651,11 @@ calculation contract or persisted configuration.
 
 - [ ] Dataset Filter and Row Filter use Viewer effective values when overrides are
       active.
-- [ ] Treatment level resolution, treatment grouping, denominator treatment, and
-      cell Drill-down use the same effective treatment values.
+- [ ] Treatment level resolution, missing-treatment validation, treatment grouping,
+      denominator treatment, and cell Drill-down use the same effective treatment
+      values.
+- [ ] The effective-value adapter applies consistently to Equals, Missing,
+      NotMissing, and compiled target filters.
 - [ ] Source and population effective-value semantics are isolated by DatasetHandle.
 - [ ] A variable-to-encoding mapping alone is not treated as the execution snapshot.
 - [ ] Completed results retain the effective-value interpretation used by the Run.

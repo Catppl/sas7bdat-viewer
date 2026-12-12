@@ -305,3 +305,19 @@ Total, and percentages). Records and distinct Subjects remain downstream
 projection/materialization choices owned by the Drill-down flow and
 `CategoricalQueryBuilder`. This removes the remaining ambiguity without changing
 the approved Phase A/Phase B architecture or the probe-backed encoding findings.
+
+### Missing-treatment scope refinement — 2026-12-12
+
+The finalized object is `RuleBasedScope`, not a generic condition object. Its
+target-neutral filter field is `target_filter`: Dataset Filter for a source
+target and Population Filter for a population target. Its `treatment_predicate`
+has three explicit states: `None` for treatment-level resolution,
+`Equals(VariableRef, value)` for a normal cell, and `Missing(VariableRef)` for
+missing-treatment validation. Character blank/NULL and numeric NULL behavior is
+rendered through the existing missing-value rules; `Equals(variable, None)` is
+not a missingness contract.
+
+The same scope and the same Phase B effective-value adapter are used for source
+and population missing-treatment checks. Source and population snapshots remain
+separate. Projection/materialization mode remains outside the scope, and Engine
+aggregation remains separate from `RuleBasedScope`.
