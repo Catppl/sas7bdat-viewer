@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 PYSIDE_AVAILABLE = importlib.util.find_spec("PySide6") is not None
 
@@ -155,6 +155,133 @@ class AnalysisControllerTests(unittest.TestCase):
         render_sqlite.assert_called_once_with(condition.row_predicate)
         render_display.assert_called_once_with(condition)
         controller._host.submit_analysis_task.assert_called_once()
+
+    def test_rule_based_drilldown_uses_one_scope_for_query_and_provenance(self) -> None:
+        from clinical_data_viewer.controllers.analysis.rule_based import (
+            RuleBasedController,
+            RuleBasedResultContext,
+        )
+        from clinical_data_viewer.domain import DatasetMetadata, VariableMetadata
+        from clinical_data_viewer.filter_engine import CompiledFilter
+        from clinical_data_viewer.rule_based import (
+            RuleBasedConfig,
+            RuleBasedDenominator,
+            RuleBasedRow,
+        )
+
+        controller = RuleBasedController.__new__(RuleBasedController)
+        source = SimpleNamespace(
+            metadata=DatasetMetadata(
+                "ADAE",
+                1,
+                (
+                    VariableMetadata("USUBJID"),
+                    VariableMetadata("TRT"),
+                    VariableMetadata("ITEM"),
+                ),
+            )
+        )
+        config = RuleBasedConfig(
+            (
+                RuleBasedRow(
+                    "row_001",
+                    "Item X",
+                    CompiledFilter('"ITEM" = ?', ("X",)),
+                    'ITEM = "X"',
+                ),
+            ),
+            "TRT",
+            dataset_filter=CompiledFilter('"SAFFL" = ?', ("Y",)),
+            dataset_filter_text='SAFFL = "Y"',
+            denominator=RuleBasedDenominator(type="same_universe"),
+        )
+        result_tab = Mock()
+        result_tab.model.source_row_id.return_value = 1
+        controller._rule_based_results = {
+            result_tab: RuleBasedResultContext(source, None, config)
+        }
+        controller._host = Mock()
+        controller._host.is_open_dataset_tab.return_value = True
+        controller._host.unique_analysis_tab_title.return_value = (
+            "Query: Numerator Records"
+        )
+        query_tab = Mock()
+        controller._host.create_analysis_result_tab.return_value = query_tab
+        query_handle = object()
+        controller._rule_based_query_builder = Mock()
+        controller._rule_based_query_builder.run.return_value = query_handle
+
+        records = object()
+        subjects = object()
+        denominator = object()
+        dialog = SimpleNamespace(
+            exec=Mock(), setWindowTitle=Mock(), selected_button=records
+        )
+        controller._drilldown_dialog = Mock(
+            return_value=(dialog, records, subjects, denominator)
+        )
+
+        def submit(_owner, task, completed, _failed):
+            task(Mock())
+            completed(query_handle)
+
+        controller._host.submit_analysis_task.side_effect = submit
+
+        scope = object()
+        with (
+            patch(
+                "clinical_data_viewer.controllers.analysis.rule_based.lookup_rule_cell",
+                return_value=SimpleNamespace(row_id="row_001", treatment="Placebo"),
+            ),
+            patch(
+                "clinical_data_viewer.controllers.analysis.rule_based.build_cell_scope",
+                return_value=scope,
+            ) as build_scope,
+            patch(
+                "clinical_data_viewer.controllers.analysis.rule_based.render_scope",
+                return_value=CompiledFilter('"SAFFL" = ?', ("Y",)),
+            ) as render_sql,
+            patch(
+                "clinical_data_viewer.controllers.analysis.rule_based.render_scope_display",
+                return_value='SAFFL = "Y" AND ITEM = "X" AND TRT = "Placebo"',
+            ) as render_display,
+        ):
+            controller.drilldown_rule_based(result_tab, 0, "TRT_1", "1 (100.0)")
+            dialog.selected_button = subjects
+            controller._host.unique_analysis_tab_title.return_value = (
+                "Query: Numerator Subjects"
+            )
+            controller.drilldown_rule_based(result_tab, 0, "TRT_1", "1 (100.0)")
+
+        self.assertEqual(build_scope.call_count, 2)
+        self.assertEqual(
+            [call.args[0] for call in render_sql.call_args_list], [scope, scope]
+        )
+        self.assertEqual(
+            [call.args[0] for call in render_display.call_args_list], [scope, scope]
+        )
+        query_tab.set_materialized_where_description.assert_any_call(
+            'SAFFL = "Y" AND ITEM = "X" AND TRT = "Placebo"'
+        )
+        query_tab.apply_filter.assert_not_called()
+        self.assertEqual(
+            controller._host.show_analysis_result_tab.call_args_list,
+            [
+                call(query_tab, "Query: Numerator Records"),
+                call(query_tab, "Query: Numerator Subjects"),
+            ],
+        )
+        self.assertIsNone(
+            controller._rule_based_query_builder.run.call_args_list[0].kwargs[
+                "subject_id_variable"
+            ]
+        )
+        self.assertEqual(
+            controller._rule_based_query_builder.run.call_args_list[1].kwargs[
+                "subject_id_variable"
+            ],
+            "USUBJID",
+        )
 
     def test_proc_means_drilldown_builds_one_condition_for_sql_and_display(
         self,

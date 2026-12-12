@@ -19,6 +19,7 @@ from clinical_data_viewer.rule_based import (
 )
 from clinical_data_viewer.rule_based.drilldown import (
     build_cell_filter,
+    build_cell_scope,
     build_population_cell_filter,
     lookup_cell,
 )
@@ -27,6 +28,7 @@ from clinical_data_viewer.rule_based.scope import (
     build_missing_treatment_scope,
     build_treatment_resolution_scope,
     render_scope,
+    render_scope_display,
 )
 from clinical_data_viewer.temp_manager import TempManager
 
@@ -336,6 +338,90 @@ class RuleBasedEngineTests(unittest.TestCase):
             self.assertNotIn("ITEM", denominator_sql)
             self.assertEqual(numerator_params[-1], "A")
             self.assertEqual(denominator_params[0], "Y")
+
+    def test_scope_display_uses_same_scope_for_records_subjects_and_totals(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_handle(
+                root,
+                "adae",
+                SOURCE_VARIABLES,
+                (("S1", "A", "X", 1.0),),
+            )
+            config = self._config(source, RuleBasedDenominator(type="same_universe"))
+            row = config.rows[0]
+
+            numerator_scope = build_cell_scope(source.metadata, config, row, "A")
+            total_scope = build_cell_scope(source.metadata, config, row, None)
+            denominator_scope = build_cell_scope(
+                source.metadata, config, row, "A", denominator=True
+            )
+
+            self.assertEqual(
+                render_scope_display(numerator_scope),
+                '(ITEM = "X") AND (AVAL > 0) AND TRT = "A"',
+            )
+            self.assertEqual(
+                render_scope_display(total_scope), '(ITEM = "X") AND (AVAL > 0)'
+            )
+            self.assertEqual(
+                render_scope_display(denominator_scope), '(ITEM = "X") AND TRT = "A"'
+            )
+
+    def test_scope_display_separates_population_and_nonmissing_denominators(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_handle(
+                root,
+                "adae",
+                SOURCE_VARIABLES,
+                (("S1", "A", "X", 1.0),),
+            )
+            population = make_handle(
+                root,
+                "adsl",
+                ADSL_VARIABLES,
+                (("S1", "A", "Y"),),
+            )
+            population_filter = FilterEngine(ADSL_VARIABLES).compile('SAFFL = "Y"')
+            config = self._config(
+                source,
+                RuleBasedDenominator(
+                    type="population",
+                    population_filter=population_filter,
+                    population_filter_text='SAFFL = "Y"',
+                    population_treatment_variable="TRT",
+                ),
+            )
+            row = config.rows[0]
+            population_scope = build_cell_scope(
+                population.metadata,
+                config,
+                row,
+                "A",
+                denominator=True,
+                population=True,
+            )
+            self.assertEqual(
+                render_scope_display(population_scope),
+                '(SAFFL = "Y") AND TRT = "A"',
+            )
+
+            config = self._config(
+                source,
+                RuleBasedDenominator(type="nonmissing", analysis_value_variable="AVAL"),
+            )
+            nonmissing_scope = build_cell_scope(
+                source.metadata, config, row, "A", denominator=True
+            )
+            self.assertEqual(
+                render_scope_display(nonmissing_scope),
+                '(ITEM = "X") AND TRT = "A" AND AVAL is not missing',
+            )
 
     def test_scope_builder_represents_no_treatment_restriction(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

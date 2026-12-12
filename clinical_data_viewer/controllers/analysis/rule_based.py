@@ -20,13 +20,13 @@ from ...rule_based import (
     RuleBasedRow,
     build_rule_based_configuration,
 )
-from ...rule_based.drilldown import build_cell_filter as build_rule_cell_filter
-from ...rule_based.drilldown import build_population_cell_filter
+from ...rule_based.drilldown import build_cell_scope
 from ...rule_based.drilldown import lookup_cell as lookup_rule_cell
 from ...rule_based.execution import (
     RuleBasedExecutionSnapshot,
     freeze_execution_snapshot,
 )
+from ...rule_based.scope import render_scope, render_scope_display
 from ...ui.dataset_tab import DatasetTab
 from ...ui.rule_based_builder import RuleBasedBuilderSelection
 from ...ui.sas_code_dialog import SasCodeDialog
@@ -423,18 +423,19 @@ class RuleBasedController(AnalysisModuleController):
             )
             return
         try:
-            if is_denominator and context.config.denominator.type == "population":
-                where_sql, parameters = build_population_cell_filter(
-                    target.metadata, context.config, row, cell.treatment
-                )
-            else:
-                where_sql, parameters = build_rule_cell_filter(
-                    target.metadata,
-                    context.config,
-                    row,
-                    cell.treatment,
-                    denominator=is_denominator,
-                )
+            scope = build_cell_scope(
+                target.metadata,
+                context.config,
+                row,
+                cell.treatment,
+                denominator=is_denominator,
+                population=(
+                    is_denominator and context.config.denominator.type == "population"
+                ),
+            )
+            rendered = render_scope(scope)
+            where_sql, parameters = rendered.sql, rendered.parameters
+            where_text = render_scope_display(scope)
         except (KeyError, ValueError) as error:
             QMessageBox.warning(
                 self._parent_widget(), "Rule-based Table Drill-down", str(error)
@@ -455,6 +456,7 @@ class RuleBasedController(AnalysisModuleController):
                 self._host.discard_analysis_result(handle)
                 return
             query_tab = self._host.create_analysis_result_tab(handle)
+            query_tab.set_materialized_where_description(where_text)
             self._host.show_analysis_result_tab(query_tab, title)
 
         self._host.submit_analysis_task(

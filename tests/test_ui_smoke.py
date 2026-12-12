@@ -758,6 +758,38 @@ class UiSmokeTests(unittest.TestCase):
             tab.deleteLater()
             application.processEvents()
 
+    def test_materialized_where_description_is_read_only_and_not_applied(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        from clinical_data_viewer.domain import (
+            DatasetHandle,
+            DatasetMetadata,
+            VariableMetadata,
+        )
+        from clinical_data_viewer.ui.dataset_tab import DatasetTab
+
+        application = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            handle = DatasetHandle(
+                root / "query.sas7bdat",
+                root / "query.tmp",
+                root / "query.sqlite",
+                DatasetMetadata("Rule-Based Query", 1, (VariableMetadata("ITEM"),)),
+                1,
+                True,
+            )
+            tab = DatasetTab(handle, 100)
+            tab.set_materialized_where_description('ITEM = "ALT"')
+
+            self.assertEqual(tab.where_editor.toPlainText(), 'ITEM = "ALT"')
+            self.assertTrue(tab.where_editor.isReadOnly())
+            self.assertFalse(tab.apply_button.isEnabled())
+            self.assertEqual(tab.where_compiled_filter.sql, "")
+            tab.deleteLater()
+            application.processEvents()
+
     def test_rule_based_codegen_stays_disabled_for_merge(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication

@@ -376,3 +376,37 @@
 * Changed-file Ruff/format/compileall and `git diff --check`: **passed**.
 * Windows 11 acceptance, real clinical-data validation, and large-dataset
   performance validation: **not run**.
+
+## [2026-12-12 luna5.6 high] Rule-Based Drill-down WHERE provenance implementation
+
+### Updated
+
+* Added `render_scope_display()` and routed Rule-Based Drill-down execution and
+  provenance through the same `RuleBasedScope` instance.
+* Added read-only Query Tab provenance through
+  `DatasetTab.set_materialized_where_description()`; the displayed WHERE is not
+  recompiled or reapplied to the materialized Query result.
+* Preserved source/population scope separation, Total/no-treatment semantics, and
+  Records/Subjects as downstream projection choices.
+* Added scope renderer tests, a controller same-scope/no-reapply regression, and an
+  offscreen UI read-only/Apply-disabled regression.
+
+### Why
+
+* Users need to see the exact Rule-Based business scope behind a Drill-down without
+  confusing it with a second executable filter. Rendering from the execution scope
+  prevents the display from drifting from the selected rows, while the read-only
+  materialized mechanism avoids filtering the already-built result a second time.
+
+### Status
+
+* Production implementation: **completed for this narrow provenance scope**.
+* New focused tests: **passed** (scope, controller, and UI tests).
+* Focused Rule-Based, Controller, and Qt offscreen UI tests: **54 passed**.
+* Full Viewer unittest suite: **578 passed, 2 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+* Repository-wide Ruff format check still reports pre-existing unrelated
+  formatting drift; no unrelated files were changed.
+* Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance validation: **not run for this change**.

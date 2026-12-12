@@ -347,6 +347,24 @@ and release paths; failure and cancellation cleanup are handled before a result
 is published. Windows 11, real clinical-data, and large-dataset performance
 acceptance remain unverified.
 
+### Rule-Based Drill-down provenance — 2026-12-12
+
+Rule-Based Drill-down WHERE/provenance is rendered from the same `RuleBasedScope`
+used for source-row execution. The controller does not rebuild business
+conditions for display, and Records versus Subjects remains a downstream
+projection choice rather than scope state.
+
+The Query Tab receives the human-readable scope through the existing
+`set_materialized_where_description()` mechanism. It is read-only with Apply
+disabled, because the Drill-down result has already been materialized from the
+scope and recompiling the source scope against that result could remove rows or
+reference columns that are not part of the materialized projection. Source and
+population filters remain separate, and Total omits treatment equality as before.
+
+This decision is limited to provenance display. It does not change Rule-Based
+statistics, effective-value snapshots, persisted JSON v1, SAS/R generation,
+FilterEngine, or generic Categorical semantics.
+
 ### Implementation audit correction — 2026-12-12
 
 The effective-value snapshot boundary now rejects an active snapshot when the

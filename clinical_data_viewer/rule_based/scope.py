@@ -121,6 +121,34 @@ def render_scope(scope: RuleBasedScope) -> CompiledFilter:
     return _and(*clauses)
 
 
+def _display_value(variable: VariableRef, value: object) -> str:
+    if value is None:
+        raise ValueError("Rule-Based Equals cannot use None; use Missing.")
+    if variable.kind == "character":
+        return '"' + str(value).replace('"', '""') + '"'
+    return str(value)
+
+
+def render_scope_display(scope: RuleBasedScope) -> str:
+    """Render the same scope as human-readable, read-only provenance text."""
+
+    clauses: list[str] = []
+    for source_filter in (scope.target_filter, scope.row_filter):
+        if source_filter is not None and source_filter.original_text.strip():
+            clauses.append(f"({source_filter.original_text.strip()})")
+    predicate = scope.treatment_predicate
+    if isinstance(predicate, Equals):
+        clauses.append(
+            f"{predicate.variable.name} = "
+            f"{_display_value(predicate.variable, predicate.value)}"
+        )
+    elif isinstance(predicate, Missing):
+        clauses.append(f"{predicate.variable.name} is missing")
+    if scope.analysis_nonmissing is not None:
+        clauses.append(f"{scope.analysis_nonmissing.variable.name} is not missing")
+    return " AND ".join(clauses)
+
+
 def _source_filter(config: RuleBasedConfig) -> SourceFilter:
     return SourceFilter(config.dataset_filter_text, config.dataset_filter)
 
@@ -249,4 +277,5 @@ __all__ = [
     "build_numerator_scope",
     "build_treatment_resolution_scope",
     "render_scope",
+    "render_scope_display",
 ]

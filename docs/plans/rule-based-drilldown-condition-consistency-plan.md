@@ -764,3 +764,51 @@ variable; it no longer creates an empty overlay that could silently fall back to
 raw evaluation. The focused Rule-Based tests are now **14 passed**, and the full
 Viewer suite is **574 passed, 2 skipped**. The implementation scope and all
 previously recorded non-claims remain unchanged.
+
+## Optional Phase C implementation record — 2026-12-12 luna5.6 high
+
+The optional Rule-Based Drill-down provenance phase is now implemented without
+changing the Phase A/Phase B scope, statistics, persisted configuration, or
+code-generation contracts.
+
+### Implemented contract
+
+* `render_scope_display()` renders human-readable provenance from the same
+  `RuleBasedScope` that the controller sends to `render_scope()` for SQLite
+  selection. It uses configured filter text and semantic treatment/missingness
+  predicates; it does not expose SQL placeholders, snapshot tables, `_source_row`,
+  or raw overlay implementation details.
+* `RuleBasedController.drilldown_rule_based()` builds one scope per click, renders
+  both execution SQL and display text from that object, and passes the display text
+  to `DatasetTab.set_materialized_where_description()` after the materialized Query
+  result is created.
+* The Query Tab WHERE panel remains read-only with Apply disabled. The displayed
+  text is provenance only and is not compiled or applied to the already materialized
+  Records/Subjects result.
+* Source and population scopes remain target-specific. Total cells omit treatment
+  equality, while numerator, denominator, nonmissing, and population scopes retain
+  their existing mappings. Records versus Subjects remains downstream projection,
+  not a `RuleBasedScope` field.
+
+### Verification status
+
+* Added scope-display tests for numerator/Total, nonmissing denominator, and
+  population denominator mappings.
+* Added a controller integration regression proving one scope feeds SQLite and
+  display renderers and that `apply_filter()` is not called.
+* Added an offscreen UI regression proving materialized WHERE text is read-only,
+  Apply is disabled, and no compiled filter is installed.
+* Production implementation and new tests are implemented; full regression,
+  Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance acceptance remain to be run for this change.
+
+### Verification update — 2026-12-12 luna5.6 high
+
+* Focused Rule-Based, Controller, and Qt offscreen UI tests: **54 passed**.
+* Full Viewer unittest suite: **578 passed, 2 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+* Repository-wide Ruff format check still reports pre-existing unrelated
+  formatting drift; no unrelated files were changed.
+* Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance acceptance: **not run**.

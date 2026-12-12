@@ -8,13 +8,42 @@ from ..categorical.drilldown import (
 )
 from ..domain import DatasetHandle, DatasetMetadata
 from .models import RuleBasedConfig, RuleBasedRow
-from .scope import build_denominator_scope, build_numerator_scope, render_scope
+from .scope import (
+    RuleBasedScope,
+    build_denominator_scope,
+    build_numerator_scope,
+    render_scope,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class RuleBasedCell:
     row_id: str
     treatment: object | None
+
+
+def build_cell_scope(
+    metadata: DatasetMetadata,
+    config: RuleBasedConfig,
+    row: RuleBasedRow,
+    treatment_value: object | None,
+    *,
+    denominator: bool = False,
+    population: bool = False,
+) -> RuleBasedScope:
+    """Build the single semantic scope for one Rule-Based drill-down click."""
+
+    if population:
+        if not denominator:
+            raise ValueError("Population Rule-Based scope must be a denominator.")
+        return build_denominator_scope(
+            metadata, config, treatment_value, population=True
+        )
+    return (
+        build_denominator_scope(metadata, config, treatment_value)
+        if denominator
+        else build_numerator_scope(metadata, config, row, treatment_value)
+    )
 
 
 def lookup_cell(
@@ -44,12 +73,11 @@ def build_cell_filter(
     *,
     denominator: bool = False,
 ) -> tuple[str, tuple[object, ...]]:
-    scope = (
-        build_denominator_scope(metadata, config, treatment_value)
-        if denominator
-        else build_numerator_scope(metadata, config, row, treatment_value)
+    rendered = render_scope(
+        build_cell_scope(
+            metadata, config, row, treatment_value, denominator=denominator
+        )
     )
-    rendered = render_scope(scope)
     return rendered.sql, rendered.parameters
 
 
@@ -59,8 +87,16 @@ def build_population_cell_filter(
     row: RuleBasedRow,
     treatment_value: object | None,
 ) -> tuple[str, tuple[object, ...]]:
-    scope = build_denominator_scope(metadata, config, treatment_value, population=True)
-    rendered = render_scope(scope)
+    rendered = render_scope(
+        build_cell_scope(
+            metadata,
+            config,
+            row,
+            treatment_value,
+            denominator=True,
+            population=True,
+        )
+    )
     return rendered.sql, rendered.parameters
 
 
@@ -68,6 +104,7 @@ __all__ = [
     "CategoricalQueryBuilder",
     "RuleBasedCell",
     "build_cell_filter",
+    "build_cell_scope",
     "build_population_cell_filter",
     "lookup_cell",
 ]
