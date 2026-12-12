@@ -5,17 +5,21 @@ import sqlite3
 from contextlib import closing
 
 from ..domain import DatasetHandle, DatasetMetadata
-from ..filter_engine import quote_identifier
+from ..filter_engine import CompiledFilter, quote_identifier
 from ..temp_manager import TempManager
 from .models import CategoricalConfig
 
 
 def _missing_sql(name: str, kind: str, *, missing: bool) -> str:
     column = quote_identifier(name)
+    return _missing_expression_sql(column, kind, missing=missing)
+
+
+def _missing_expression_sql(expression: str, kind: str, *, missing: bool) -> str:
     expression = (
-        f"({column} IS NULL OR {column} = '')"
+        f"({expression} IS NULL OR {expression} = '')"
         if kind == "character"
-        else f"{column} IS NULL"
+        else f"{expression} IS NULL"
     )
     return expression if missing else f"NOT {expression}"
 
@@ -93,6 +97,7 @@ class CategoricalQueryBuilder:
         title: str,
         *,
         subject_id_variable: str | None = None,
+        execution_snapshot=None,
     ) -> DatasetHandle:
         directory = self.temp_manager.create_dataset_directory()
         database = directory / "dataset.sqlite"
@@ -125,10 +130,33 @@ class CategoricalQueryBuilder:
                 + ")"
             )
             with closing(sqlite3.connect(source_uri, uri=True)) as input_connection:
+                if execution_snapshot is not None:
+                    execution_snapshot.validate_source(source)
+                    execution_snapshot.attach(input_connection)
+                    compiled = execution_snapshot.apply_filter(
+                        source.metadata,
+                        CompiledFilter(where_sql, parameters),
+                    )
+                    where_sql, parameters = compiled.sql, compiled.parameters
                 where = f" WHERE {where_sql}" if where_sql else ""
+                select_columns = [
+                    (
+                        execution_snapshot.effective_expression(variable.name)
+                        if execution_snapshot is not None
+                        else quote_identifier(variable.name)
+                    )
+                    for variable in variables
+                ]
+                columns = ", ".join(select_columns)
                 if subject is not None:
-                    subject_condition = _missing_sql(
-                        subject.name, subject.kind, missing=False
+                    subject_condition = _missing_expression_sql(
+                        (
+                            execution_snapshot.effective_expression(subject.name)
+                            if execution_snapshot is not None
+                            else quote_identifier(subject.name)
+                        ),
+                        subject.kind,
+                        missing=False,
                     )
                     where += (" AND " if where else " WHERE ") + subject_condition
                     select_sql = (

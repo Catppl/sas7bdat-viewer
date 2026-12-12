@@ -5,12 +5,10 @@ from dataclasses import dataclass
 
 from ..categorical.drilldown import (
     CategoricalQueryBuilder,
-    _and,
-    _exact_clause,
-    _missing_sql,
 )
 from ..domain import DatasetHandle, DatasetMetadata
 from .models import RuleBasedConfig, RuleBasedRow
+from .scope import build_denominator_scope, build_numerator_scope, render_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,19 +44,13 @@ def build_cell_filter(
     *,
     denominator: bool = False,
 ) -> tuple[str, tuple[object, ...]]:
-    fields = {variable.name.casefold(): variable for variable in metadata.variables}
-    treatment = fields[config.treatment_variable.casefold()]
-    clauses = [
-        (config.dataset_filter.sql, config.dataset_filter.parameters),
-    ]
-    if not denominator:
-        clauses.append((row.row_filter.sql, row.row_filter.parameters))
-    elif config.denominator.type == "nonmissing":
-        analysis = fields[config.denominator.analysis_value_variable.casefold()]
-        clauses.append((_missing_sql(analysis.name, analysis.kind, missing=False), ()))
-    if treatment_value is not None:
-        clauses.append(_exact_clause(treatment, treatment_value))
-    return _and(*clauses)
+    scope = (
+        build_denominator_scope(metadata, config, treatment_value)
+        if denominator
+        else build_numerator_scope(metadata, config, row, treatment_value)
+    )
+    rendered = render_scope(scope)
+    return rendered.sql, rendered.parameters
 
 
 def build_population_cell_filter(
@@ -67,20 +59,9 @@ def build_population_cell_filter(
     row: RuleBasedRow,
     treatment_value: object | None,
 ) -> tuple[str, tuple[object, ...]]:
-    fields = {variable.name.casefold(): variable for variable in metadata.variables}
-    population_treatment = (
-        config.denominator.population_treatment_variable or config.treatment_variable
-    )
-    treatment = fields[population_treatment.casefold()]
-    clauses = [
-        (
-            config.denominator.population_filter.sql,
-            config.denominator.population_filter.parameters,
-        )
-    ]
-    if treatment_value is not None:
-        clauses.append(_exact_clause(treatment, treatment_value))
-    return _and(*clauses)
+    scope = build_denominator_scope(metadata, config, treatment_value, population=True)
+    rendered = render_scope(scope)
+    return rendered.sql, rendered.parameters
 
 
 __all__ = [

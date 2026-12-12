@@ -6,6 +6,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from clinical_data_viewer.categorical.drilldown import CategoricalQueryBuilder
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
 from clinical_data_viewer.rule_based import (
@@ -20,6 +21,12 @@ from clinical_data_viewer.rule_based.drilldown import (
     build_cell_filter,
     build_population_cell_filter,
     lookup_cell,
+)
+from clinical_data_viewer.rule_based.execution import freeze_execution_snapshot
+from clinical_data_viewer.rule_based.scope import (
+    build_missing_treatment_scope,
+    build_treatment_resolution_scope,
+    render_scope,
 )
 from clinical_data_viewer.temp_manager import TempManager
 
@@ -75,6 +82,24 @@ def make_handle(
         len(rows),
         True,
     )
+
+
+def add_display_overrides(
+    handle: DatasetHandle, rows: tuple[tuple[int, str, str, str], ...]
+) -> None:
+    with closing(sqlite3.connect(handle.database_path)) as connection:
+        connection.execute(
+            "CREATE TABLE display_encoding_overrides ("
+            "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+            "value TEXT, encoding TEXT NOT NULL, "
+            "PRIMARY KEY (_source_row, variable))"
+        )
+        connection.executemany(
+            "INSERT INTO display_encoding_overrides "
+            "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+        connection.commit()
 
 
 class RuleBasedEngineTests(unittest.TestCase):
@@ -311,6 +336,358 @@ class RuleBasedEngineTests(unittest.TestCase):
             self.assertNotIn("ITEM", denominator_sql)
             self.assertEqual(numerator_params[-1], "A")
             self.assertEqual(denominator_params[0], "Y")
+
+    def test_scope_builder_represents_no_treatment_restriction(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = make_handle(
+                Path(temporary),
+                "adae",
+                SOURCE_VARIABLES,
+                (("S1", "A", "X", 1.0),),
+            )
+            config = self._config(source, RuleBasedDenominator(type="same_universe"))
+            row = config.rows[0]
+
+            scope = build_treatment_resolution_scope(source.metadata, config, row)
+            rendered = render_scope(scope)
+
+            self.assertEqual(scope.target, "source")
+            self.assertIsNone(scope.treatment_predicate)
+            self.assertIn('"ITEM" = ?', rendered.sql)
+            self.assertNotIn('"TRT" = ?', rendered.sql)
+
+    def test_scope_builder_uses_explicit_source_missing_treatment(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = make_handle(
+                Path(temporary),
+                "adae",
+                SOURCE_VARIABLES,
+                (("S1", None, "X", 1.0),),
+            )
+            config = self._config(source, RuleBasedDenominator(type="same_universe"))
+            scope = build_missing_treatment_scope(
+                source.metadata, config, row=config.rows[0]
+            )
+            rendered = render_scope(scope)
+
+            self.assertEqual(scope.target, "source")
+            self.assertIn('"TRT" IS NULL OR "TRT" = \'\'', rendered.sql)
+            self.assertEqual(rendered.parameters, ("X", 0))
+
+    def test_scope_builder_uses_numeric_population_missing_semantics(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRTAN", kind="numeric"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            population_variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRT01AN", kind="numeric"),
+                VariableMetadata("SAFFL"),
+            )
+            population = make_handle(
+                root,
+                "adsl",
+                population_variables,
+                (("S1", None, "Y"),),
+            )
+            source_engine = FilterEngine(source_variables)
+            population_filter = FilterEngine(population_variables).compile(
+                'SAFFL = "Y"'
+            )
+            config = RuleBasedConfig(
+                (
+                    RuleBasedRow(
+                        "row_001",
+                        "Item X",
+                        source_engine.compile('ITEM = "X"'),
+                        'ITEM = "X"',
+                    ),
+                ),
+                "TRTAN",
+                "USUBJID",
+                source_engine.compile(""),
+                "",
+                RuleBasedDenominator(
+                    type="population",
+                    population_filter=population_filter,
+                    population_filter_text='SAFFL = "Y"',
+                    population_treatment_variable="TRT01AN",
+                ),
+            )
+
+            scope = build_missing_treatment_scope(
+                population.metadata, config, population=True
+            )
+            rendered = render_scope(scope)
+
+            self.assertEqual(scope.target, "population")
+            self.assertIsNone(scope.row_filter)
+            self.assertIn('"TRT01AN" IS NULL', rendered.sql)
+            self.assertNotIn("\"TRT01AN\" = ''", rendered.sql)
+            self.assertEqual(rendered.parameters, ("Y",))
+
+    def test_effective_snapshot_applies_dataset_filter_and_treatment(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRT"),
+                VariableMetadata("PARAMCD"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                variables,
+                (("S1", "raw-trt", "bad", "X", 1.0),),
+            )
+            add_display_overrides(
+                source,
+                ((1, "PARAMCD", "日本語", "UTF-8"), (1, "TRT", "Placebo", "UTF-8")),
+            )
+            dataset_filter = FilterEngine(variables).compile('PARAMCD = "日本語"')
+            row_filter = FilterEngine(variables).compile('ITEM = "X"')
+            config = RuleBasedConfig(
+                (RuleBasedRow("row_001", "Item X", row_filter, 'ITEM = "X"'),),
+                "TRT",
+                "USUBJID",
+                dataset_filter,
+                'PARAMCD = "日本語"',
+                RuleBasedDenominator(type="same_universe"),
+                True,
+                1,
+            )
+            snapshot_dir = root / "snapshot"
+            snapshot = freeze_execution_snapshot(
+                source, {"PARAMCD": "UTF-8", "TRT": "UTF-8"}, snapshot_dir
+            )
+            result = RuleBasedEngine(TempManager(root / "temp")).run(
+                source,
+                config,
+                source_execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "TRT_1" FROM dataset').fetchone(),
+                    ("1 (100.0)",),
+                )
+
+    def test_effective_snapshot_rechecks_missing_treatment_after_override(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRT"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                variables,
+                (("S1", "", "X", 1.0),),
+            )
+            add_display_overrides(source, ((1, "TRT", "Placebo", "UTF-8"),))
+            config = RuleBasedConfig(
+                (
+                    RuleBasedRow(
+                        "row_001",
+                        "Item X",
+                        FilterEngine(variables).compile('ITEM = "X"'),
+                        'ITEM = "X"',
+                    ),
+                ),
+                "TRT",
+                "USUBJID",
+                FilterEngine(variables).compile(""),
+                "",
+                RuleBasedDenominator(type="same_universe"),
+                True,
+                1,
+            )
+            snapshot = freeze_execution_snapshot(
+                source, {"TRT": "UTF-8"}, root / "snapshot"
+            )
+            result = RuleBasedEngine(TempManager(root / "temp")).run(
+                source, config, source_execution_snapshot=snapshot
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "TRT_1" FROM dataset').fetchone(),
+                    ("1 (100.0)",),
+                )
+
+    def test_query_materializes_frozen_effective_values(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("PARAMCD"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                variables,
+                (
+                    (
+                        "S1",
+                        "corrupted",
+                    ),
+                ),
+            )
+            add_display_overrides(source, ((1, "PARAMCD", "日本語", "UTF-8"),))
+            snapshot = freeze_execution_snapshot(
+                source, {"PARAMCD": "UTF-8"}, root / "snapshot"
+            )
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute(
+                    "UPDATE display_encoding_overrides SET value = ?",
+                    ("changed",),
+                )
+                connection.commit()
+            query = CategoricalQueryBuilder(TempManager(root / "query-temp")).run(
+                source,
+                '"PARAMCD" = ?',
+                ("日本語",),
+                "Rule-Based Query",
+                execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "PARAMCD" FROM dataset').fetchone(),
+                    ("日本語",),
+                )
+
+    def test_source_and_population_snapshots_remain_independent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRT"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            population_variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRTPOP"),
+                VariableMetadata("SAFFL"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                source_variables,
+                (("S1", "raw-source", "X", 1.0),),
+            )
+            population = make_handle(
+                root,
+                "adsl",
+                population_variables,
+                (("S1", "raw-population", "Y"),),
+            )
+            add_display_overrides(source, ((1, "TRT", "Placebo", "UTF-8"),))
+            add_display_overrides(population, ((1, "TRTPOP", "Placebo", "UTF-8"),))
+            source_filter = FilterEngine(source_variables).compile("")
+            population_filter = FilterEngine(population_variables).compile(
+                'SAFFL = "Y"'
+            )
+            config = RuleBasedConfig(
+                (
+                    RuleBasedRow(
+                        "row_001",
+                        "Item X",
+                        FilterEngine(source_variables).compile('ITEM = "X"'),
+                        'ITEM = "X"',
+                    ),
+                ),
+                "TRT",
+                "USUBJID",
+                source_filter,
+                "",
+                RuleBasedDenominator(
+                    type="population",
+                    population_filter=population_filter,
+                    population_filter_text='SAFFL = "Y"',
+                    population_treatment_variable="TRTPOP",
+                ),
+                True,
+                1,
+            )
+            source_snapshot = freeze_execution_snapshot(
+                source, {"TRT": "UTF-8"}, root / "source-snapshot"
+            )
+            population_snapshot = freeze_execution_snapshot(
+                population, {"TRTPOP": "UTF-8"}, root / "population-snapshot"
+            )
+            result = RuleBasedEngine(TempManager(root / "temp")).run(
+                source,
+                config,
+                population,
+                source_execution_snapshot=source_snapshot,
+                population_execution_snapshot=population_snapshot,
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "TRT_1" FROM dataset').fetchone(),
+                    ("1 (100.0)",),
+                )
+
+    def test_query_subject_projection_uses_effective_group_values(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("PARAMCD"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                variables,
+                (("raw-1", "bad"), ("raw-1", "bad")),
+            )
+            add_display_overrides(
+                source,
+                (
+                    (1, "USUBJID", "S1", "UTF-8"),
+                    (2, "USUBJID", "S2", "UTF-8"),
+                    (1, "PARAMCD", "日本語", "UTF-8"),
+                    (2, "PARAMCD", "日本語", "UTF-8"),
+                ),
+            )
+            snapshot = freeze_execution_snapshot(
+                source, {"USUBJID": "UTF-8", "PARAMCD": "UTF-8"}, root / "snapshot"
+            )
+            query = CategoricalQueryBuilder(TempManager(root / "query-temp")).run(
+                source,
+                '"PARAMCD" = ?',
+                ("日本語",),
+                "Rule-Based Subjects",
+                subject_id_variable="USUBJID",
+                execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "USUBJID" FROM dataset').fetchall(),
+                    [("S1",), ("S2",)],
+                )
+
+    def test_snapshot_rejects_missing_override_table_without_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_handle(
+                root,
+                "adae",
+                SOURCE_VARIABLES,
+                (("S1", "A", "X", 1.0),),
+            )
+            snapshot_directory = root / "snapshot"
+            with self.assertRaisesRegex(ValueError, "no display-encoding override"):
+                freeze_execution_snapshot(source, {"TRT": "UTF-8"}, snapshot_directory)
+            self.assertFalse(snapshot_directory.exists())
 
 
 if __name__ == "__main__":

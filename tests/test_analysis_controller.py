@@ -608,6 +608,7 @@ class AnalysisControllerTests(unittest.TestCase):
             VariableMetadata,
         )
         from clinical_data_viewer.rule_based import RuleBasedConfig, RuleBasedRow
+        from clinical_data_viewer.rule_based.execution import RuleBasedExecutionSnapshot
         from clinical_data_viewer.settings import AppSettings
         from clinical_data_viewer.temp_manager import TempManager
         from clinical_data_viewer.ui.analysis_panel import AnalysisPanel
@@ -729,6 +730,30 @@ class AnalysisControllerTests(unittest.TestCase):
                 },
             )
             self.assertEqual(controller.take_result_release_paths(result), ())
+
+            snapshot_directory = root / "rule-based-snapshot"
+            snapshot_directory.mkdir()
+            snapshot = RuleBasedExecutionSnapshot(
+                source.handle.database_path,
+                source.handle.temporary_path,
+                snapshot_directory / "rule_based_execution_snapshot.sqlite",
+                (("TRT01A", "UTF-8"),),
+            )
+            controller.rule_based._rule_based_results[result] = RuleBasedResultContext(
+                source.handle,
+                adsl.handle,
+                RuleBasedConfig((RuleBasedRow("row_001", "Any AE"),), "TRT01A"),
+                snapshot,
+                None,
+            )
+            self.assertEqual(
+                set(controller.take_result_release_paths(result)),
+                {
+                    source.handle.temporary_path.parent,
+                    adsl.handle.temporary_path.parent,
+                    snapshot_directory,
+                },
+            )
 
             panel.rule_based_builder.clear()
             self.assertIsNone(controller.rule_based_source)

@@ -23,6 +23,10 @@ from ...rule_based import (
 from ...rule_based.drilldown import build_cell_filter as build_rule_cell_filter
 from ...rule_based.drilldown import build_population_cell_filter
 from ...rule_based.drilldown import lookup_cell as lookup_rule_cell
+from ...rule_based.execution import (
+    RuleBasedExecutionSnapshot,
+    freeze_execution_snapshot,
+)
 from ...ui.dataset_tab import DatasetTab
 from ...ui.rule_based_builder import RuleBasedBuilderSelection
 from ...ui.sas_code_dialog import SasCodeDialog
@@ -35,6 +39,8 @@ class RuleBasedResultContext:
     source: DatasetHandle
     population: DatasetHandle | None
     config: RuleBasedConfig
+    source_execution_snapshot: RuleBasedExecutionSnapshot | None = None
+    population_execution_snapshot: RuleBasedExecutionSnapshot | None = None
 
 
 class RuleBasedController(AnalysisModuleController):
@@ -45,6 +51,7 @@ class RuleBasedController(AnalysisModuleController):
         self._host = owner._host
         self._panel = owner._panel
         self._settings = settings
+        self._temp_manager = temp_manager
         self._rule_based_engine = RuleBasedEngine(temp_manager)
         self._rule_based_long_result_builder = RuleBasedLongResultBuilder(temp_manager)
         self._rule_based_query_builder = CategoricalQueryBuilder(temp_manager)
@@ -65,6 +72,12 @@ class RuleBasedController(AnalysisModuleController):
         paths = {context.source.temporary_path.parent}
         if context.population is not None:
             paths.add(context.population.temporary_path.parent)
+        for snapshot in (
+            context.source_execution_snapshot,
+            context.population_execution_snapshot,
+        ):
+            if snapshot is not None:
+                paths.add(snapshot.overlay_path.parent)
         return tuple(paths)
 
     @property
@@ -228,6 +241,17 @@ class RuleBasedController(AnalysisModuleController):
         if population_tab:
             self._rule_based_input_tabs.add(population_tab)
         builder.set_busy(True, "Calculating Rule-based Table in the background…")
+        snapshots: dict[str, RuleBasedExecutionSnapshot | None] = {
+            "source": None,
+            "population": None,
+        }
+
+        def cleanup_snapshots() -> None:
+            for snapshot in snapshots.values():
+                if snapshot is not None:
+                    self._temp_manager.remove_dataset(snapshot.overlay_path.parent)
+            snapshots["source"] = None
+            snapshots["population"] = None
 
         def completed(handle: DatasetHandle) -> None:
             self._rule_based_input_tabs.clear()
@@ -242,14 +266,29 @@ class RuleBasedController(AnalysisModuleController):
                     if population_handle
                     else []
                 ),
+                *(
+                    [snapshots["source"].overlay_path.parent]
+                    if snapshots["source"] is not None
+                    else []
+                ),
+                *(
+                    [snapshots["population"].overlay_path.parent]
+                    if snapshots["population"] is not None
+                    else []
+                ),
             }:
                 self._host.retain_analysis_directory(directory)
             self._rule_based_results[result_tab] = RuleBasedResultContext(
-                source_handle, population_handle, config
+                source_handle,
+                population_handle,
+                config,
+                snapshots["source"],
+                snapshots["population"],
             )
             self._host.show_analysis_result_tab(result_tab, "Rule-based Table Result")
 
         def failed(message: str, details: str) -> None:
+            cleanup_snapshots()
             self._rule_based_input_tabs.clear()
             builder.set_busy(False, "Rule-based Table failed.")
             if message.startswith("Missing treatment values"):
@@ -259,14 +298,37 @@ class RuleBasedController(AnalysisModuleController):
                     "Rule-based Table Failed", message, details
                 )
 
-        self._host.submit_analysis_task(
-            builder,
-            lambda worker: self._rule_based_engine.run(
-                source_handle, config, population_handle, worker.report
-            ),
-            completed,
-            failed,
-        )
+        def generate(worker: Worker) -> DatasetHandle:
+            try:
+                if source_tab.display_encodings:
+                    source_directory = self._temp_manager.create_dataset_directory()
+                    snapshots["source"] = freeze_execution_snapshot(
+                        source_handle,
+                        source_tab.display_encodings,
+                        source_directory,
+                    )
+                if population_tab is not None and population_tab.display_encodings:
+                    population_directory = self._temp_manager.create_dataset_directory()
+                    snapshots["population"] = freeze_execution_snapshot(
+                        population_handle,
+                        population_tab.display_encodings,
+                        population_directory,
+                    )
+                result = self._rule_based_engine.run(
+                    source_handle,
+                    config,
+                    population_handle,
+                    worker.report,
+                    snapshots["source"],
+                    snapshots["population"],
+                )
+                worker.report("Rule-based calculation complete.")
+                return result
+            except BaseException:
+                cleanup_snapshots()
+                raise
+
+        self._host.submit_analysis_task(builder, generate, completed, failed)
 
     def generate_rule_based_sas_code(
         self, selection: RuleBasedBuilderSelection
@@ -406,6 +468,12 @@ class RuleBasedController(AnalysisModuleController):
                     context.config.subject_id_variable
                     if selected is subjects or is_denominator
                     else None
+                ),
+                execution_snapshot=(
+                    context.population_execution_snapshot
+                    if is_denominator
+                    and context.config.denominator.type == "population"
+                    else context.source_execution_snapshot
                 ),
             ),
             completed,

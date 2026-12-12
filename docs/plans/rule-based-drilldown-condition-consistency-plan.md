@@ -714,3 +714,53 @@ source/population isolation, persisted JSON, or statistics contracts above.
 
 **Current status:** production implementation **NOT STARTED**; new implementation
 tests **NOT RUN**; Windows acceptance **NOT RUN**.
+
+## Implementation record — 2026-12-12 luna5.6 high
+
+The approved Phase A / Phase B scope has now been implemented without changing
+Rule-Based statistics, persisted configuration JSON v1, SAS/R generation,
+FilterEngine, raw caches, or the source/population business definitions.
+
+### Phase A completed
+
+* Added the module-specific immutable `RuleBasedScope` model and scope builders.
+* Routed treatment-level resolution, explicit missing-treatment validation,
+  numerator/denominator calculation, and Rule-Based Drill-down filters through
+  the same scope semantics.
+* Kept `CategoricalQueryBuilder` as a downstream Records/Subjects materializer;
+  projection mode is not part of `RuleBasedScope`.
+
+### Phase B completed
+
+* Added result-owned `RuleBasedExecutionSnapshot` overlays containing only active
+  display-encoding override values, source-row identity, and source identity
+  metadata.
+* Captured independent source and population snapshots at Run time and applied
+  the matching snapshot to treatment resolution, missing-treatment checks,
+  filters, grouping, denominators, and Drill-down execution.
+* Materialized effective values only in selected temporary Drill-down rows;
+  non-overridden columns retain raw values and source caches remain unchanged.
+* Retained snapshot directories with the completed result and released them with
+  the existing result lifecycle; failed/cancelled runs clean them up.
+
+### Verification status
+
+* Rule-Based focused tests: **13 passed**.
+* Full Viewer unittest suite: **573 passed, 2 skipped**.
+* Ruff check, format check for changed files, compileall, and `git diff --check`:
+  **passed**.
+* Repository-wide `ruff format --check clinical_data_viewer tests run.py` remains
+  blocked by pre-existing unrelated formatting differences; no unrelated files
+  were changed.
+* Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance acceptance: **not run**.
+
+### Verification correction — 2026-12-12 luna5.6 high
+
+The implementation audit tightened the Phase B failure boundary: an active
+encoding snapshot now fails explicitly when the source cache has no
+`display_encoding_overrides` table or when an override names an unknown target
+variable; it no longer creates an empty overlay that could silently fall back to
+raw evaluation. The focused Rule-Based tests are now **14 passed**, and the full
+Viewer suite is **574 passed, 2 skipped**. The implementation scope and all
+previously recorded non-claims remain unchanged.

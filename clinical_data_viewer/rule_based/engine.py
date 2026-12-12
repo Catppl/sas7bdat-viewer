@@ -7,11 +7,23 @@ from contextlib import closing
 from dataclasses import replace
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
-from ..filter_engine import quote_identifier
+from ..filter_engine import CompiledFilter, quote_identifier
 from ..temp_manager import TempManager
 from .configuration import write_rule_based_configuration
+from .execution import (
+    RuleBasedExecutionSnapshot,
+    apply_execution_snapshot,
+    effective_expression,
+)
 from .models import RuleBasedConfig, RuleBasedRow
 from .result_store import RuleBasedResultWriter
+from .scope import (
+    build_denominator_scope,
+    build_missing_treatment_scope,
+    build_numerator_scope,
+    build_treatment_resolution_scope,
+    render_scope,
+)
 
 TOTAL_KEY = "__rule_based_total__"
 
@@ -42,16 +54,6 @@ def _display(value: object) -> str:
     return "(Missing)" if value is None else str(value)
 
 
-def _and(*clauses: tuple[str, tuple[object, ...]]) -> tuple[str, tuple[object, ...]]:
-    active = [(sql, params) for sql, params in clauses if sql]
-    if not active:
-        return "", ()
-    return (
-        " AND ".join(f"({sql})" for sql, _params in active),
-        tuple(value for _sql, params in active for value in params),
-    )
-
-
 def _missing_sql(variable: VariableMetadata) -> str:
     column = quote_identifier(variable.name)
     return (
@@ -63,6 +65,18 @@ def _missing_sql(variable: VariableMetadata) -> str:
 
 def _not_missing_sql(variable: VariableMetadata) -> str:
     return f"NOT ({_missing_sql(variable)})"
+
+
+def _missing_expression_sql(expression: str, kind: str) -> str:
+    return (
+        f"({expression} IS NULL OR {expression} = '')"
+        if kind == "character"
+        else f"({expression} IS NULL)"
+    )
+
+
+def _not_missing_expression_sql(expression: str, kind: str) -> str:
+    return f"NOT ({_missing_expression_sql(expression, kind)})"
 
 
 class RuleBasedEngine:
@@ -77,6 +91,8 @@ class RuleBasedEngine:
         config: RuleBasedConfig,
         population: DatasetHandle | None = None,
         progress: ProgressCallback | None = None,
+        source_execution_snapshot: RuleBasedExecutionSnapshot | None = None,
+        population_execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> DatasetHandle:
         if not source.cache_complete:
             raise ValueError("The source dataset must finish loading first.")
@@ -88,18 +104,38 @@ class RuleBasedEngine:
         treatment = fields[config.treatment_variable.casefold()]
         subject = fields[config.subject_id_variable.casefold()]
         notify("Collecting treatment levels…")
-        treatments = self.resolve_treatment_levels(source, config, population)
+        treatments = self.resolve_treatment_levels(
+            source,
+            config,
+            population,
+            source_execution_snapshot,
+            population_execution_snapshot,
+        )
         directory = self.temp_manager.create_dataset_directory()
         writer = RuleBasedResultWriter(directory / "dataset.sqlite", treatments, config)
         try:
             denominator = self._denominator(
-                source, population, config, treatment, subject, notify
+                source,
+                population,
+                config,
+                treatment,
+                subject,
+                notify,
+                source_execution_snapshot,
+                population_execution_snapshot,
             )
             for index, row in enumerate(config.rows, start=1):
                 notify(
                     f"Calculating Rule-based Table… row {index}/{len(config.rows)}: {row.item}"
                 )
-                numerator = self._numerator(source, config, row, treatment, subject)
+                numerator = self._numerator(
+                    source,
+                    config,
+                    row,
+                    treatment,
+                    subject,
+                    source_execution_snapshot,
+                )
                 writer.add_row(row, numerator, denominator, treatments)
             notify(f"Finalizing Rule-based Table… {writer.row_count:,} rows")
             configuration_path = directory / "rule_based_config.json"
@@ -121,6 +157,8 @@ class RuleBasedEngine:
         source: DatasetHandle,
         config: RuleBasedConfig,
         population: DatasetHandle | None = None,
+        source_execution_snapshot: RuleBasedExecutionSnapshot | None = None,
+        population_execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> list[tuple[str, object, str]]:
         """Validate inputs and resolve the exact treatment order for codegen."""
         if not source.cache_complete:
@@ -139,29 +177,45 @@ class RuleBasedEngine:
             ]
         else:
             denominator_treatment = treatment
-        self._check_missing_treatments(source, config, treatment)
+        self._check_missing_treatments(
+            source, config, treatment, source_execution_snapshot
+        )
         if config.denominator.type == "population" and population is not None:
             self._check_missing_population_treatment(
                 population,
-                config.denominator.population_filter.sql,
-                config.denominator.population_filter.parameters,
+                config,
                 denominator_treatment,
+                population_execution_snapshot,
             )
         treatments: list[tuple[str, object, str]] = []
         for row in config.rows:
-            row_sql, row_parameters = self._combined_filter(config, row)
+            rendered = render_scope(
+                build_treatment_resolution_scope(source.metadata, config, row)
+            )
             treatments = self._merge_levels(
                 treatments,
-                self._treatment_levels(source, row_sql, row_parameters, treatment),
+                self._treatment_levels(
+                    source,
+                    rendered.sql,
+                    rendered.parameters,
+                    treatment,
+                    source_execution_snapshot,
+                ),
             )
         if config.denominator.type == "population" and population is not None:
+            rendered = render_scope(
+                build_treatment_resolution_scope(
+                    population.metadata, config, population=True
+                )
+            )
             treatments = self._merge_levels(
                 treatments,
                 self._treatment_levels(
                     population,
-                    config.denominator.population_filter.sql,
-                    config.denominator.population_filter.parameters,
+                    rendered.sql,
+                    rendered.parameters,
                     denominator_treatment,
+                    population_execution_snapshot,
                 ),
             )
         return treatments
@@ -183,29 +237,32 @@ class RuleBasedEngine:
         known = {key for key, _value, _label in first}
         return first + [entry for entry in second if entry[0] not in known]
 
-    @staticmethod
-    def _combined_filter(
-        config: RuleBasedConfig, row: RuleBasedRow
-    ) -> tuple[str, tuple[object, ...]]:
-        return _and(
-            (config.dataset_filter.sql, config.dataset_filter.parameters),
-            (row.row_filter.sql, row.row_filter.parameters),
-        )
-
     def _treatment_levels(
         self,
         handle: DatasetHandle,
         where_sql: str,
         parameters: tuple[object, ...],
         treatment: VariableMetadata,
+        execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> list[tuple[str, object, str]]:
-        where = f" WHERE {where_sql}" if where_sql else ""
+        compiled = CompiledFilter(where_sql, parameters)
+        if execution_snapshot is not None:
+            compiled = apply_execution_snapshot(
+                handle.metadata, compiled, execution_snapshot
+            )
+        where = f" WHERE {compiled.sql}" if compiled.sql else ""
         query = (
-            f"SELECT DISTINCT {quote_identifier(treatment.name)} FROM dataset{where}"
+            f"SELECT DISTINCT "
+            f"{effective_expression(treatment.name, execution_snapshot)} "
+            f"FROM dataset{where}"
         )
         with closing(self._connection(handle)) as connection:
+            if execution_snapshot is not None:
+                execution_snapshot.validate_source(handle)
+                execution_snapshot.attach(connection)
             values = [
-                _canonical(row[0]) for row in connection.execute(query, parameters)
+                _canonical(row[0])
+                for row in connection.execute(query, compiled.parameters)
             ]
         values.sort(key=lambda value: (value is None, str(value)))
         return [(_json(value), value, _display(value)) for value in values]
@@ -215,16 +272,28 @@ class RuleBasedEngine:
         source: DatasetHandle,
         config: RuleBasedConfig,
         treatment: VariableMetadata,
+        execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> None:
         details: list[str] = []
         for row in config.rows:
-            sql, params = _and(
-                (config.dataset_filter.sql, config.dataset_filter.parameters),
-                (row.row_filter.sql, row.row_filter.parameters),
-                (_missing_sql(treatment), ()),
+            rendered = render_scope(
+                build_missing_treatment_scope(source.metadata, config, row=row)
             )
+            compiled = (
+                apply_execution_snapshot(
+                    source.metadata,
+                    rendered,
+                    execution_snapshot,
+                )
+                if execution_snapshot is not None
+                else rendered
+            )
+            sql, params = compiled.sql, compiled.parameters
             where = f" WHERE {sql}" if sql else ""
             with closing(self._connection(source)) as connection:
+                if execution_snapshot is not None:
+                    execution_snapshot.validate_source(source)
+                    execution_snapshot.attach(connection)
                 count = int(
                     connection.execute(
                         f"SELECT count(*) FROM dataset{where}", params
@@ -243,16 +312,30 @@ class RuleBasedEngine:
     def _check_missing_population_treatment(
         self,
         population: DatasetHandle,
-        where_sql: str,
-        parameters: tuple[object, ...],
+        config: RuleBasedConfig,
         treatment: VariableMetadata,
+        execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> None:
-        where = _and((where_sql, parameters), (_missing_sql(treatment), ()))
-        sql = f" WHERE {where[0]}" if where[0] else ""
+        rendered = render_scope(
+            build_missing_treatment_scope(population.metadata, config, population=True)
+        )
+        compiled = (
+            apply_execution_snapshot(
+                population.metadata,
+                rendered,
+                execution_snapshot,
+            )
+            if execution_snapshot is not None
+            else rendered
+        )
+        sql = f" WHERE {compiled.sql}" if compiled.sql else ""
         with closing(self._connection(population)) as connection:
+            if execution_snapshot is not None:
+                execution_snapshot.validate_source(population)
+                execution_snapshot.attach(connection)
             count = int(
                 connection.execute(
-                    f"SELECT count(*) FROM dataset{sql}", where[1]
+                    f"SELECT count(*) FROM dataset{sql}", compiled.parameters
                 ).fetchone()[0]
             )
         if count:
@@ -268,32 +351,53 @@ class RuleBasedEngine:
         row: RuleBasedRow,
         treatment: VariableMetadata,
         subject: VariableMetadata,
+        execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> dict[str, int]:
-        sql, params = self._combined_filter(config, row)
+        rendered = render_scope(
+            build_numerator_scope(source.metadata, config, row, None)
+        )
+        compiled = (
+            apply_execution_snapshot(
+                source.metadata,
+                rendered,
+                execution_snapshot,
+            )
+            if execution_snapshot is not None
+            else rendered
+        )
+        sql, params = compiled.sql, compiled.parameters
         where = f" WHERE {sql}" if sql else ""
+        treatment_expression = effective_expression(treatment.name, execution_snapshot)
+        subject_expression = effective_expression(subject.name, execution_snapshot)
+        subject_not_missing = _not_missing_expression_sql(
+            subject_expression, subject.kind
+        )
         query = (
-            f"SELECT {quote_identifier(treatment.name)}, "
-            f"count(DISTINCT {quote_identifier(subject.name)}) "
+            f"SELECT {treatment_expression}, "
+            f"count(DISTINCT {subject_expression}) "
             f"FROM dataset{where} "
-            f"AND {_not_missing_sql(subject)} "
-            f"GROUP BY {quote_identifier(treatment.name)}"
+            f"AND {subject_not_missing} "
+            f"GROUP BY {treatment_expression}"
             if where
-            else f"SELECT {quote_identifier(treatment.name)}, "
-            f"count(DISTINCT {quote_identifier(subject.name)}) FROM dataset "
-            f"WHERE {_not_missing_sql(subject)} "
-            f"GROUP BY {quote_identifier(treatment.name)}"
+            else f"SELECT {treatment_expression}, "
+            f"count(DISTINCT {subject_expression}) FROM dataset "
+            f"WHERE {subject_not_missing} "
+            f"GROUP BY {treatment_expression}"
         )
         with closing(self._connection(source)) as connection:
+            if execution_snapshot is not None:
+                execution_snapshot.validate_source(source)
+                execution_snapshot.attach(connection)
             counts = {
                 _json(_canonical(value)): int(count)
                 for value, count in connection.execute(query, params)
             }
             total_where = f" WHERE {sql}" if sql else ""
             total = connection.execute(
-                f"SELECT count(DISTINCT {quote_identifier(subject.name)}) "
+                f"SELECT count(DISTINCT {subject_expression}) "
                 f"FROM dataset{total_where}"
                 f"{' AND ' if total_where else ' WHERE '}"
-                f"{_not_missing_sql(subject)}",
+                f"{subject_not_missing}",
                 params,
             ).fetchone()[0]
             counts[TOTAL_KEY] = int(total)
@@ -307,6 +411,8 @@ class RuleBasedEngine:
         treatment: VariableMetadata,
         subject: VariableMetadata,
         notify: ProgressCallback,
+        source_execution_snapshot: RuleBasedExecutionSnapshot | None = None,
+        population_execution_snapshot: RuleBasedExecutionSnapshot | None = None,
     ) -> dict[str, int]:
         if config.denominator.type == "population":
             assert population is not None
@@ -318,49 +424,64 @@ class RuleBasedEngine:
                 population_treatment_name.casefold()
             ]
             handle = population
-            where_sql = config.denominator.population_filter.sql
-            params = config.denominator.population_filter.parameters
+            rendered = render_scope(
+                build_denominator_scope(
+                    population.metadata, config, None, population=True
+                )
+            )
+            where_sql = rendered.sql
+            params = rendered.parameters
             subject = self._fields(population.metadata)[
                 config.subject_id_variable.casefold()
             ]
             treatment = denominator_treatment
+            execution_snapshot = population_execution_snapshot
         else:
             handle = source
-            where_sql, params = _and(
-                (config.dataset_filter.sql, config.dataset_filter.parameters),
-                (
-                    "NOT ("
-                    + _missing_sql(
-                        self._fields(source.metadata)[
-                            config.denominator.analysis_value_variable.casefold()
-                        ]
-                    )
-                    + ")",
-                    (),
-                )
-                if config.denominator.type == "nonmissing"
-                else ("", ()),
+            rendered = render_scope(
+                build_denominator_scope(source.metadata, config, None)
             )
+            where_sql = rendered.sql
+            params = rendered.parameters
+            execution_snapshot = source_execution_snapshot
         notify("Calculating denominator…")
+        compiled = (
+            apply_execution_snapshot(
+                handle.metadata,
+                CompiledFilter(where_sql, params),
+                execution_snapshot,
+            )
+            if execution_snapshot is not None
+            else CompiledFilter(where_sql, params)
+        )
+        where_sql, params = compiled.sql, compiled.parameters
         where = f" WHERE {where_sql}" if where_sql else ""
+        treatment_expression = effective_expression(treatment.name, execution_snapshot)
+        subject_expression = effective_expression(subject.name, execution_snapshot)
+        subject_not_missing = _not_missing_expression_sql(
+            subject_expression, subject.kind
+        )
         query = (
-            f"SELECT {quote_identifier(treatment.name)}, "
-            f"count(DISTINCT {quote_identifier(subject.name)}) FROM dataset{where}"
+            f"SELECT {treatment_expression}, "
+            f"count(DISTINCT {subject_expression}) FROM dataset{where}"
             f"{' AND ' if where else ' WHERE '}"
-            f"{_not_missing_sql(subject)} "
-            f"GROUP BY {quote_identifier(treatment.name)}"
+            f"{subject_not_missing} "
+            f"GROUP BY {treatment_expression}"
         )
         with closing(self._connection(handle)) as connection:
+            if execution_snapshot is not None:
+                execution_snapshot.validate_source(handle)
+                execution_snapshot.attach(connection)
             counts = {
                 _json(_canonical(value)): int(count)
                 for value, count in connection.execute(query, params)
             }
             total_where = f" WHERE {where_sql}" if where_sql else ""
             total = connection.execute(
-                f"SELECT count(DISTINCT {quote_identifier(subject.name)}) "
+                f"SELECT count(DISTINCT {subject_expression}) "
                 f"FROM dataset{total_where}"
                 f"{' AND ' if total_where else ' WHERE '}"
-                f"{_not_missing_sql(subject)}",
+                f"{subject_not_missing}",
                 params,
             ).fetchone()[0]
             counts[TOTAL_KEY] = int(total)

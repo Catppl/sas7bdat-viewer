@@ -329,3 +329,28 @@ is used by treatment-level resolution and by Total where the corresponding
 scope must include all treatment values. It is not a state reserved only for
 treatment-level resolution. Normal cells use `Equals`; missing-treatment checks
 use explicit `Missing`.
+
+### Implementation record — 2026-12-12
+
+The approved Rule-Based Phase A / Phase B contract is implemented. `RuleBasedScope`
+is now the shared row-selection source for Engine and Drill-down, including
+explicit `Missing` treatment validation; `CategoricalQueryBuilder` remains only
+the downstream records/subjects materializer. `RuleBasedExecutionSnapshot` is a
+result-owned runtime overlay, with separate source and population instances,
+and is applied to effective filters, treatment resolution, missing-treatment
+checks, aggregation inputs, and selected Drill-down materialization.
+
+This implementation does not change Rule-Based statistics, persisted JSON v1,
+SAS/R generation, FilterEngine, raw SQLite caches, or source/population business
+definitions. The snapshot lifecycle uses existing temporary-directory retention
+and release paths; failure and cancellation cleanup are handled before a result
+is published. Windows 11, real clinical-data, and large-dataset performance
+acceptance remain unverified.
+
+### Implementation audit correction — 2026-12-12
+
+The effective-value snapshot boundary now rejects an active snapshot when the
+source cache lacks `display_encoding_overrides` or when an override references
+an unknown target variable. This preserves the no-silent-fallback contract;
+normal no-override runs remain unchanged. Focused and full regression results
+were re-run after this correction.

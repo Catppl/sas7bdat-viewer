@@ -317,3 +317,62 @@
   differences; no unrelated files were changed.
 * Windows 11 manual acceptance, real SAS execution, and large-dataset performance
   validation: **not run**.
+
+## [2026-12-12 luna5.6 high] Rule-Based scope and effective-value execution implementation
+
+### Updated
+
+* Implemented Phase A from the approved Rule-Based plan: added immutable
+  `RuleBasedScope` builders and routed Engine treatment resolution,
+  missing-treatment validation, numerator/denominator calculation, and
+  Drill-down filters through the same row-selection semantics.
+* Implemented Phase B: added result-owned runtime effective-value snapshots,
+  isolated source/population snapshot handling, effective-value treatment and
+  filter execution, and effective-value materialization in selected temporary
+  Records/Subjects Drill-down results.
+* Preserved Rule-Based statistics, Total/denominator definitions, persisted JSON
+  v1, SAS/R code generation, FilterEngine, raw SQLite caches, and the existing
+  CategoricalQueryBuilder projection boundary.
+* Added regression tests for source Dataset Filter and Row Filter overrides,
+  treatment overrides and missing-treatment validation, source/population snapshot
+  isolation, frozen post-run values, and Query result materialization.
+
+### Why
+
+* A single `RuleBasedScope` prevents calculation and Drill-down row-selection
+  semantics from drifting while keeping Engine aggregation separate from
+  Records/Subjects projection.
+* A result-owned effective-value snapshot is required because mutable tab
+  encoding state and override rows are not sufficient to reproduce a completed
+  calculation.
+* Materializing effective values in selected Query rows keeps the existing
+  executable WHERE behavior consistent with the rows the Rule-Based result used.
+
+### Status
+
+* Rule-Based focused tests: **13 passed**.
+* Full Viewer unittest suite: **573 passed, 2 skipped**.
+* Changed-file Ruff/format/compileall and `git diff --check`: **passed**.
+* Repository-wide `ruff format --check clinical_data_viewer tests run.py` remains
+  blocked by pre-existing unrelated formatting differences; no unrelated files
+  were changed.
+* Production implementation is complete for the approved Phase A / Phase B
+  scope; Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance validation were **not run**.
+
+## [2026-12-12 luna5.6 high] Rule-Based implementation audit correction
+
+### Updated
+
+* Tightened the Phase B snapshot boundary so active encoding snapshots fail
+  explicitly when the source override table is missing or an override variable is
+  not present in target metadata; no empty-overlay/raw fallback is allowed.
+* Added regression coverage for the missing-override-table failure and cleanup.
+
+### Status
+
+* Rule-Based focused tests: **14 passed**.
+* Full Viewer unittest suite: **574 passed, 2 skipped**.
+* Changed-file Ruff/format/compileall and `git diff --check`: **passed**.
+* Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance validation: **not run**.
