@@ -127,3 +127,33 @@
   generator 或 Vertical 统计业务规则。
 * 仅执行了只读代码审查和 synthetic encoding probe；不能据此宣称问题已修复或
   Windows acceptance 已完成。
+
+## [2026-12-12 luna5.6 high] PROC MEANS execution snapshot contract finalized
+
+### Updated
+
+* 继续完善 `docs/plans/proc-means-drilldown-condition-consistency-plan.md`，将
+  encoding snapshot 从“variable→encoding mapping”收紧为 result-owned、runtime-only
+  effective-value overlay；明确 overlay 只保存必要的 `_source_row`、variable 和
+  effective decoded value，并随结果清理。
+* 明确 SQLite renderer → raw `CompiledFilter` → execution snapshot adapter →
+  effective `CompiledFilter` 的责任顺序；`SourceFilter` 仍复用现有 compiled
+  filter，不重新解析原始 WHERE 文本。
+* 明确 Display renderer 不冻结 execution state，也不把 encoding provenance 拼进
+  Query Tab executable WHERE；当前 Query Tab 会重新通过 FilterEngine 编译 WHERE，
+  因此 provenance 必须走独立 UI metadata。
+* 重新核对 source reload lifecycle：ordinary/Vertical result 会 retain 当次
+  DatasetHandle 临时目录，reload 后旧 result 继续引用旧 source snapshot，直到
+  result 关闭；计划新增对应 regression acceptance。
+* 明确 PROC MEANS 不直接依赖 `ae_table.conditions`，不移动 AE primitives，也不
+  建立 global shared AST；Phase A/B 边界保持不变。
+
+### Status
+
+* 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`。
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 未修改 production Python、tests、DataStore、sas_reader、AE conditions、JSON、
+  SAS/R generator 或 source lifecycle。
+* reload 结论来自代码路径核对；旧 result reload 的自动化 regression 仍待后续
+  implementation phase 执行。

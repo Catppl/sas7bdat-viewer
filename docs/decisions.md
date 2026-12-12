@@ -120,7 +120,7 @@ changed merely to work around the network boundary.
 ## PROC MEANS Drill-down condition consistency review
 
 **Date:** 2026-12-12
-**Status:** Approved for focused planning; production implementation not started.
+**Status:** Final implementation contract; production implementation not started.
 
 ### Decision
 
@@ -169,3 +169,30 @@ configuration JSON 或 SAS/R codegen。实现前必须先按
 `docs/plans/proc-means-drilldown-condition-consistency-plan.md` 完成 Phase A/B
 的独立测试和回归验证，并区分 focused tests、full regression、Qt offscreen 与
 Windows acceptance 状态。
+
+### Final contract refinement — 2026-12-12
+
+本决定进一步明确：`display_encodings` 的 immutable variable-to-encoding mapping
+不是 completed run 的完整 snapshot。因为实际 decoded values 位于可变的
+`display_encoding_overrides` SQLite table，结果必须保留 result-owned、runtime-only
+的 effective-value overlay（至少绑定 source identity、`_source_row`、variable 和
+effective value），并随结果生命周期清理。它不是 condition AST、不是 persisted
+PROC MEANS JSON，也不包含 full patient records、subject sets 或 USUBJID lists。
+
+SQLite renderer 只负责 row-predicate Boolean semantics，返回 raw
+`CompiledFilter`；execution adapter 随后使用 result-owned overlay 生成 effective
+`CompiledFilter`。`SourceFilter(original_text, compiled_filter)` 继续复用现有
+FilterEngine 结果，不重新解析 original text。Display renderer 只生成可被当前
+Query Tab FilterEngine 接受的 WHERE provenance；encoding 说明必须作为独立 UI
+metadata，不得拼进 executable WHERE text。
+
+重新核对 reload lifecycle 后确认：PROC MEANS 与 Vertical result 完成时 retain
+当次 DatasetHandle 的临时目录；source Tab reload 只替换 live handle，旧目录会在
+result 关闭前保持 retained。因此旧结果应继续使用原 source snapshot，不得静默
+跳转到新 handle；effective overlay 还必须防止 retained cache 中的 mutable
+encoding table 被后续改写影响旧结果。
+
+PROC MEANS 只拥有自己的小型 predicate model，不直接 import
+`ae_table.conditions`，不移动 AE primitive，不建立 global shared AST。Phase A
+仍只做 semantic de-duplication；Phase B 才冻结 effective values 并验证普通与
+Vertical（source/population 分离）的 reproducibility。
