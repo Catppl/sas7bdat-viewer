@@ -48,6 +48,67 @@ class AnalysisControllerTests(unittest.TestCase):
             )
         )
 
+    def test_rule_based_population_snapshot_requires_population_denominator(
+        self,
+    ) -> None:
+        from clinical_data_viewer.controllers.analysis.rule_based import (
+            RuleBasedController,
+        )
+
+        def run_generation(denominator_type: str):
+            controller = RuleBasedController.__new__(RuleBasedController)
+            source_handle = SimpleNamespace(
+                temporary_path=Path("/tmp/rule-based-source.sas7bdat")
+            )
+            population_handle = SimpleNamespace(
+                temporary_path=Path("/tmp/rule-based-population.sas7bdat")
+            )
+            source_tab = Mock()
+            source_tab.handle = source_handle
+            source_tab.display_encodings = {"TRT": "UTF-8"}
+            population_tab = Mock()
+            population_tab.handle = population_handle
+            population_tab.display_encodings = {"SAFFL": "UTF-8"}
+            config = SimpleNamespace(denominator=SimpleNamespace(type=denominator_type))
+            builder = Mock()
+            host = Mock()
+            controller._host = host
+            controller._panel = SimpleNamespace(rule_based_builder=builder)
+            controller._temp_manager = Mock()
+            controller._temp_manager.create_dataset_directory.side_effect = [
+                Path("/tmp/rule-based-source-snapshot"),
+                Path("/tmp/rule-based-population-snapshot"),
+            ]
+            controller._rule_based_engine = Mock()
+            controller._rule_based_engine.run.return_value = object()
+            controller._rule_based_results = {}
+            controller._rule_based_context = Mock(
+                return_value=(source_tab, population_tab, config)
+            )
+
+            with patch(
+                "clinical_data_viewer.controllers.analysis.rule_based.freeze_execution_snapshot",
+                side_effect=["source-snapshot", "population-snapshot"],
+            ) as freeze:
+                controller.run_rule_based(object())
+                generate = host.submit_analysis_task.call_args.args[1]
+                generate(Mock())
+            return freeze
+
+        with self.subTest(denominator="same_universe"):
+            freeze = run_generation("same_universe")
+            self.assertEqual(freeze.call_count, 1)
+            self.assertEqual(
+                freeze.call_args.args[0].temporary_path.name,
+                "rule-based-source.sas7bdat",
+            )
+        with self.subTest(denominator="nonmissing"):
+            freeze = run_generation("nonmissing")
+            self.assertEqual(freeze.call_count, 1)
+        with self.subTest(denominator="population"):
+            freeze = run_generation("population")
+            self.assertEqual(freeze.call_count, 2)
+
     def test_ae_filter_error_names_the_builder_field(self) -> None:
         from clinical_data_viewer.controllers.analysis.ae_table import (
             AeTableController,

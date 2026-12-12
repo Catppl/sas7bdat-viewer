@@ -563,6 +563,109 @@ class RuleBasedEngineTests(unittest.TestCase):
                     ("1 (100.0)",),
                 )
 
+    def test_effective_snapshot_applies_row_filter_to_calculation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRT"),
+                VariableMetadata("PARAMCD"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                variables,
+                (("S1", "Placebo", "corrupted", "X", 1.0),),
+            )
+            add_display_overrides(source, ((1, "PARAMCD", "日本語", "UTF-8"),))
+            row_filter = FilterEngine(variables).compile('PARAMCD = "日本語"')
+            config = RuleBasedConfig(
+                (
+                    RuleBasedRow(
+                        "row_001", "Japanese", row_filter, 'PARAMCD = "日本語"'
+                    ),
+                ),
+                "TRT",
+                "USUBJID",
+                FilterEngine(variables).compile(""),
+                "",
+                RuleBasedDenominator(type="same_universe"),
+                True,
+                1,
+            )
+            snapshot = freeze_execution_snapshot(
+                source, {"PARAMCD": "UTF-8"}, root / "snapshot"
+            )
+            result = RuleBasedEngine(TempManager(root / "temp")).run(
+                source, config, source_execution_snapshot=snapshot
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "TRT_1" FROM dataset').fetchone(),
+                    ("1 (100.0)",),
+                )
+
+    def test_effective_snapshot_applies_population_filter_to_denominator(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRT"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            population_variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("TRTPOP"),
+                VariableMetadata("SAFFL"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                source_variables,
+                (("S1", "Placebo", "X", 1.0),),
+            )
+            population = make_handle(
+                root,
+                "adsl",
+                population_variables,
+                (
+                    (
+                        "S1",
+                        "Placebo",
+                        "corrupted",
+                    ),
+                ),
+            )
+            add_display_overrides(population, ((1, "SAFFL", "Y", "UTF-8"),))
+            config = self._config(
+                source,
+                RuleBasedDenominator(
+                    type="population",
+                    population_filter=FilterEngine(population_variables).compile(
+                        'SAFFL = "Y"'
+                    ),
+                    population_filter_text='SAFFL = "Y"',
+                    population_treatment_variable="TRTPOP",
+                ),
+            )
+            population_snapshot = freeze_execution_snapshot(
+                population, {"SAFFL": "UTF-8"}, root / "population-snapshot"
+            )
+            result = RuleBasedEngine(TempManager(root / "temp")).run(
+                source,
+                config,
+                population,
+                population_execution_snapshot=population_snapshot,
+            )
+            with closing(sqlite3.connect(result.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "TRT_1" FROM dataset').fetchone(),
+                    ("1 (100.0)",),
+                )
+
     def test_effective_snapshot_rechecks_missing_treatment_after_override(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -647,6 +750,130 @@ class RuleBasedEngineTests(unittest.TestCase):
                 self.assertEqual(
                     connection.execute('SELECT "PARAMCD" FROM dataset').fetchone(),
                     ("日本語",),
+                )
+
+    def test_completed_result_snapshot_ignores_post_run_override_mutation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (
+                VariableMetadata("USUBJID"),
+                VariableMetadata("PARAMCD"),
+                VariableMetadata("TRT"),
+                VariableMetadata("ITEM"),
+                VariableMetadata("AVAL", kind="numeric"),
+            )
+            source = make_handle(
+                root,
+                "adae",
+                variables,
+                (("S1", "corrupted", "Placebo", "X", 1.0),),
+            )
+            add_display_overrides(source, ((1, "PARAMCD", "日本語", "UTF-8"),))
+            snapshot = freeze_execution_snapshot(
+                source, {"PARAMCD": "UTF-8"}, root / "snapshot"
+            )
+            config = self._config(
+                source,
+                RuleBasedDenominator(type="same_universe"),
+            )
+            RuleBasedEngine(TempManager(root / "result-temp")).run(
+                source, config, source_execution_snapshot=snapshot
+            )
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute(
+                    "UPDATE display_encoding_overrides SET value = ?",
+                    ("changed",),
+                )
+                connection.commit()
+            query = CategoricalQueryBuilder(TempManager(root / "query-temp")).run(
+                source,
+                '"PARAMCD" = ?',
+                ("日本語",),
+                "Rule-Based Query",
+                execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "PARAMCD" FROM dataset').fetchone(),
+                    ("日本語",),
+                )
+
+    def test_snapshot_rejects_application_to_another_dataset_handle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_handle(
+                root,
+                "adae",
+                (VariableMetadata("USUBJID"), VariableMetadata("PARAMCD")),
+                (("S1", "corrupted"),),
+            )
+            other = make_handle(
+                root,
+                "adsl",
+                (VariableMetadata("USUBJID"), VariableMetadata("PARAMCD")),
+                (("S1", "corrupted"),),
+            )
+            add_display_overrides(source, ((1, "PARAMCD", "日本語", "UTF-8"),))
+            snapshot = freeze_execution_snapshot(
+                source, {"PARAMCD": "UTF-8"}, root / "snapshot"
+            )
+            with self.assertRaisesRegex(ValueError, "another dataset"):
+                CategoricalQueryBuilder(TempManager(root / "query-temp")).run(
+                    other,
+                    '"PARAMCD" = ?',
+                    ("日本語",),
+                    "Rule-Based Query",
+                    execution_snapshot=snapshot,
+                )
+
+    def test_retained_result_uses_old_source_and_snapshot_after_reload(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variables = (VariableMetadata("USUBJID"), VariableMetadata("PARAMCD"))
+            old_source = make_handle(
+                root,
+                "adae-old",
+                variables,
+                (("S1", "corrupted"),),
+            )
+            reloaded_source = make_handle(
+                root,
+                "adae-reloaded",
+                variables,
+                (("S1", "corrupted"),),
+            )
+            add_display_overrides(
+                old_source, ((1, "PARAMCD", "old-effective", "UTF-8"),)
+            )
+            add_display_overrides(
+                reloaded_source, ((1, "PARAMCD", "new-effective", "UTF-8"),)
+            )
+            snapshot = freeze_execution_snapshot(
+                old_source, {"PARAMCD": "UTF-8"}, root / "snapshot"
+            )
+            from clinical_data_viewer.controllers.analysis.rule_based import (
+                RuleBasedResultContext,
+            )
+
+            context = RuleBasedResultContext(
+                old_source,
+                None,
+                self._config(old_source, RuleBasedDenominator(type="same_universe")),
+                snapshot,
+                None,
+            )
+            self.assertIsNot(context.source, reloaded_source)
+            query = CategoricalQueryBuilder(TempManager(root / "query-temp")).run(
+                context.source,
+                '"PARAMCD" = ?',
+                ("old-effective",),
+                "Rule-Based Query",
+                execution_snapshot=context.source_execution_snapshot,
+            )
+            with closing(sqlite3.connect(query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute('SELECT "PARAMCD" FROM dataset').fetchone(),
+                    ("old-effective",),
                 )
 
     def test_source_and_population_snapshots_remain_independent(self) -> None:

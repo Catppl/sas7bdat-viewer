@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import replace
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
-from ..filter_engine import CompiledFilter, quote_identifier
+from ..filter_engine import CompiledFilter
 from ..temp_manager import TempManager
 from .configuration import write_rule_based_configuration
 from .execution import (
@@ -34,10 +34,6 @@ class MissingTreatmentError(ValueError):
     """Calculation is blocked until missing treatment values are removed."""
 
 
-def _missing(value: object, variable: VariableMetadata) -> bool:
-    return value is None or (variable.kind == "character" and value == "")
-
-
 def _canonical(value: object) -> object:
     if value is None:
         return None
@@ -52,19 +48,6 @@ def _json(value: object) -> str:
 
 def _display(value: object) -> str:
     return "(Missing)" if value is None else str(value)
-
-
-def _missing_sql(variable: VariableMetadata) -> str:
-    column = quote_identifier(variable.name)
-    return (
-        f"({column} IS NULL OR {column} = '')"
-        if variable.kind == "character"
-        else f"{column} IS NULL"
-    )
-
-
-def _not_missing_sql(variable: VariableMetadata) -> str:
-    return f"NOT ({_missing_sql(variable)})"
 
 
 def _missing_expression_sql(expression: str, kind: str) -> str:

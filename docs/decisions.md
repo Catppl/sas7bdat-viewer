@@ -372,3 +372,17 @@ source cache lacks `display_encoding_overrides` or when an override references
 an unknown target variable. This preserves the no-silent-fallback contract;
 normal no-override runs remain unchanged. Focused and full regression results
 were re-run after this correction.
+
+### Rule-Based execution follow-up — 2026-12-12
+
+The narrow post-implementation regression boundary now explicitly covers Row
+Filter and Population Filter effective-value execution, snapshot identity
+rejection, post-run override mutation, and retained-result behavior after source
+replacement. Population execution snapshots are created only for population
+denominator runs with active population encodings; a selected population tab
+does not create one for same-universe or nonmissing denominators. Unused legacy
+Engine missing helpers were removed while active effective-expression missing
+semantics remain unchanged.
+
+This follow-up does not modify Rule-Based Drill-down WHERE/provenance behavior,
+statistics, persisted JSON, SAS/R generation, or generic Categorical semantics.

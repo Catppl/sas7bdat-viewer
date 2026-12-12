@@ -812,3 +812,25 @@ code-generation contracts.
   formatting drift; no unrelated files were changed.
 * Windows 11 acceptance, real clinical-data validation, and large-dataset
   performance acceptance: **not run**.
+
+## Follow-up implementation record — 2026-12-12 luna5.6 high
+
+The narrow post-implementation follow-up closed the remaining regression and
+cleanup gaps without changing the approved Rule-Based scope architecture or the
+separate Drill-down WHERE/provenance implementation.
+
+* Row Filter and Population Filter effective-value execution are covered by
+  independent calculation regressions using result-owned snapshots.
+* Snapshot application to another DatasetHandle fails explicitly; post-run
+  override mutation and source replacement leave an old result bound to its
+  retained source and frozen snapshot.
+* Controller snapshot creation requires `denominator.type == "population"`
+  for population snapshots, in addition to a valid population tab with active
+  encodings. Same-universe and nonmissing runs do not retain one.
+* Unused legacy Engine missing helpers were removed; active effective
+  expression missing helpers and all missing-value semantics remain unchanged.
+
+Verification: the combined focused Rule-Based/controller suite passed **39
+tests**, and the full Viewer suite passed **584 tests with 2 skipped**. Changed
+file Ruff, format, compileall, and `git diff --check` checks passed. Windows,
+real clinical-data, and large-dataset performance acceptance remain unrun.

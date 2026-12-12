@@ -410,3 +410,39 @@
   formatting drift; no unrelated files were changed.
 * Windows 11 acceptance, real clinical-data validation, and large-dataset
   performance validation: **not run for this change**.
+
+## [2026-12-12 luna5.6 high] Rule-Based execution consistency follow-up
+
+### Updated
+
+* Added independent regression coverage for Row Filter and Population Filter
+  effective-value execution using frozen result snapshots.
+* Added snapshot identity-mismatch, post-run override mutation, and retained
+  old-result/source-reload coverage; these tests verify explicit failure or
+  result-owned reproducibility without using another renderer as an oracle.
+* Restricted population execution snapshot creation to population denominator
+  runs with active population display encodings. Same-universe and nonmissing
+  runs do not retain a population snapshot merely because a population tab is
+  selected.
+* Removed unused legacy Engine missing helpers while retaining the active
+  effective-expression missing-value helpers.
+
+### Why
+
+* Row and population filters must use the same frozen effective values as the
+  completed calculation, otherwise Viewer-visible values and Rule-Based counts
+  can diverge.
+* Snapshot identity and lifecycle tests prevent silent raw fallback and prevent
+  a source reload or later mutable override from redirecting an old result.
+* Avoiding unnecessary population snapshots preserves source/population
+  isolation and avoids retaining runtime artifacts for denominator modes that do
+  not use population data.
+
+### Status
+
+* Focused Rule-Based and controller tests: **39 passed**.
+* Full Viewer unittest suite: **584 passed, 2 skipped**.
+* Changed-file Ruff check/format, compileall, and `git diff --check`: **passed**.
+* Windows 11 acceptance, real clinical-data validation, and large-dataset
+  performance validation: **not run**.
+* Rule-Based Drill-down WHERE/provenance implementation: **not modified**.

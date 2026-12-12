@@ -307,7 +307,11 @@ class RuleBasedController(AnalysisModuleController):
                         source_tab.display_encodings,
                         source_directory,
                     )
-                if population_tab is not None and population_tab.display_encodings:
+                if (
+                    config.denominator.type == "population"
+                    and population_tab is not None
+                    and population_tab.display_encodings
+                ):
                     population_directory = self._temp_manager.create_dataset_directory()
                     snapshots["population"] = freeze_execution_snapshot(
                         population_handle,
