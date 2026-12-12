@@ -116,3 +116,56 @@ repository or Git configuration problem.
 
 The remote URL, TLS/security checks, and repository history must not be weakened or
 changed merely to work around the network boundary.
+
+## PROC MEANS Drill-down condition consistency review
+
+**Date:** 2026-12-12
+**Status:** Approved for focused planning; production implementation not started.
+
+### Decision
+
+普通 PROC MEANS 与 PROC MEANS Table Builder (Vertical) 的 Drill-down 后续按两个
+明确阶段处理：
+
+1. **Phase A — semantic de-duplication**：每次点击只构造一个 PROC MEANS-specific
+   immutable condition；SQLite execution 与 read-only WHERE display 都消费同一个
+   condition。Vertical 的 row/column/Total context 只解析一次。
+2. **Phase B — display-encoding execution consistency**：run 时捕获 immutable
+   display-encoding snapshot，statistics、Drill-down 和 Vertical source/population
+   查询使用同一 effective-value semantics。
+
+推荐复用已经稳定的 AE predicate primitive shape（`VariableRef`、`SourceFilter`、
+`Missing`、`NotMissing`、`Equals`、`And`、`Or`），但保留 PROC MEANS 自己的 builder
+和 renderer；本次不抽取 global universal analysis AST。
+
+Display encoding 是 execution adapter / runtime snapshot，不是 Boolean AST node，
+也不写入 persisted PROC MEANS JSON。`SourceFilter` 继续复用
+`CompiledFilter(sql, parameters)` 与 original text，不重写 FilterEngine 或 WHERE
+parser。
+
+### Evidence and why
+
+代码审查确认 ordinary PROC MEANS 的 `build_drilldown_filter()` 与
+`build_drilldown_where_text()` 独立维护 dataset filter、group/missing、analysis
+missingness、`NMISS` 和 `SUBJECT_N` 语义。Vertical 复用这两套实现，却在一次点击
+中分别调用 `_drilldown_context()`，因此存在 parallel condition 与 context drift
+风险。
+
+此外，`ProcMeansEngine.run()` 使用 `DataStore` display overlay，而当前
+Drill-down query 直接比较 raw cache，结果 context 也没有保存 run-time encoding。
+通过现有 synthetic fixture 的只读探针确认：overlay 将 `PARAMCD` 显示为 `日本語`
+并产生统计结果，但当前 raw-cache Drill-down 返回零行。因此这是 ordinary
+PROC MEANS 的 confirmed current correctness gap；Vertical engine/controller 完全
+没有接收 display encoding，是独立的 confirmed missing execution-semantics path。
+
+该决定只划定 runtime provenance 和 execution boundary，不改变 N、NMISS、
+SUBJECT_N、统计方法、Total、Population N、配置 JSON v3、SAS/R generator 或源数据
+只读语义。
+
+### Boundary
+
+本次仅完成 review 与 focused plan。未修改生产 Python、测试、FilterEngine、
+configuration JSON 或 SAS/R codegen。实现前必须先按
+`docs/plans/proc-means-drilldown-condition-consistency-plan.md` 完成 Phase A/B
+的独立测试和回归验证，并区分 focused tests、full regression、Qt offscreen 与
+Windows acceptance 状态。

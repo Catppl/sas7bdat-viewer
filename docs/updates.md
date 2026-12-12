@@ -100,3 +100,30 @@
 * Repository-wide Ruff format check仍发现与本任务无关的既有格式漂移；未修改这些无关文件。
 * 未执行 Windows 11 实机验收、真实 SAS 执行或用户实机验证。
 * SAS Generator、FilterEngine、persisted Configuration JSON v1 和 AE 统计业务规则未改动。
+
+## [2026-12-12 luna5.6 high] PROC MEANS Drill-down condition consistency review and plan
+
+### Updated
+
+* 只读审查普通 PROC MEANS 与 PROC MEANS Table Builder (Vertical) 的 Drill-down
+  builder、Controller、Engine、DataStore display overlay、result context、配置
+  contract 与相关测试。
+* 新增 `docs/plans/proc-means-drilldown-condition-consistency-plan.md`，记录：
+  * ordinary SQL builder 与 WHERE display builder 的 parallel implementation；
+  * Vertical 复用该实现并重复解析 `_drilldown_context()` 的 drift 风险；
+  * ordinary display encoding mismatch 的 controlled synthetic probe 证据；
+  * Vertical 未接收 display encoding 的独立 execution-semantics gap；
+  * Phase A semantic de-duplication 与 Phase B encoding consistency 的边界；
+  * runtime snapshot、condition model、SAS/R non-scope、测试、验证和验收条件。
+* 决定优先复用 AE 的 immutable predicate primitive shape，但保留 PROC MEANS
+  module-specific builder，不提前抽取 global universal analysis AST。
+
+### Status
+
+* 本次只更新计划与 decision/update 文档。
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 未修改生产 Python、测试代码、FilterEngine、persisted PROC MEANS JSON、SAS/R
+  generator 或 Vertical 统计业务规则。
+* 仅执行了只读代码审查和 synthetic encoding probe；不能据此宣称问题已修复或
+  Windows acceptance 已完成。
