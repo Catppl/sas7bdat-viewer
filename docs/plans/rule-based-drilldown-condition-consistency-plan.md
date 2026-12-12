@@ -81,7 +81,7 @@ change the Engine result without changing the Drill-down rows, or vice versa.
 the Rule-Based builders: Records returns source rows in source-row order;
 Subjects and Denominator add the nonmissing subject predicate, group to one row
 per subject, and order the result. That behavior must remain a materialization
-concern, not become a second Rule-Based business-condition source.
+concern, not become a second Rule-Based business-scope source.
 
 Treatment-level resolution uses the raw source Dataset Filter + each Row Filter,
 and for a population denominator the raw Population Filter + population
@@ -238,11 +238,13 @@ choice and no UI-oriented materialization mode.
 the Dataset Filter; when `target=population` it carries the Population Filter.
 Source and population execution snapshots remain independent.
 
-`treatment_predicate=None` means treatment-level resolution with no treatment
-restriction. A normal cell uses `Equals(VariableRef, value)`. Missing-treatment
-validation uses explicit `Missing(VariableRef)`, including the existing project
-semantics for SQL NULL and blank character values; `Equals(variable, None)` must
-not be used as an undocumented missing-value encoding.
+`treatment_predicate=None` means **no treatment restriction**. Treatment-level
+resolution and Total both use this state where their corresponding scope does
+not restrict treatment. A normal cell uses `Equals(VariableRef, value)`.
+Missing-treatment validation uses explicit `Missing(VariableRef)`, including the
+existing project semantics for SQL NULL and blank character values;
+`Equals(variable, None)` must not be used as an undocumented missing-value
+encoding.
 
 The implementation mapping is frozen as follows:
 
@@ -348,7 +350,7 @@ RuleBasedResultContext
 The snapshot must freeze effective values, not merely a variable-to-encoding map.
 It may contain only the necessary row identity, overridden variable, and decoded
 effective value for active overrides. It is an execution artifact, not a
-condition AST, not persisted JSON, and not a resolved subject set. It must be
+RuleBasedScope AST, not persisted JSON, and not a resolved subject set. It must be
 bound to the exact DatasetHandle/source cache used by the result.
 
 Source and population snapshots are isolated; applying a source snapshot to a
@@ -395,7 +397,7 @@ must not silently run an unfiltered query.
   encoding values.
 * `RuleBasedResultWriter` schema and the existing `rule_based_cell_map` contract
   remain unchanged unless a narrowly justified runtime handle is needed; no
-  patient-level subject set is persisted in the condition or configuration.
+  patient-level subject set is persisted in the scope or configuration.
 * Source and population raw caches remain read-only from the Rule-Based feature's
   perspective.
 
@@ -474,7 +476,8 @@ Construct scopes directly and assert semantic structure for:
 * nonmissing denominator;
 * population denominator and alternate population treatment variable;
 * Total without treatment equality;
-* treatment-level resolution with `treatment_predicate=None`;
+* no treatment restriction (`treatment_predicate=None`) for treatment-level
+  resolution and Total where applicable;
 * source missing-treatment validation with `Missing(Treatment)`;
 * population missing-treatment validation with `Missing(Population Treatment)`;
 * empty filters;
@@ -545,7 +548,7 @@ must remain unchanged.
 
 After implementation, execute in order:
 
-1. condition-builder and renderer tests;
+1. scope-builder and renderer tests;
 2. Rule-Based Engine/Drill-down semantic parity tests;
 3. encoding and source/population isolation tests;
 4. controller and snapshot lifecycle tests;
@@ -597,7 +600,7 @@ synthetic UI validation, real clinical-data validation, and Windows acceptance.
    denominator, and Total scope construction through that builder.
 4. Route Rule-Based Drill-down filters through the same builder while preserving
    Categorical Records/Subjects materialization.
-5. Add condition, parity, controller, and no-override regression tests.
+5. Add scope, parity, controller, and no-override regression tests.
 6. Run affected and full regression gates.
 
 Phase A must not claim to fix display encoding; it must only avoid making the
@@ -632,7 +635,8 @@ calculation contract or persisted configuration.
 - [ ] Dataset Filter, Row Filter, treatment, same-universe, nonmissing, population,
       Total, treatment-level resolution, and missing-treatment scopes are explicitly
       mapped and unchanged.
-- [ ] `treatment_predicate=None` represents treatment-level resolution.
+- [ ] `treatment_predicate=None` represents no treatment restriction and is used
+      by treatment-level resolution and Total where applicable.
 - [ ] Normal treatment cells use `Equals(VariableRef, value)`.
 - [ ] Source missing-treatment validation uses `Missing(source treatment)` and
       population missing-treatment validation uses `Missing(population treatment)`.
@@ -643,7 +647,7 @@ calculation contract or persisted configuration.
 - [ ] Treatment-level resolution and missing-treatment validation use the same
       source/population scope semantics as cell Drill-down.
 - [ ] `CategoricalQueryBuilder` remains a materializer, not a second Rule-Based
-      business-condition source.
+      business-scope source.
 - [ ] No AE/PROC MEANS condition import and no global universal AST are introduced.
 - [ ] Persisted Rule-Based configuration JSON v1 is unchanged.
 

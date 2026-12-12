@@ -205,6 +205,25 @@
 * `production implementation: NOT STARTED`。
 * `new implementation tests: NOT RUN`。
 * 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`；未修改生产代码或测试。
+
+## [2026-12-12 luna5.6 high] Rule-Based no-treatment-restriction terminology refinement
+
+### Updated
+
+* 将 `RuleBasedScope.treatment_predicate=None` 明确定义为 **no treatment
+  restriction**，适用于 treatment-level resolution 和 Total 的相应 scope，
+  不再限定为 treatment-level resolution。
+* 清理 RuleBasedScope 上下文中剩余的 condition-builder/condition source 表述，
+  统一使用 scope、scope builder 和 semantic scope consistency；保留对单个
+  Boolean predicate 的合法技术描述。
+* 同步更新 `docs/decisions.md`，不改变已批准的 encoding、snapshot、projection
+  separation 或 Phase A/B 边界。
+
+### Status
+
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`；未修改生产代码或测试。
 * 未修改 production Python、tests、DataStore、sas_reader、AE conditions、JSON、
   SAS/R generator 或 source lifecycle。
 * reload 结论来自代码路径核对；旧 result reload 的自动化 regression 仍待后续

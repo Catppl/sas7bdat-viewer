@@ -321,3 +321,11 @@ The same scope and the same Phase B effective-value adapter are used for source
 and population missing-treatment checks. Source and population snapshots remain
 separate. Projection/materialization mode remains outside the scope, and Engine
 aggregation remains separate from `RuleBasedScope`.
+
+### Final no-restriction terminology — 2026-12-12
+
+`RuleBasedScope.treatment_predicate=None` means **no treatment restriction**. It
+is used by treatment-level resolution and by Total where the corresponding
+scope must include all treatment values. It is not a state reserved only for
+treatment-level resolution. Normal cells use `Equals`; missing-treatment checks
+use explicit `Missing`.
