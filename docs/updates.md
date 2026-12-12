@@ -185,6 +185,27 @@
 * 未执行 Windows 11 实机验收、真实临床数据验证或性能验收；本次仅完成代码审查、
   文档计划和只读 synthetic probes。
 
+## [2026-12-12 luna5.6 high] Rule-Based scope/projection contract refinement
+
+### Updated
+
+* 精修 `docs/plans/rule-based-drilldown-condition-consistency-plan.md`：将共享
+  语义对象统一命名为 `RuleBasedScope`，并移除 `output_mode`。
+* 明确 `RuleBasedScope` 只描述 Rule-Based business row universe；Records、Subjects
+  和 Denominator Subjects 属于下游 projection/materialization，不进入 scope。
+* 明确 Rule-Based Engine 负责 distinct-subject aggregation、treatment grouping、
+  Total 和 percentage；`CategoricalQueryBuilder` 只负责已选行的物化。
+* 校正 parity test wording，区分 Engine 的 pre-aggregation row predicate 与
+  后续 aggregation output。
+* 同步更新 `docs/decisions.md`，保留既有 encoding probe、snapshot 和 Phase A/B
+  结论，不扩大实现范围。
+
+### Status
+
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`；未修改生产代码或测试。
+
 ### Status
 
 * 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`。

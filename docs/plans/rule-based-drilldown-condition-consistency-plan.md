@@ -1,4 +1,4 @@
-# Rule-Based Table Drill-down Condition Consistency Plan
+# Rule-Based Table Drill-down Scope Consistency Plan
 
 **Status:** Review complete; implementation not started.
 
@@ -153,7 +153,7 @@ a gate, but code generation is outside the implementation phases below.
 
 ### In scope
 
-* One Rule-Based-specific semantic source-row condition used by Engine and
+* One Rule-Based-specific semantic source-row scope used by Engine and
   Drill-down builders.
 * Parity for Dataset Filter, Row Filter, treatment, all three denominator modes,
   Total, treatment-level resolution, and existing subject/record materialization
@@ -191,11 +191,12 @@ the Engine and Drill-down continue to pass SQL tuples around. This is the smalle
 change, but it leaves semantic state implicit and makes effective-value and
 denominator scope harder to validate.
 
-**B — Rule-Based-specific immutable condition model (recommended).** Build a small
+**B — Rule-Based-specific immutable scope model (recommended).** Build a small
 module-owned semantic object for a cell/source-row universe. The Engine uses it to
 render calculation predicates and the Drill-down uses the same object to render
-its source-row predicate. Categorical materialization remains a separate output
-mode. This gives a single business source without cross-module dependencies.
+its source-row predicate. Categorical projection/materialization remains a
+downstream concern. This gives a single business source without cross-module
+dependencies.
 
 **C — Global universal analysis AST.** Extract AE, PROC MEANS, and Rule-Based
 predicates into a shared framework. This is premature: their derived scopes,
@@ -206,19 +207,19 @@ Choose **B**. A few immutable predicate shapes may resemble AE/PROC MEANS, but
 Rule-Based must own its model and must not import `ae_table.conditions` or
 `proc_means` modules.
 
-### 4.2 Semantic condition contract
+### 4.2 Rule-Based scope contract
 
-The exact class names may follow repository conventions, but the contract must
-remain equivalent to:
+The exact class names may follow repository conventions, but the neutral shared
+object must be named `RuleBasedScope` (or `RuleBasedCellScope` only if a concrete
+module naming conflict is discovered). It must remain equivalent to:
 
 ```text
-RuleBasedDrilldownCondition
+RuleBasedScope
     target: source | population
     source_filter: SourceFilter
     row_filter: SourceFilter | None
     treatment: Equals(VariableRef, value) | None
     analysis_nonmissing: NotMissing(VariableRef) | None
-    output_mode: records | subjects | denominator_subjects
 ```
 
 `SourceFilter` is an opaque semantic leaf carrying the already compiled
@@ -226,7 +227,33 @@ RuleBasedDrilldownCondition
 small immutable `And`/`Equals`/`NotMissing` representation, but it must not parse
 SQL back into a new AST or create a second FilterEngine.
 
-The condition builder must encode the current scopes exactly:
+`RuleBasedScope` answers only: **which source rows belong to this Rule-Based
+business universe?** It contains no Records/Subjects/Denominator projection
+choice and no UI-oriented materialization mode.
+
+The boundary is:
+
+```text
+RuleBasedScope
+    ↓
+effective-value execution adapter
+    ↓
+matching source rows
+    ↓
+projection / materialization
+    ├── source records
+    └── distinct subjects / denominator subjects
+```
+
+`RuleBasedEngine` owns aggregation semantics: it applies the scope, then performs
+`COUNT(DISTINCT USUBJID)`, `GROUP BY treatment`, Total recomputation, and the
+existing percentage calculation. The Drill-down chooses Records or Subjects only
+after the matching rows have been selected. `CategoricalQueryBuilder` remains a
+materializer and may add its existing subject projection constraints (such as
+nonmissing subject and distinct grouping), but it does not invent another
+Rule-Based business scope.
+
+The scope builder must encode the current scopes exactly:
 
 * numerator: source Dataset Filter + Row Filter + optional treatment;
 * same-universe denominator: source Dataset Filter + optional treatment;
@@ -234,8 +261,9 @@ The condition builder must encode the current scopes exactly:
   optional treatment;
 * population denominator: population Filter + optional population treatment;
 * Total: the corresponding scope without a treatment equality;
-* subject mode: existing Categorical materialization adds the nonmissing subject
-  and distinct-subject grouping, without changing the Engine's count definition.
+* subject projection: existing Categorical materialization adds the nonmissing
+  subject and distinct-subject grouping, without changing the Engine's count
+  definition.
 
 The Engine's treatment-level resolution and missing-treatment checks must consume
 the same scope builder for each row and for the population scope. This preserves
@@ -247,7 +275,7 @@ Display encoding is an execution adapter, not a Boolean condition node. The
 planned boundary is:
 
 ```text
-RuleBasedDrilldownCondition
+RuleBasedScope
         ↓
 raw semantic predicate / CompiledFilter
         ↓
@@ -305,7 +333,7 @@ columns.
 
 Phase A must not change the existing Rule-Based Builder, result table, drill-down
 dialog, or Records/Subjects/Denominator choices. It only changes the internal
-condition source.
+scope source.
 
 Phase B must make the temporary Drill-down Query result show the same effective
 character/treatment values that participated in the completed calculation. No
@@ -361,12 +389,12 @@ focused on:
 
 ### Core Rule-Based runtime
 
-* `clinical_data_viewer/rule_based/conditions.py` (or an equivalent existing
-  Rule-Based module) — immutable semantic condition and builders.
+* `clinical_data_viewer/rule_based/scope.py` (or an equivalent existing Rule-Based
+  module) — immutable semantic scope and builders.
 * `clinical_data_viewer/rule_based/engine.py` — consume the shared semantic scope
   for treatment resolution, checks, numerator, denominator, and Total.
 * `clinical_data_viewer/rule_based/drilldown.py` — replace parallel SQL assembly
-  with the same condition builder and target/snapshot adapter.
+  with the same scope builder and target/snapshot adapter.
 * `clinical_data_viewer/rule_based/result_store.py` — preserve current result
   schema and attach runtime snapshot lifecycle only if required.
 * `clinical_data_viewer/controllers/analysis/rule_based.py` — capture source and
@@ -386,7 +414,7 @@ focused on:
 
 ### Tests and documentation
 
-* `tests/test_rule_based.py` — Engine, condition, and semantic parity tests.
+* `tests/test_rule_based.py` — Engine, scope, and semantic parity tests.
 * Rule-Based controller/lifecycle tests — one context/snapshot per result and
   cleanup/reload behavior.
 * Categorical/DataStore display-encoding fixtures — effective materialization and
@@ -399,9 +427,9 @@ focused on:
 Tests must use independent expected values. A renderer must not be used as the
 oracle for another renderer.
 
-### Phase A condition-builder tests
+### Phase A scope-builder tests
 
-Construct conditions directly and assert semantic structure for:
+Construct scopes directly and assert semantic structure for:
 
 * numerator Dataset Filter + Row Filter + treatment;
 * same-universe denominator;
@@ -416,10 +444,16 @@ Construct conditions directly and assert semantic structure for:
 
 For synthetic source/population SQLite fixtures, independently assert that:
 
-* Engine numerator distinct-subject universe equals Numerator Subjects Drill-down;
-* Engine numerator source-row universe equals Numerator Records Drill-down;
-* same-universe denominator equals Denominator Subjects Drill-down;
-* nonmissing denominator includes analysis nonmissing and equals Drill-down;
+* The pre-aggregation row predicate used by the Engine numerator selects the same
+  source-row universe as Numerator Records Drill-down.
+* Applying the existing nonmissing-`USUBJID` distinct-subject aggregation to that
+  same numerator row universe produces the same subjects as Numerator Subjects
+  Drill-down.
+* The same-universe denominator row predicate selects the same source-row
+  universe used by Denominator Subjects Drill-down, and the existing distinct
+  subject aggregation remains equal.
+* The nonmissing denominator row predicate includes analysis nonmissing and its
+  distinct-subject materialization agrees with Denominator Subjects Drill-down.
 * population denominator uses only Population Filter/Population Treatment;
 * Total continues to recompute distinct subjects.
 
@@ -450,7 +484,7 @@ Use a controlled raw/override fixture and verify all of the following:
   DatasetHandle and snapshot.
 * Failed, cancelled, stale/discarded, and closed results clean snapshot artifacts.
 * Snapshot identity mismatch fails explicitly.
-* The Controller does not call separate condition builders for calculation and
+* The Controller does not call separate scope builders for calculation and
   Drill-down.
 
 ### Regression gates
@@ -495,7 +529,7 @@ synthetic UI validation, real clinical-data validation, and Windows acceptance.
 
 | Risk | Mitigation |
 |---|---|
-| Engine and Drill-down still diverge | One Rule-Based condition builder is required for all scopes; parity tests use independent row or subject oracles. |
+| Engine and Drill-down still diverge | One Rule-Based scope builder is required for all scopes; parity tests use independent row or subject oracles. |
 | Source overlay is applied to population | Snapshot carries DatasetHandle identity; mismatch is an explicit error; separate population tests. |
 | Effective filter selects rows but Query result shows raw value | Materialize effective values in selected temporary Query rows. |
 | Mutable tab encoding changes old results | Result-owned runtime snapshot bound to retained old handle; lifecycle cleanup tests. |
@@ -508,8 +542,8 @@ synthetic UI validation, real clinical-data validation, and Windows acceptance.
 
 ### Phase A — semantic condition consistency
 
-1. Freeze the Rule-Based condition contract and mapping table.
-2. Add immutable Rule-Based condition types/builders without changing persisted
+1. Freeze the Rule-Based scope contract and mapping table.
+2. Add immutable Rule-Based scope types/builders without changing persisted
    configuration.
 3. Route Engine treatment resolution, missing checks, numerator, denominator, and
    Total scope construction through that builder.
@@ -535,7 +569,7 @@ current no-override behavior worse.
 
 ### Optional Phase C — provenance
 
-Only after A/B are stable, consider a read-only Rule-Based Drill-down condition/
+Only after A/B are stable, consider a read-only Rule-Based Drill-down scope/
 provenance display. It must not be used as a reason to alter the executable
 calculation contract or persisted configuration.
 
@@ -543,7 +577,7 @@ calculation contract or persisted configuration.
 
 ### Review/implementation contract
 
-- [ ] Engine and Drill-down use one Rule-Based-specific semantic condition source.
+- [ ] Engine and Drill-down use one Rule-Based-specific `RuleBasedScope` source.
 - [ ] Dataset Filter, Row Filter, treatment, same-universe, nonmissing, population,
       and Total scopes are explicitly mapped and unchanged.
 - [ ] Treatment-level resolution and missing-treatment validation use the same
@@ -571,7 +605,7 @@ calculation contract or persisted configuration.
 
 - [ ] Snapshot artifacts are cleaned on success/close, failure, cancellation,
       stale/discarded result, and identity mismatch.
-- [ ] No unfiltered fallback occurs after condition or snapshot errors.
+- [ ] No unfiltered fallback occurs after scope or snapshot errors.
 - [ ] Raw SAS files and raw SQLite caches remain unchanged.
 - [ ] Missing `USUBJID` is not used to expand the business scope.
 

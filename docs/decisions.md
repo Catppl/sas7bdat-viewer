@@ -291,3 +291,17 @@ configuration JSON, FilterEngine, DataStore, SAS/R generator, or Rule-Based
 statistics were modified. The implementation must follow
 `docs/plans/rule-based-drilldown-condition-consistency-plan.md`; deviations must
 be recorded before scope is expanded.
+
+### Contract refinement — 2026-12-12
+
+The shared Rule-Based abstraction is now explicitly named `RuleBasedScope` and
+contains only row-selection semantics: target dataset, compiled source/row
+filters, optional treatment equality, and optional analysis nonmissingness. It
+does not contain `output_mode` or any Records/Subjects/Denominator projection
+choice.
+
+`RuleBasedEngine` owns aggregation (`COUNT(DISTINCT USUBJID)`, treatment grouping,
+Total, and percentages). Records and distinct Subjects remain downstream
+projection/materialization choices owned by the Drill-down flow and
+`CategoricalQueryBuilder`. This removes the remaining ambiguity without changing
+the approved Phase A/Phase B architecture or the probe-backed encoding findings.
