@@ -407,3 +407,25 @@ loader will continue reading existing mixed single-file v1 artifacts without
 rewriting them. Explicit configured ordering remains config; only values
 resolved from concrete runtime data move to snapshots. PROC MEANS, Baseline, and
 Shift Table are deferred.
+
+### Table Builder artifact contract refinement — 2026-12-12
+
+The artifact split is a persistence boundary, not a Python computation
+boundary. Normal AE, Rule-Based, and Categorical Engines continue to consume
+typed Config objects and DatasetHandle instances directly, perform calculation
+and runtime resolution, and then persist the separated artifacts. The shared
+loader/assembler is used only by persisted-artifact consumers such as SAS/R
+generation, replay, validation, and artifact readers; it is not inserted into
+normal Engine execution.
+
+For standard AE, `rows.include_any_ae` and `rows.any_ae_label` are reusable
+business configuration and remain in `*_config.json`. `resolved_hierarchy` is
+the runtime-derived hierarchy and belongs in `*_snapshot.json`. AE Worst Grade
+keeps configured shell/grade definitions in config and only runtime-resolved
+hierarchy/state in snapshot.
+
+Snapshot presence is determined by the builder/run persistence contract, not
+by collection length. A required snapshot is written even when its resolved
+collection is empty; omission is allowed only when no runtime-derived snapshot
+contract applies. The loader distinguishes valid empty, optional omitted,
+missing required, and malformed/mismatched snapshot states.

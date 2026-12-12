@@ -479,3 +479,34 @@
 * Production implementation: **not started**.
 * New tests: **not written or run**.
 * `git diff --check`: **passed**.
+
+## [2026-12-12 luna5.6 high] Table Builder artifact contract refinement
+
+### Updated
+
+* Clarified that normal Python Engines continue to consume typed Config and
+  DatasetHandle objects directly; the shared artifact assembler is only for
+  persisted-artifact consumers and replay/validation paths.
+* Corrected standard AE ownership: `rows.include_any_ae` and
+  `rows.any_ae_label` remain config, while `resolved_hierarchy` is the sole
+  runtime hierarchy snapshot. AE Worst Grade configured shell/grade definitions
+  remain config as well.
+* Defined contract-based snapshot presence: required snapshots are persisted
+  even when resolved collections are empty; omitted, valid-empty, missing
+  required, and malformed/mismatched states are distinct.
+
+### Why
+
+* Keeping Engines outside assembly prevents a persistence refactor from
+  becoming a computation architecture refactor.
+* Separating configured AE shell flags from runtime hierarchy prevents reusable
+  labels/options from being mistaken for data-derived state.
+* Explicit empty snapshots preserve the difference between a successful run
+  that resolved no values and a run whose runtime artifact was never produced.
+
+### Status
+
+* Documentation/plan changes only: **complete**.
+* Production implementation: **not started**.
+* New tests: **not written or run**.
+* `git diff --check`: **passed**.

@@ -19,7 +19,7 @@ explicit artifacts:
     concrete source/population identity and variable metadata
 
 <builder>_snapshot.json
-    runtime-resolved state, only when the run produced meaningful state
+    runtime-resolved state, when the builder/run contract requires it
 ```
 
 The refactor must preserve the existing Python Engine behavior, SAS Generator
@@ -42,13 +42,23 @@ The current configuration writers create one mixed JSON object at the end of a
 successful run:
 
 ```text
-Engine
-  -> module configuration builder
-  -> <module>_config.json
+Builder selection
+  -> typed module Config + DatasetHandle(s)
+  -> Python Engine
+       -> calculation and runtime resolution
+       -> persistence writer
+            -> <module>_config.json (currently mixed)
        ├── reusable business rules
        ├── source/population input and variable metadata
        └── runtime-resolved treatment/hierarchy values
 ```
+
+The Python Engine is not a consumer of the split artifacts. It continues to
+receive typed Config objects and DatasetHandle instances directly, performs
+the calculation and runtime resolution, and then persists the separated
+artifacts. The split-artifact loader/assembler is for persisted-artifact
+consumers such as SAS generation, future R generation, replay, validation, and
+artifact readers.
 
 The current module writers are:
 
@@ -77,8 +87,8 @@ the mixed fields, and use old v1 fixture dictionaries for SAS generation.
   Categorical.
 * New sibling artifact files under the existing result temporary directory.
 * Backward reading of existing mixed single-file v1 artifacts.
-* Assembly of the existing complete runtime dictionary before Python/SAS/R
-  consumers use it.
+* Assembly of the existing complete runtime dictionary before SAS/R generators,
+  replay, validation, or other persisted-artifact consumers use it.
 * Regression tests proving that new assembly preserves current Engine and SAS
   Generator contracts.
 * Result lifecycle, partial-write cleanup, artifact linkage, and version
@@ -98,7 +108,7 @@ the mixed fields, and use old v1 fixture dictionaries for SAS generation.
 
 ## 4. Existing architecture and data flow
 
-The relevant current flow is:
+The relevant current calculation and persistence flow is:
 
 ```text
 Builder selection
@@ -110,13 +120,13 @@ module Config dataclass + DatasetHandle(s)
 Python Engine
     ├── resolves treatment levels / AE hierarchy
     ├── writes temporary SQLite result
-    └── writes one mixed configuration JSON
+    └── persists config + input + snapshot artifacts
     ↓
-DatasetHandle(configuration_path=<mixed JSON>)
+DatasetHandle(configuration_path=<config JSON>)
 
-SAS Code Generator path
+Persisted-artifact consumer path (for example SAS Code Generator)
     ↓
-Controller rebuilds a complete module configuration dict
+artifact loader / module adapter assembles a complete module configuration dict
     ↓
 SAS generator validates the current v1 merged dict
     ↓
@@ -132,7 +142,8 @@ choices. Runtime resolution currently leaks into the mixed JSON through:
 * Categorical treatment levels.
 
 The refactor must insert a persistence boundary only. It must not make Engines
-or Generators independently open three files.
+or Generators independently open three files. In particular, normal Python
+Engine execution does not pass through the artifact assembler.
 
 ## 5. Proposed shared artifact model
 
@@ -222,10 +233,15 @@ It no longer means that the file alone is a complete runtime contract for new
 results; callers must use the shared assembler. Existing old single-file
 results remain readable through compatibility loading.
 
-Do not create a snapshot file when the module has no non-empty run-derived
-payload. For the normal successful first-batch runs, treatment levels and/or AE
-resolved hierarchy make a snapshot meaningful. An in-memory snapshot may still
-be used for an ephemeral code-generation run without writing a file.
+Snapshot omission is governed by the persistence contract, not by whether a
+resolved array happens to be non-empty. If a builder/run has no runtime-derived
+persistence contract at all, its snapshot may be omitted. For this first batch,
+successful AE, AE Worst Grade, Rule-Based, and Categorical runs have meaningful
+runtime-derived state (resolved treatment levels and, for AE, resolved
+hierarchy), so the snapshot artifact is written even when a resolved
+collection is empty. A valid empty snapshot is different from a missing
+required snapshot. An ephemeral consumer may keep an in-memory snapshot, but
+when a persisted run requires one, the file must exist explicitly.
 
 ## 6. Exact ownership mapping
 
@@ -271,9 +287,8 @@ input manifest; the reusable target library/output naming remains config.
 | `treatment.resolved_levels` | snapshot | Runtime values/labels resolved from the concrete run. |
 | `denominator.type` | config | Same-universe or population business choice. |
 | `denominator.population.treatment_variable`, filter | config | Population business definition; its input/metadata move to input. |
-| Standard AE runtime-generated `rows` | snapshot | The observed Any AE/SOC/PT hierarchy emitted by this run. |
-| `resolved_hierarchy` | snapshot | Runtime-resolved hierarchy, including row mappings used for audit. |
-| `rows.include_any_ae`, `any_ae_label` | config | Reusable standard AE shell options when not runtime-derived. If the current standard writer emits these inside runtime rows, the adapter separates the flags from the observed rows. |
+| `rows.include_any_ae`, `rows.any_ae_label` | config | Reusable standard AE shell options. These configured flags remain entirely in config. |
+| `resolved_hierarchy` | snapshot | Runtime-resolved hierarchy, including row mappings used for audit. This is the only runtime-derived AE hierarchy representation; no second runtime `rows` representation is invented. |
 | `sort` | config | Reusable frequency/tie-break rules, not a frozen order. |
 | `total`, `calculation`, `display` | config | Calculation and presentation semantics. |
 | `targets.sas.source_library`, output members | config | Reusable code-generation target semantics. |
@@ -281,14 +296,17 @@ input manifest; the reusable target library/output naming remains config.
 
 For AE Worst Grade, the `grade` block (grade variable, configured grade levels,
 fatal definition, thresholds, missing-grade definition), complete grade-shell
-row flags, `drilldown` policy, and Worst Grade calculation semantics remain
-config. The resolved hierarchy and resolved treatment levels remain snapshot.
+row flags including configured Any AE flags, `drilldown` policy, and Worst
+Grade calculation semantics remain config. The resolved hierarchy and resolved
+treatment levels remain snapshot. No runtime-generated rows block is added to
+the snapshot.
 Patient-level Worst Grade subject-scope rows remain in the result SQLite
 artifact; they are not copied into JSON snapshot state.
 
-The standard AE adapter must distinguish configured shell flags from the
-observed hierarchy. It must not turn a user-configured label/order into a
-snapshot merely because the current writer placed it near resolved rows.
+The standard AE adapter must keep configured shell flags in config and place
+only `resolved_hierarchy` in snapshot. It must not turn a user-configured
+label/order into a snapshot merely because the current writer placed it near
+resolved state.
 
 ### 6.3 Rule-Based Table
 
@@ -338,7 +356,21 @@ separate approved decision before expanding the snapshot schema.
 
 ## 7. Runtime assembly contract
 
-The persistence split is not a computation split. The intended flow is:
+The persistence split is not a computation split. Normal calculation and
+persistence use the first flow below; assembly is only for persisted-artifact
+consumers:
+
+```text
+Builder selection
+    ↓
+typed module Config + DatasetHandle(s)
+    ↓
+Python Engine
+    ↓
+calculation / runtime resolution
+    ↓
+persist config + input + snapshot artifacts
+```
 
 ```text
 config + input + optional snapshot
@@ -347,7 +379,7 @@ module-aware TableArtifactBundle loader
           ↓
 module adapter assembles complete legacy v1 runtime contract
           ↓
-Python Engine / SAS Generator / future R Generator / validation
+SAS Generator / future R Generator / replay / validation / artifact reader
 ```
 
 The shared assembler must:
@@ -361,9 +393,11 @@ The shared assembler must:
 5. preserve the module's existing `type`/business `version` and field names;
 6. return one complete in-memory mapping to existing consumers.
 
-Generators must continue to receive this complete mapping. They must not open
-`*_config.json`, `*_input.json`, and `*_snapshot.json` independently, and they
-must not develop three-file business logic.
+Generators must continue to receive this complete mapping. Python Engines must
+continue to consume typed Config and DatasetHandle objects directly; they do
+not load the three persisted files during normal calculation. Generators must
+not open `*_config.json`, `*_input.json`, and `*_snapshot.json` independently,
+and they must not develop three-file business logic.
 
 The module adapters remain responsible for fields such as AE Worst Grade
 `grade`, Rule-Based denominators, and Categorical item policies. Shared code
@@ -373,10 +407,13 @@ must not interpret those fields.
 
 ### 8.1 New artifacts
 
-New successful runs write the three sibling files into the result directory,
-with the snapshot omitted when its payload is empty. Writes must be atomic or
-staged in the same temporary result directory; a failed or cancelled run must
-remove partial artifact files with the existing result cleanup.
+New successful runs write the config and input files and, for builders whose
+run contract includes runtime-derived state, the sibling snapshot file into
+the result directory. A required snapshot is written even when its resolved
+collections are empty. Only a builder/run contract with no runtime-derived
+persistence state may omit the snapshot. Writes must be atomic or staged in
+the same temporary result directory; a failed or cancelled run must remove
+partial artifact files with the existing result cleanup.
 
 ### 8.2 Existing mixed v1 files
 
@@ -385,8 +422,10 @@ and provide a compatibility assembler that:
 
 * extracts `input`/`variables` and population manifests into the in-memory input
   portion;
-* extracts `resolved_levels`, `resolved_hierarchy`, and standard AE runtime rows
-  into an in-memory snapshot portion;
+* extracts `resolved_levels` and `resolved_hierarchy` into an in-memory
+  snapshot portion;
+* keeps configured AE `rows.include_any_ae` and `rows.any_ae_label` in the
+  in-memory config portion rather than treating them as runtime rows;
 * treats all remaining fields as module config;
 * returns the same complete runtime mapping expected by current generators.
 
@@ -412,7 +451,8 @@ current merged v1 mapping. During migration, Controllers may either:
 * keep their current in-memory builder path and pass the same complete mapping.
 
 No generator should be taught to read sibling files in this refactor. The
-assembler is the only persistence-to-runtime boundary.
+assembler is the only persisted-artifact-to-runtime boundary; it is not part
+of normal Python Engine calculation.
 
 ### 8.5 Versioning and unsupported artifacts
 
@@ -441,7 +481,8 @@ the prior valid result where applicable.
 * Common `DatasetInputManifest` serialization for source and optional
   population inputs.
 * `artifact_version`, `builder`, `contract_id`, and `run_id` envelope fields.
-* Optional snapshot payload and explicit `None`/absent semantics.
+* Snapshot applicability and explicit distinction between omitted, required
+  empty, and present non-empty snapshot payloads.
 
 ### Existing state preserved
 
@@ -453,7 +494,8 @@ the prior valid result where applicable.
 ### Snapshot ownership rules
 
 Snapshot JSON may contain only runtime-derived values needed for the completed
-run contract. It must not contain:
+run contract. For the first batch, a successful run has a required snapshot
+artifact even when its resolved collection is empty. It must not contain:
 
 * source paths or variable metadata (input owns those);
 * user business policy (config owns that);
@@ -465,8 +507,10 @@ run contract. It must not contain:
 The shared loader/assembler must define deterministic behavior for:
 
 * config exists but input is missing;
-* snapshot is expected by the module but missing;
-* snapshot is present but empty or has a mismatched `run_id`;
+* snapshot is optional by contract and omitted;
+* snapshot is required by the run contract but missing;
+* snapshot is required and present but empty (valid);
+* snapshot is present but malformed or has a mismatched `run_id`;
 * source and population manifests are accidentally swapped;
 * old mixed v1 file has no resolved values;
 * malformed JSON, unknown artifact version, unknown builder, or duplicate keys;
@@ -476,9 +520,10 @@ The shared loader/assembler must define deterministic behavior for:
 * partial artifact writes after cancellation or Engine failure;
 * an artifact directory contains files from two runs.
 
-Missing optional snapshot state must be distinguishable from a corrupt or
-mismatched snapshot. No error path may silently discard input metadata or
-runtime state and continue with a different dataset.
+Missing optional snapshot state must be distinguishable from a valid empty
+required snapshot, a missing required snapshot, and a corrupt or mismatched
+snapshot. No error path may silently discard input metadata or runtime state
+and continue with a different dataset.
 
 ## 12. Files and modules affected
 
@@ -493,8 +538,9 @@ runtime state and continue with a different dataset.
   input manifest, and snapshot payload; retain legacy adapter.
 * `clinical_data_viewer/ae_table/worst_grade_configuration.py` — compose the
   Worst Grade config and runtime snapshot without moving grade definitions.
-* `clinical_data_viewer/ae_table/engine.py` and `worst_grade_engine.py` — pass a
-  run ID and write the bundle; calculations remain unchanged.
+* `clinical_data_viewer/ae_table/engine.py` and `worst_grade_engine.py` — keep
+  consuming typed Config/DatasetHandle objects directly, then pass a run ID
+  and write the bundle after calculation; calculations remain unchanged.
 * `clinical_data_viewer/controllers/analysis/ae_table.py` — use the assembler
   for persisted-result/codegen paths only.
 
@@ -502,7 +548,8 @@ runtime state and continue with a different dataset.
 
 * `clinical_data_viewer/rule_based/configuration.py` — split config/input/
   snapshot and preserve the complete v1 assembly adapter.
-* `clinical_data_viewer/rule_based/engine.py` — write the bundle after existing
+* `clinical_data_viewer/rule_based/engine.py` — keep consuming typed
+  Config/DatasetHandle objects directly and write the bundle after existing
   treatment resolution; no statistic or scope changes.
 * `clinical_data_viewer/controllers/analysis/rule_based.py` — use assembled
   contracts for persisted-result/codegen paths only.
@@ -511,8 +558,10 @@ runtime state and continue with a different dataset.
 
 * `clinical_data_viewer/categorical/configuration.py` — split config/input/
   snapshot and preserve the complete v1 assembly adapter.
-* `clinical_data_viewer/categorical/engine.py` — write runtime treatment levels
-  to the optional snapshot without changing result calculation.
+* `clinical_data_viewer/categorical/engine.py` — keep consuming typed
+  Config/DatasetHandle objects directly and write runtime treatment levels to
+  the required first-batch snapshot contract without changing result
+  calculation.
 * `clinical_data_viewer/controllers/analysis/categorical.py` — use assembled
   contracts for persisted-result/codegen paths only.
 
@@ -528,7 +577,8 @@ runtime state and continue with a different dataset.
 ### Tests and documentation
 
 * New `tests/test_table_artifacts.py` for shared envelope, input manifest,
-  linkage, optional snapshot, atomic cleanup, and backward loading.
+  linkage, snapshot applicability/empty-state semantics, atomic cleanup, and
+  backward loading.
 * Existing `test_ae_table.py`, `test_ae_worst_grade.py`,
   `test_rule_based_configuration.py`, and `test_categorical_configuration.py`
   for exact ownership assertions.
@@ -549,8 +599,9 @@ under test as its own oracle.
   run ID.
 * Mismatched IDs, builders, versions, or missing required population input fail
   explicitly.
-* Snapshot omission is allowed when the runtime payload is empty; a malformed
-  present snapshot is not treated as absent.
+* A snapshot may be omitted only when the builder/run contract has no
+  runtime-derived persistence state; a required empty snapshot is valid, and a
+  malformed or missing required snapshot is not treated as absent.
 * UTF-8 JSON preserves Unicode paths, labels, filters, and values.
 * Failed/cancelled writes remove partial sibling files.
 * Old mixed v1 JSON loads successfully without rewriting it.
@@ -568,9 +619,11 @@ For each target Builder, assert independently that:
 
 ### AE tests
 
-* Standard AE treatment levels and resolved hierarchy appear only in snapshot.
-* Standard observed rows are reconstructed from snapshot while sort policy,
-  missing policy, count, Total, and display settings remain config.
+* Standard AE treatment levels and `resolved_hierarchy` appear only in
+  snapshot; configured `rows.include_any_ae` and `rows.any_ae_label` remain in
+  config.
+* Standard configured rows flags and runtime-resolved hierarchy remain
+  distinct; no second runtime rows representation is created.
 * Worst Grade grade definitions, fatal/threshold rules, missing definition,
   complete shell flags, and drill-down contract remain config.
 * Worst Grade resolved hierarchy is snapshot state.
@@ -716,20 +769,26 @@ change table statistics or GUI behavior.
       persistence mechanics without a universal business schema.
 - [ ] New config/input/snapshot artifacts share validated builder, contract ID,
       and run ID metadata.
-- [ ] Snapshot files are omitted when no meaningful runtime-derived payload
-      exists.
+- [ ] Snapshot files are omitted only when the builder/run contract has no
+      runtime-derived persistence state; required empty snapshots are written
+      explicitly and distinguishable from missing snapshots.
 - [ ] Config artifacts contain reusable business definitions only; no concrete
       dataset paths, variable metadata, or resolved runtime values.
 - [ ] Input artifacts contain isolated source/population identity and variable
       metadata only; no table calculation policy.
 - [ ] Snapshot artifacts contain only runtime-resolved state.
 - [ ] AE resolved treatment levels and hierarchy are snapshot state.
+- [ ] Standard AE `rows.include_any_ae` and `rows.any_ae_label` remain config
+      state and are not duplicated as runtime snapshot rows.
 - [ ] AE Worst Grade grade definitions and thresholds remain config.
 - [ ] Rule-Based resolved treatment levels are snapshot state.
 - [ ] Categorical resolved treatment levels are snapshot state.
 - [ ] Explicit configured level ordering remains config in every Builder.
 - [ ] Source and population input metadata remain isolated.
 - [ ] The assembler reconstructs the complete existing v1 runtime contract.
+- [ ] Normal Python Engines continue to consume typed Config and DatasetHandle
+      objects directly and persist artifacts after calculation; they do not
+      load the three files through the assembler.
 - [ ] Python Engine behavior and result SQLite output are unchanged.
 - [ ] SAS Generator inputs and generated output remain byte/semantic equivalent
       where existing fixtures define equivalence.
@@ -751,10 +810,9 @@ change table statistics or GUI behavior.
    `configuration_path` as raw JSON rather than using an in-repo generator or
    Controller. If such a consumer exists, define a documented export of the
    assembled legacy mapping rather than silently breaking it.
-2. Confirm whether the current standard AE `rows` are needed by any consumer
-   independently of `resolved_hierarchy`; the plan treats them as snapshot
-   because they are data-derived, but the adapter must verify this against all
-   fixtures before removing them from config.
+2. Confirm that current standard AE `rows` contain only configured shell flags
+   (`include_any_ae` and `any_ae_label`) across all fixtures; those flags remain
+   config, while `resolved_hierarchy` is the sole runtime hierarchy snapshot.
 3. Confirm the minimum Categorical runtime snapshot beyond treatment levels.
    Current persisted JSON has no resolved item-level list; do not add one
    without a demonstrated consumer requirement.
@@ -770,9 +828,9 @@ generators were inspected directly. The exact mixed fields and existing v1
 generator requirements are reflected in the mapping tables above.
 
 **Assumptions to verify during implementation:** no external raw-JSON reader
-outside the repository; standard AE runtime rows are not an independent
-reusable policy; and no unrecorded Categorical consumer requires persisted
-resolved item levels.
+outside the repository; standard AE `rows` contains only configured shell
+flags while `resolved_hierarchy` is the runtime snapshot; and no unrecorded
+Categorical consumer requires persisted resolved item levels.
 
 This task is documentation-only. Production code and tests are **not modified**
 and implementation/Windows acceptance have **not started**.
