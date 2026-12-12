@@ -79,7 +79,7 @@ WHERE parser 或全局 compiler。Worst Grade 的实际 subject IDs 仍只在运
 不进入 AST。SAS Generator、persisted Configuration JSON v1 和统计业务规则均未
 改变；这是保持兼容性的必要边界。
 
-验证依据为 focused tests、558 项 Qt offscreen full regression、Ruff check、
+验证依据为 focused tests、560 项 Qt offscreen full regression、Ruff check、
 targeted format check、compileall 和 `git diff --check`。全仓库 format check 仍受
 无关既有文件的格式漂移影响，因此没有为了本次任务重排无关文件。Windows 11
 实机验证尚未执行，不能据此宣称 Windows 验收完成。

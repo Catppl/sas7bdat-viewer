@@ -11,7 +11,10 @@ from clinical_data_viewer.ae_table.conditions import (
     AeDrilldownCondition,
     And,
     DerivedWorstGradeSubjectScope,
+    Equals,
+    Missing,
     SourceFilter,
+    VariableRef,
     WorstGradeScopeInput,
     build_ae_drilldown_condition,
     render_display,
@@ -77,6 +80,44 @@ class AeDrilldownConditionTests(unittest.TestCase):
         self.assertIn('"SOC" = ?', sql)
         self.assertEqual(parameters, ("A", "Uncoded", "Headache"))
         self.assertIn('(missing(SOC) or SOC = "Uncoded")', render_display(condition))
+
+    def test_empty_filter_numeric_treatment_unicode_and_quoted_values(self) -> None:
+        variables = (
+            VariableMetadata("USUBJID"),
+            VariableMetadata("TRT", kind="numeric"),
+            VariableMetadata("SOC"),
+            VariableMetadata("PT"),
+        )
+        metadata = DatasetMetadata("ADAE", 0, variables)
+        config = AeTableConfig("SOC", "PT", "TRT")
+        cell = AeTableCell("pt", '心臓 "関連"', "頭痛", 2)
+
+        condition = build_ae_drilldown_condition(metadata, config, cell)
+        sql, parameters = render_sqlite(condition.row_predicate)
+        display = render_display(condition)
+
+        self.assertIn('NOT ("USUBJID" IS NULL OR "USUBJID" = \'\')', sql)
+        self.assertNotIn('"SOC" IS NULL', sql)
+        self.assertEqual(parameters, (2, '心臓 "関連"', "頭痛"))
+        self.assertIn("TRT = 2", display)
+        self.assertIn('SOC = "心臓 ""関連"""', display)
+        self.assertIn('PT = "頭痛"', display)
+
+    def test_numeric_missing_and_equals_are_type_aware(self) -> None:
+        condition = AeDrilldownCondition(
+            And(
+                (
+                    # Explicit nodes verify renderer semantics without metadata lookup.
+                    Missing(VariableRef("GRADE", "numeric")),
+                    Equals(VariableRef("GRADE", "numeric"), 3),
+                )
+            )
+        )
+        sql, parameters = render_sqlite(condition.row_predicate)
+        self.assertIn('"GRADE" IS NULL', sql)
+        self.assertEqual(parameters, (3,))
+        self.assertIn("missing(GRADE)", render_display(condition))
+        self.assertIn("GRADE = 3", render_display(condition))
 
     def test_population_denominator_never_requires_soc_or_pt(self) -> None:
         metadata = self._metadata("USUBJID", "TRT01A", "SAFFL")

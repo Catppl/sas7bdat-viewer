@@ -93,8 +93,8 @@
 
 ### Status
 
-* Focused condition/resolver/controller/architecture tests passed (24 tests)。
-* Qt offscreen full Viewer regression passed: 558 tests, 2 skipped。
+* Focused condition/resolver/controller/architecture tests passed (26 tests)。
+* Qt offscreen full Viewer regression passed: 560 tests, 2 skipped。
 * `.venv/bin/ruff check clinical_data_viewer tests run.py` passed。
 * Changed-file Ruff format check、compileall 和 `git diff --check` passed。
 * Repository-wide Ruff format check仍发现与本任务无关的既有格式漂移；未修改这些无关文件。

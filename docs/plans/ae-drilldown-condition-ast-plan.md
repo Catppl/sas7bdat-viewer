@@ -585,8 +585,8 @@ statistical rule was changed.
 Validation completed:
 
 * Focused condition, resolver, controller, architecture, AE Table, and Worst Grade
-  tests passed (24 tests in the focused follow-up run).
-* Full Viewer regression passed: 558 tests, 2 skipped, under Qt offscreen.
+  tests passed (26 tests in the focused follow-up run).
+* Full Viewer regression passed: 560 tests, 2 skipped, under Qt offscreen.
 * Ruff check, targeted Ruff format check, compileall, and `git diff --check` passed.
 * Repository-wide Ruff format check remains limited by pre-existing formatting drift in
   unrelated files; no unrelated files were reformatted.
