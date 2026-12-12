@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from clinical_data_viewer.codegen.sas import SasRuleBasedGenerator
 from clinical_data_viewer.table_artifacts import (
     ArtifactContractError,
     assemble_runtime_configuration,
@@ -192,6 +193,19 @@ class TableArtifactTests(unittest.TestCase):
                     self.assertTrue((path.parent / f"{prefix}_input.json").is_file())
                     self.assertTrue((path.parent / f"{prefix}_snapshot.json").is_file())
                     self.assertEqual(load_runtime_configuration(path), configuration)
+
+    def test_assembled_new_bundle_preserves_sas_generator_input(self) -> None:
+        fixture_dir = Path(__file__).parent / "fixtures" / "sas_codegen" / "rule_based"
+        legacy = json.loads(
+            (fixture_dir / "rule_based_config.json").read_text(encoding="utf-8")
+        )
+        generator = SasRuleBasedGenerator()
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "rule_based_config.json"
+            write_artifact_bundle(legacy, path, run_id="generator-run")
+            assembled = load_runtime_configuration(path)
+            self.assertEqual(assembled, legacy)
+            self.assertEqual(generator.generate(assembled), generator.generate(legacy))
 
 
 if __name__ == "__main__":
