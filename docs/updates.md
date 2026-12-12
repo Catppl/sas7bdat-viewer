@@ -446,3 +446,36 @@
 * Windows 11 acceptance, real clinical-data validation, and large-dataset
   performance validation: **not run**.
 * Rule-Based Drill-down WHERE/provenance implementation: **not modified**.
+
+## [2026-12-12 luna5.6 high] Table Builder artifact contract planning
+
+### Updated
+
+* Added `docs/plans/table-builder-artifact-contract-plan.md`.
+* Defined a shared `TableArtifactBundle`-style persistence/assembly boundary
+  for AE (including Worst Grade), Rule-Based, and Categorical.
+* Classified current persisted fields into reusable config, concrete input
+  metadata, and runtime snapshot state, including source/population isolation,
+  AE hierarchy, and resolved treatment levels.
+* Defined sibling artifact filenames, envelope versioning, `contract_id`/`run_id`
+  linkage, compatibility loading for existing mixed v1 JSON, and preservation
+  of the complete in-memory generator contract.
+
+### Why
+
+* The current single JSON mixes reusable business rules with dataset-specific
+  metadata and values resolved from one runtime dataset, which makes reuse,
+  audit, and compatibility boundaries unclear.
+* A shared assembly layer prevents Engines and Generators from developing three
+  competing file-reading paths while allowing each Builder to retain its own
+  business schema.
+* Keeping old mixed v1 files readable and preserving `configuration_path` avoids
+  unnecessary migration breakage while the new artifacts become the canonical
+  persistence boundary.
+
+### Status
+
+* Documentation/plan changes only: **complete**.
+* Production implementation: **not started**.
+* New tests: **not written or run**.
+* `git diff --check`: **passed**.

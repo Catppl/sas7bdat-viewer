@@ -386,3 +386,24 @@ semantics remain unchanged.
 
 This follow-up does not modify Rule-Based Drill-down WHERE/provenance behavior,
 statistics, persisted JSON, SAS/R generation, or generic Categorical semantics.
+
+### Table Builder artifact persistence boundary — 2026-12-12
+
+The first persistence-contract refactor batch will cover AE (including Worst
+Grade), Rule-Based, and Categorical only. Each result will separate reusable
+business configuration, concrete source/population input metadata, and
+meaningful runtime-resolved snapshot state into sibling `*_config.json`,
+`*_input.json`, and optional `*_snapshot.json` artifacts.
+
+This is a persistence boundary, not a computation boundary. A neutral shared
+bundle/assembly layer will validate artifact envelopes and reconstruct the
+existing complete v1 runtime mapping before Python Engines or SAS Generators
+consume it. Engines and Generators will not independently open three files, and
+the shared layer will not become a universal business schema.
+
+The split artifacts will share a stable `contract_id` and per-run `run_id`.
+`DatasetHandle.configuration_path` remains the config locator. A compatibility
+loader will continue reading existing mixed single-file v1 artifacts without
+rewriting them. Explicit configured ordering remains config; only values
+resolved from concrete runtime data move to snapshots. PROC MEANS, Baseline, and
+Shift Table are deferred.
