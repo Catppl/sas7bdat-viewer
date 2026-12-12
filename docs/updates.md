@@ -148,6 +148,43 @@
 * 明确 PROC MEANS 不直接依赖 `ae_table.conditions`，不移动 AE primitives，也不
   建立 global shared AST；Phase A/B 边界保持不变。
 
+## [2026-12-12 luna5.6 high] Rule-Based Table Drill-down consistency review and plan
+
+### Updated
+
+* 只读审查 Rule-Based Engine、Drill-down builders、Controller、
+  `CategoricalQueryBuilder`、DataStore display overlay、SAS reader、DatasetTab
+  reload lifecycle、Rule-Based result context、相关测试和 SAS codegen fixtures。
+* 新增 `docs/plans/rule-based-drilldown-condition-consistency-plan.md`，记录：
+  * Engine 与 Drill-down 的 Dataset Filter、Row Filter、Treatment、三类
+    denominator、Total 和 subject materialization 的重复组装；
+  * `CategoricalQueryBuilder` 额外负责的 subject nonmissing/distinct 与记录
+    materialization 边界；
+  * Dataset Filter、Row Filter、Treatment 及 Population 路径的
+    display-encoding effective-value gap；
+  * Rule-Based-specific semantic condition、source/population execution snapshot、
+    lifecycle、性能、测试和 Phase A/B 施工顺序；
+  * SAS/R、persisted configuration JSON v1、统计业务规则和 global FilterEngine
+    的明确 non-scope。
+* 在 `docs/decisions.md` 增加 Rule-Based 架构决定，记录为什么采用模块内小型
+  condition model 和两阶段执行一致性修复，而不抽取 global universal AST。
+
+### Review evidence
+
+* 合成只读 probe 确认：Viewer 的 `DataStore` 可以用有效日文值筛到 raw cache
+  中的记录，而当前 Rule-Based Dataset Filter 和 Row Filter 仍返回零结果。
+* Treatment override probe 确认当前 Rule-Based cell map 保存 raw treatment value，
+  没有使用 Viewer effective treatment value。
+
+### Status
+
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 本次未修改 production Python、测试代码、FilterEngine、DataStore、Rule-Based
+  configuration JSON、SAS/R generator 或统计业务规则。
+* 未执行 Windows 11 实机验收、真实临床数据验证或性能验收；本次仅完成代码审查、
+  文档计划和只读 synthetic probes。
+
 ### Status
 
 * 本次只修改 plan、`docs/decisions.md` 和 `docs/updates.md`。

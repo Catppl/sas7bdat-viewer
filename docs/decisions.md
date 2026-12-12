@@ -233,3 +233,61 @@ code generation, the global FilterEngine/WHERE parser, or AE modules. Snapshot f
 remain runtime artifacts and are cleaned with result success/failure/cancellation,
 stale/discarded results, and result close. Windows 11, real SAS execution, and
 large-dataset performance acceptance remain pending.
+
+## Rule-Based Table Drill-down execution consistency review
+
+**Date:** 2026-12-12
+**Status:** Review complete; implementation not started.
+
+### Decision
+
+Rule-Based Table requires a Rule-Based-specific semantic condition source shared by
+calculation and Drill-down. The model must cover Dataset Filter, Row Filter,
+treatment, same-universe denominator, nonmissing denominator, population
+denominator, and Total without changing their existing business definitions.
+`CategoricalQueryBuilder` remains a materialization layer, not a second source of
+Rule-Based business conditions. Rule-Based must own this small model and must not
+import AE/PROC MEANS condition modules or create a global universal AST.
+
+The review also confirms that display encoding is a current runtime correctness
+gap, not only a future risk. Viewer browsing can evaluate effective values from
+`display_encoding_overrides`, while Rule-Based Engine, treatment resolution,
+population calculations, and Drill-down currently read raw cached SQLite columns.
+Controlled synthetic probes reproduced Dataset Filter and Row Filter mismatches;
+the treatment probe showed raw treatment values in the Rule-Based cell map.
+
+The approved implementation boundary is therefore two phases:
+
+1. **Phase A — semantic condition consistency:** one Rule-Based condition source for
+   Engine and Drill-down, with existing statistics and no encoding redesign.
+2. **Phase B — effective-value execution consistency:** result-owned runtime
+   source/population execution snapshots, effective filtering and treatment
+   resolution, and effective-value materialization in selected Drill-down rows.
+
+The Rule-Based result context owns the snapshots; individual cell conditions do
+not. Source and population snapshots are separate and bound to their exact
+DatasetHandles. Persisted Rule-Based configuration JSON v1, SAS/R code generation,
+FilterEngine, statistics, and source raw caches remain unchanged.
+
+### Why
+
+The existing Engine and Drill-down paths independently assemble mostly equivalent
+raw SQL conditions. This is a semantic-drift risk, especially for denominator
+scope and treatment-level resolution. Separately, applying a Viewer display
+encoding in the UI does not currently affect Rule-Based calculations or
+Drill-down rows, so users can see a matching effective value while the table
+calculates against the corrupted raw value.
+
+The minimal safe design is a module-specific immutable semantic condition plus a
+narrow execution adapter. It fixes the two correctness boundaries without
+introducing a cross-module framework or changing confirmed clinical/statistical
+contracts. Missing `USUBJID` remains a valid-data precondition for this scope,
+not a new redesign target.
+
+### Boundary
+
+This entry records review and planning only. No production Python, tests,
+configuration JSON, FilterEngine, DataStore, SAS/R generator, or Rule-Based
+statistics were modified. The implementation must follow
+`docs/plans/rule-based-drilldown-condition-consistency-plan.md`; deviations must
+be recorded before scope is expanded.
