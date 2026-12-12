@@ -22,7 +22,17 @@ from clinical_data_viewer.proc_means import (
     ProcMeansQueryBuilder,
     build_drilldown_filter,
     build_drilldown_where_text,
+    build_proc_means_drilldown_condition,
+    render_proc_means_drilldown_display,
+    render_proc_means_drilldown_sqlite,
 )
+from clinical_data_viewer.proc_means.conditions import (
+    And,
+    Equals,
+    NotMissing,
+    SourceFilter,
+)
+from clinical_data_viewer.proc_means.execution import load_execution_snapshot
 from clinical_data_viewer.temp_manager import TempManager
 
 VARIABLES = (
@@ -72,7 +82,41 @@ def make_source(root: Path) -> DatasetHandle:
 
 
 class ProcMeansBuilderTests(unittest.TestCase):
-    def test_grouped_proc_means_uses_column_encoding_for_groups_and_filters(self) -> None:
+    def test_drilldown_condition_is_single_source_for_sql_and_display(self) -> None:
+        source_filter = FilterEngine(VARIABLES).compile('ANL01FL = "Y"')
+        config = ProcMeansConfig(
+            ("AVAL",),
+            ("PARAMCD",),
+            (),
+            ("mean",),
+            source_filter,
+            'ANL01FL = "Y"',
+        )
+        condition = build_proc_means_drilldown_condition(
+            DatasetMetadata("ADLB", 0, VARIABLES),
+            config,
+            {"PARAMCD": "ALB"},
+            "AVAL",
+            "mean",
+        )
+        self.assertIsInstance(condition.row_predicate, And)
+        self.assertIsInstance(condition.row_predicate.terms[0], SourceFilter)
+        self.assertIsInstance(condition.row_predicate.terms[1], Equals)
+        self.assertIsInstance(condition.row_predicate.terms[2], NotMissing)
+        self.assertEqual(
+            render_proc_means_drilldown_display(condition),
+            '(ANL01FL = "Y") and PARAMCD = "ALB" and not missing(AVAL)',
+        )
+        rendered = render_proc_means_drilldown_sqlite(condition)
+        self.assertEqual(rendered.parameters, ("Y", "ALB"))
+        self.assertEqual(
+            rendered.sql,
+            '("ANL01FL" = ?) AND ("PARAMCD" = ?) AND (NOT ("AVAL" IS NULL))',
+        )
+
+    def test_grouped_proc_means_uses_column_encoding_for_groups_and_filters(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = make_source(root)
@@ -86,9 +130,11 @@ class ProcMeansBuilderTests(unittest.TestCase):
                 connection.executemany(
                     "INSERT INTO display_encoding_overrides "
                     "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
-                    [(1, "PARAMCD", "日本語", "UTF-8"),
-                     (2, "PARAMCD", "日本語", "UTF-8"),
-                     (3, "PARAMCD", "日本語", "UTF-8")],
+                    [
+                        (1, "PARAMCD", "日本語", "UTF-8"),
+                        (2, "PARAMCD", "日本語", "UTF-8"),
+                        (3, "PARAMCD", "日本語", "UTF-8"),
+                    ],
                 )
                 connection.commit()
             manager = TempManager(root / "temp")
@@ -383,6 +429,101 @@ class ProcMeansBuilderTests(unittest.TestCase):
                         'SELECT "USUBJID", "AVAL" FROM dataset'
                     ).fetchone(),
                     ("S3", None),
+                )
+            manager.cleanup()
+
+    def test_execution_snapshot_materializes_effective_values_for_query_tab(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = make_source(root)
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute(
+                    "CREATE TABLE display_encoding_overrides ("
+                    "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                    "value TEXT, encoding TEXT NOT NULL, "
+                    "PRIMARY KEY (_source_row, variable))"
+                )
+                connection.executemany(
+                    "INSERT INTO display_encoding_overrides "
+                    "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                    [
+                        (1, "PARAMCD", "日本語", "UTF-8"),
+                        (2, "PARAMCD", "日本語", "UTF-8"),
+                    ],
+                )
+                connection.commit()
+            manager = TempManager(root / "temp")
+            config = ProcMeansConfig(
+                ("AVAL",),
+                ("PARAMCD",),
+                (),
+                ("mean",),
+                FilterEngine(VARIABLES).compile('PARAMCD = "日本語"'),
+                'PARAMCD = "日本語"',
+            )
+            result = ProcMeansEngine(manager).run(
+                source, config, display_encodings={"PARAMCD": "UTF-8"}
+            )
+            snapshot = load_execution_snapshot(source, result.temporary_path.parent)
+            self.assertTrue(
+                snapshot.overlay_path is not None and snapshot.overlay_path.is_file()
+            )
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute(
+                    "UPDATE display_encoding_overrides SET value = ? "
+                    "WHERE variable = ?",
+                    ("別の値", "PARAMCD"),
+                )
+                connection.commit()
+            condition = build_proc_means_drilldown_condition(
+                source.metadata,
+                config,
+                {"PARAMCD": "日本語"},
+                "AVAL",
+                "mean",
+            )
+            query = ProcMeansQueryBuilder(manager).run(
+                source,
+                render_proc_means_drilldown_sqlite(condition),
+                "Query: Mean: 1.55",
+                execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        'SELECT "PARAMCD", "USUBJID", "AVAL" '
+                        "FROM dataset ORDER BY _source_row"
+                    ).fetchall(),
+                    [("日本語", "S1", 1.1), ("日本語", "S2", 2.0)],
+                )
+            page = DataStore().query_page(
+                query.database_path,
+                query.metadata,
+                ["PARAMCD", "USUBJID"],
+                FilterEngine(query.metadata.variables).compile('PARAMCD = "日本語"'),
+                None,
+                0,
+                100,
+            )
+            self.assertEqual(page.rows, (("日本語", "S1"), ("日本語", "S2")))
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute("DELETE FROM display_encoding_overrides")
+                connection.commit()
+            cleared_query = ProcMeansQueryBuilder(manager).run(
+                source,
+                render_proc_means_drilldown_sqlite(condition),
+                "Query: Mean: 1.55",
+                execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(cleared_query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        'SELECT "PARAMCD", "USUBJID", "AVAL" '
+                        "FROM dataset ORDER BY _source_row"
+                    ).fetchall(),
+                    [("日本語", "S1", 1.1), ("日本語", "S2", 2.0)],
                 )
             manager.cleanup()
 

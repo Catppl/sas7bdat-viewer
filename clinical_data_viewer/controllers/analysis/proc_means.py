@@ -17,9 +17,11 @@ from ...proc_means import (
     ProcMeansConfig,
     ProcMeansEngine,
     ProcMeansQueryBuilder,
-    build_drilldown_filter,
-    build_drilldown_where_text,
+    build_proc_means_drilldown_condition,
+    render_proc_means_drilldown_display,
+    render_proc_means_drilldown_sqlite,
 )
+from ...proc_means.execution import ProcMeansExecutionSnapshot, load_execution_snapshot
 from ...settings import PROC_MEANS_STATISTICS
 from ...ui.dataset_tab import DatasetTab
 from ...ui.proc_means_builder import ProcMeansBuilderSelection
@@ -32,6 +34,7 @@ from ._base import AnalysisModuleController
 class ProcMeansResultContext:
     source: DatasetHandle
     config: ProcMeansConfig
+    execution_snapshot: ProcMeansExecutionSnapshot | None = None
 
 
 class ProcMeansController(AnalysisModuleController):
@@ -261,8 +264,11 @@ class ProcMeansController(AnalysisModuleController):
             )
             result_tab = self._host.create_analysis_result_tab(handle)
             self._host.retain_analysis_directory(source_handle.temporary_path.parent)
+            execution_snapshot = load_execution_snapshot(
+                source_handle, handle.temporary_path.parent
+            )
             self._proc_means_results[result_tab] = ProcMeansResultContext(
-                source_handle, config
+                source_handle, config, execution_snapshot
             )
             self._host.show_analysis_result_tab(result_tab, "PROC MEANS Result")
 
@@ -331,22 +337,21 @@ class ProcMeansController(AnalysisModuleController):
                 raise ValueError("The selected PROC MEANS result row no longer exists.")
             group_values = dict(zip(group_columns, values[:-1], strict=True))
             analysis_variable = str(values[-1])
-            compiled = build_drilldown_filter(
+            condition = build_proc_means_drilldown_condition(
                 context.source.metadata,
                 context.config,
                 group_values,
                 analysis_variable,
                 statistic_key,
             )
-            where_text = build_drilldown_where_text(
-                context.source.metadata,
-                context.config,
-                group_values,
-                analysis_variable,
-                statistic_key,
-            )
+            compiled = render_proc_means_drilldown_sqlite(condition)
+            where_text = render_proc_means_drilldown_display(condition)
             handle = self._proc_means_query_builder.run(
-                context.source, compiled, base_title, worker.report
+                context.source,
+                compiled,
+                base_title,
+                worker.report,
+                context.execution_snapshot,
             )
             return handle, analysis_variable, where_text
 

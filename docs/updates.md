@@ -186,3 +186,41 @@
 * `new implementation tests: NOT RUN`。
 * 未修改 production Python、tests、MainWindow、DatasetTab、ProcMeansQueryBuilder、
   DataStore、statistics、JSON、SAS/R generator、Vertical logic 或 AE code。
+
+## [2026-12-12 luna5.6 high] PROC MEANS Drill-down condition consistency implementation
+
+### Updated
+
+* Implemented Phase A from the frozen `93f7b40` contract: added a focused immutable
+  PROC MEANS condition model, unified SQLite/Display rendering, preserved compatibility
+  wrappers, and changed ordinary/Vertical controller paths to build one condition per
+  Drill-down click.
+* Implemented Phase B: added result-owned runtime effective-value snapshots, preserved
+  source/population isolation for Vertical, applied the snapshot to statistics and
+  Drill-down selection, and materialized effective values in temporary Query results
+  so the existing executable Query Tab WHERE remains valid.
+* Added regression coverage for condition identity, effective Unicode materialization,
+  post-run source-overlay mutation, Vertical source encoding, controller integration,
+  and Qt offscreen Drill-down flows.
+* Added periodic Vertical progress checks so cancellation can reach the existing
+  cleanup boundary for runtime snapshot artifacts.
+
+### Why
+
+* One condition object prevents future drift between executed source-row predicates
+  and user-visible WHERE provenance.
+* A frozen effective-value overlay is required because encoding names alone do not
+  preserve the mutable decoded values used by a completed run.
+* Effective Query-result materialization is required because the current Query Tab
+  recompiles and applies the displayed WHERE; copying raw values after selecting
+  effective rows would incorrectly remove the rows from the result.
+
+### Status
+
+* Focused PROC MEANS/Vertical/controller/UI regression: **32 passed**.
+* Full Viewer unittest suite: **565 passed, 2 skipped**.
+* Changed-file Ruff/format/compileall and `git diff --check`: **passed**.
+* Repository-wide format check remains blocked by pre-existing unrelated formatting
+  differences; no unrelated files were changed.
+* Windows 11 manual acceptance, real SAS execution, and large-dataset performance
+  validation: **not run**.

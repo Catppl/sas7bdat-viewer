@@ -11,11 +11,18 @@ from ...codegen.sas import SasProcMeansVerticalGenerator
 from ...dataset_utils import is_analysis_dataset
 from ...domain import DatasetHandle
 from ...filter_engine import FilterEngine
-from ...proc_means.drilldown import ProcMeansQueryBuilder
+from ...proc_means.drilldown import (
+    ProcMeansQueryBuilder,
+    render_proc_means_drilldown_display,
+    render_proc_means_drilldown_sqlite,
+)
+from ...proc_means.execution import (
+    ProcMeansExecutionSnapshot,
+    load_execution_snapshot,
+)
 from ...proc_means_vertical import ProcMeansVerticalConfig, ProcMeansVerticalEngine
 from ...proc_means_vertical.drilldown import (
-    build_cell_filter,
-    build_cell_where_text,
+    build_cell_condition,
     lookup_cell,
 )
 from ...proc_means_vertical.result_store import ProcMeansVerticalLongResultBuilder
@@ -30,6 +37,8 @@ class ProcMeansVerticalResultContext:
     source: DatasetHandle
     population: DatasetHandle | None
     config: ProcMeansVerticalConfig
+    source_execution_snapshot: ProcMeansExecutionSnapshot | None = None
+    population_execution_snapshot: ProcMeansExecutionSnapshot | None = None
 
 
 class ProcMeansVerticalController(AnalysisModuleController):
@@ -170,10 +179,11 @@ class ProcMeansVerticalController(AnalysisModuleController):
             )
             return
         try:
-            compiled = build_cell_filter(context.source.metadata, context.config, cell)
-            where_text = build_cell_where_text(
+            condition = build_cell_condition(
                 context.source.metadata, context.config, cell
             )
+            compiled = render_proc_means_drilldown_sqlite(condition)
+            where_text = render_proc_means_drilldown_display(condition)
         except (KeyError, TypeError, ValueError) as error:
             QMessageBox.warning(
                 self._parent_widget(), "PROC MEANS Vertical Drill-down", str(error)
@@ -186,7 +196,11 @@ class ProcMeansVerticalController(AnalysisModuleController):
 
         def build(worker):
             handle = self._query_builder.run(
-                context.source, compiled, base_title, worker.report
+                context.source,
+                compiled,
+                base_title,
+                worker.report,
+                context.source_execution_snapshot,
             )
             return handle, where_text, cell.analysis_variable
 
@@ -332,10 +346,26 @@ class ProcMeansVerticalController(AnalysisModuleController):
                 self._host.retain_analysis_directory(
                     population_tab.handle.temporary_path.parent
                 )
+            source_snapshot = load_execution_snapshot(
+                source_tab.handle,
+                handle.temporary_path.parent,
+                filename="source_execution_snapshot.sqlite",
+            )
+            population_snapshot = (
+                load_execution_snapshot(
+                    population_tab.handle,
+                    handle.temporary_path.parent,
+                    filename="population_execution_snapshot.sqlite",
+                )
+                if population_tab
+                else None
+            )
             self._results[result_tab] = ProcMeansVerticalResultContext(
                 source_tab.handle,
                 population_tab.handle if population_tab else None,
                 config,
+                source_snapshot,
+                population_snapshot,
             )
             self._host.show_analysis_result_tab(
                 result_tab, "PROC MEANS Vertical Result"
@@ -355,6 +385,8 @@ class ProcMeansVerticalController(AnalysisModuleController):
                 config,
                 population_tab.handle if population_tab else None,
                 worker.report,
+                source_tab.display_encodings,
+                population_tab.display_encodings if population_tab else None,
             ),
             completed,
             failed,

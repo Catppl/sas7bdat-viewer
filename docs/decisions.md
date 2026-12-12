@@ -216,3 +216,20 @@ The snapshot is created before result completion, retained on success, and clean
 on failure, cancellation, stale/discarded result generation, and result close. It is
 runtime-only and never persisted in PROC MEANS JSON; raw source/cache values are
 never rewritten and no full source dataset is copied merely for the overlay.
+
+### Implementation record — 2026-12-12
+
+The frozen PROC MEANS contract was implemented in the approved Phase A / Phase B
+order. Phase A now uses one module-specific immutable condition per Drill-down click;
+ordinary and Vertical SQLite selection and executable Display WHERE rendering consume
+that same condition, with Vertical context resolved once. Phase B adds a result-owned
+runtime effective-value overlay, isolated source/population snapshots for Vertical,
+and effective-value materialization in temporary Query results so the existing
+`MainWindow.show_proc_means_query_result()` `FilterEngine.compile()` + `apply_filter()`
+path remains executable and consistent.
+
+The implementation deliberately does not change statistics, persisted JSON, SAS/R
+code generation, the global FilterEngine/WHERE parser, or AE modules. Snapshot files
+remain runtime artifacts and are cleaned with result success/failure/cancellation,
+stale/discarded results, and result close. Windows 11, real SAS execution, and
+large-dataset performance acceptance remain pending.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
@@ -7,6 +8,13 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..proc_means.execution import (
+    ProcMeansExecutionSnapshot,
+    apply_execution_snapshot,
+    attach_execution_snapshot,
+    effective_expression,
+    freeze_execution_snapshot,
+)
 from ..statistics import calculate_value_statistics, observed_decimal_places
 from ..temp_manager import TempManager
 from .configuration import write_proc_means_vertical_configuration
@@ -92,9 +100,12 @@ class ProcMeansVerticalEngine:
         source: DatasetHandle,
         config: ProcMeansVerticalConfig,
         population: DatasetHandle | None,
+        source_snapshot: ProcMeansExecutionSnapshot | None = None,
+        population_snapshot: ProcMeansExecutionSnapshot | None = None,
     ) -> tuple[dict[object, int], int, VariableMetadata | None]:
         target = population or source
         compiled = config.population_filter if population else config.compiled_filter
+        snapshot = population_snapshot if population else source_snapshot
         treatment_name = (
             config.population_treatment_variable
             if population
@@ -108,8 +119,11 @@ class ProcMeansVerticalEngine:
         if subject is None:
             raise ValueError("USUBJID is required to calculate Population N.")
         selected = [subject] + ([treatment] if treatment else [])
-        where, parameters = self._where(compiled)
-        sql = "SELECT " + ", ".join(quote_identifier(v.name) for v in selected)
+        effective_filter = apply_execution_snapshot(target.metadata, compiled, snapshot)
+        where, parameters = self._where(effective_filter)
+        sql = "SELECT " + ", ".join(
+            effective_expression(v.name, snapshot) for v in selected
+        )
         sql += f" FROM dataset{where}"
         counts: defaultdict[object, set[object]] = defaultdict(set)
         all_subjects: set[object] = set()
@@ -118,6 +132,7 @@ class ProcMeansVerticalEngine:
                 target.database_path.resolve().as_uri() + "?mode=ro", uri=True
             )
         ) as connection:
+            attach_execution_snapshot(connection, snapshot)
             for row in connection.execute(sql, parameters):
                 subject_value = row[0]
                 if _missing(subject_value, subject):
@@ -210,6 +225,8 @@ class ProcMeansVerticalEngine:
         config: ProcMeansVerticalConfig,
         population: DatasetHandle | None,
         progress=None,
+        source_snapshot: ProcMeansExecutionSnapshot | None = None,
+        population_snapshot: ProcMeansExecutionSnapshot | None = None,
     ) -> DatasetHandle:
         """Build the same statistics with row groups instead of group columns."""
         fields = {
@@ -228,8 +245,13 @@ class ProcMeansVerticalEngine:
             v.name.casefold() for v in selected
         }:
             selected.append(subject)
-        where, parameters = self._where(config.compiled_filter)
-        sql = "SELECT " + ", ".join(quote_identifier(v.name) for v in selected)
+        effective_filter = apply_execution_snapshot(
+            source.metadata, config.compiled_filter, source_snapshot
+        )
+        where, parameters = self._where(effective_filter)
+        sql = "SELECT " + ", ".join(
+            effective_expression(v.name, source_snapshot) for v in selected
+        )
         sql += f" FROM dataset{where}"
         stats_by_analysis: dict[
             str, dict[tuple[tuple[object, ...], tuple[object, ...]], dict[str, object]]
@@ -240,12 +262,19 @@ class ProcMeansVerticalEngine:
             tuple[str, tuple[object, ...], tuple[object, ...]], int
         ] = {}
         decimal_row_totals: dict[tuple[str, tuple[object, ...]], int] = {}
+        processed_rows = 0
         with closing(
             sqlite3.connect(
                 source.database_path.resolve().as_uri() + "?mode=ro", uri=True
             )
         ) as connection:
+            attach_execution_snapshot(connection, source_snapshot)
             for row in connection.execute(sql, parameters):
+                processed_rows += 1
+                if progress is not None and processed_rows % 2_000 == 0:
+                    progress(
+                        f"Calculating vertical PROC MEANS… {processed_rows:,} rows"
+                    )
                 row_values = tuple(
                     None if _missing(row[index], variable) else row[index]
                     for index, variable in enumerate(row_groups)
@@ -290,7 +319,13 @@ class ProcMeansVerticalEngine:
         row_keys_ordered = sorted(row_keys, key=_group_sort_key)
         column_keys_ordered = sorted(column_keys, key=_group_sort_key)
         population_counts, total_population_n, _population_treatment = (
-            self._population_counts(source, config, population)
+            self._population_counts(
+                source,
+                config,
+                population,
+                source_snapshot,
+                population_snapshot,
+            )
         )
         treatment_index = (
             next(
@@ -506,10 +541,79 @@ class ProcMeansVerticalEngine:
         config: ProcMeansVerticalConfig,
         population: DatasetHandle | None = None,
         progress=None,
+        display_encodings: dict[str, str] | None = None,
+        population_display_encodings: dict[str, str] | None = None,
+    ) -> DatasetHandle:
+        source_snapshot_directory = self.temp_manager.create_dataset_directory()
+        population_snapshot_directory = (
+            self.temp_manager.create_dataset_directory()
+            if population_display_encodings
+            else None
+        )
+        source_snapshot = None
+        population_snapshot = None
+        result = None
+        try:
+            source_snapshot = freeze_execution_snapshot(
+                source,
+                display_encodings,
+                source_snapshot_directory,
+                filename="source_execution_snapshot.sqlite",
+            )
+            population_snapshot = (
+                freeze_execution_snapshot(
+                    population,
+                    population_display_encodings,
+                    population_snapshot_directory,
+                    filename="population_execution_snapshot.sqlite",
+                )
+                if population is not None and population_snapshot_directory is not None
+                else None
+            )
+            if config.output_layout == "rows":
+                result = self._run_rows(
+                    source,
+                    config,
+                    population,
+                    progress,
+                    source_snapshot,
+                    population_snapshot,
+                )
+            else:
+                result = self._run_regular(
+                    source,
+                    config,
+                    population,
+                    progress,
+                    source_snapshot,
+                    population_snapshot,
+                )
+            result_directory = result.temporary_path.parent
+            for snapshot in (source_snapshot, population_snapshot):
+                if snapshot is None or snapshot.overlay_path is None:
+                    continue
+                destination = result_directory / snapshot.overlay_path.name
+                shutil.copy2(snapshot.overlay_path, destination)
+            return result
+        except BaseException:
+            if result is not None:
+                self.temp_manager.remove_dataset(result.temporary_path.parent)
+            raise
+        finally:
+            self.temp_manager.remove_dataset(source_snapshot_directory)
+            if population_snapshot_directory is not None:
+                self.temp_manager.remove_dataset(population_snapshot_directory)
+
+    def _run_regular(
+        self,
+        source: DatasetHandle,
+        config: ProcMeansVerticalConfig,
+        population: DatasetHandle | None = None,
+        progress=None,
+        source_snapshot: ProcMeansExecutionSnapshot | None = None,
+        population_snapshot: ProcMeansExecutionSnapshot | None = None,
     ) -> DatasetHandle:
         config.validate(source.metadata, population.metadata if population else None)
-        if config.output_layout == "rows":
-            return self._run_rows(source, config, population, progress)
         fields = {
             variable.name.casefold(): variable for variable in source.metadata.variables
         }
@@ -521,8 +625,13 @@ class ProcMeansVerticalEngine:
             v.name.casefold() for v in selected
         }:
             selected.append(subject)
-        where, parameters = self._where(config.compiled_filter)
-        sql = "SELECT " + ", ".join(quote_identifier(v.name) for v in selected)
+        effective_filter = apply_execution_snapshot(
+            source.metadata, config.compiled_filter, source_snapshot
+        )
+        where, parameters = self._where(effective_filter)
+        sql = "SELECT " + ", ".join(
+            effective_expression(v.name, source_snapshot) for v in selected
+        )
         sql += f" FROM dataset{where}"
         stats_by_analysis: dict[str, dict[tuple[object, ...], dict[str, object]]] = {
             analysis.name: {} for analysis in analyses
@@ -530,13 +639,20 @@ class ProcMeansVerticalEngine:
         group_keys: set[tuple[object, ...]] = set()
         decimal_bases: dict[tuple[str, tuple[object, ...]], int] = {}
         decimal_total_bases: dict[str, int] = {}
+        processed_rows = 0
         with closing(
             sqlite3.connect(
                 source.database_path.resolve().as_uri() + "?mode=ro", uri=True
             )
         ) as connection:
+            attach_execution_snapshot(connection, source_snapshot)
             rows = connection.execute(sql, parameters)
             for row in rows:
+                processed_rows += 1
+                if progress is not None and processed_rows % 2_000 == 0:
+                    progress(
+                        f"Calculating vertical PROC MEANS… {processed_rows:,} rows"
+                    )
                 group_values = tuple(
                     None if _missing(row[index], variable) else row[index]
                     for index, variable in enumerate(groups)
@@ -565,7 +681,13 @@ class ProcMeansVerticalEngine:
                     )
         group_keys_ordered = sorted(group_keys, key=_group_sort_key)
         population_counts, total_population_n, _population_treatment = (
-            self._population_counts(source, config, population)
+            self._population_counts(
+                source,
+                config,
+                population,
+                source_snapshot,
+                population_snapshot,
+            )
         )
         treatment_index = (
             next(

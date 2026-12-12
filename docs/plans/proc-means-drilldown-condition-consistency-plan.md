@@ -682,6 +682,69 @@ value, lifecycle, renderer order, and FilterEngine boundaries are fixed above.
 Production implementation: **NOT STARTED**.
 New tests for the proposed implementation: **NOT RUN**.
 
+## 20. Implementation record — 2026-12-12
+
+This dated record supersedes the earlier review-only status statements above for
+the implementation work completed from the frozen `93f7b40` contract. The plan
+was implemented in the approved Phase A / Phase B order; no statistics, persisted
+JSON, SAS/R generator, global FilterEngine, or AE architecture redesign was added.
+
+### Phase A — semantic Drill-down de-duplication
+
+Implemented:
+
+* `clinical_data_viewer/proc_means/conditions.py` now owns the immutable,
+  PROC MEANS-specific `VariableRef`, `SourceFilter`, `Missing`, `NotMissing`,
+  `Equals`, `And`, `Or`, and `ProcMeansDrilldownCondition(row_predicate)` model.
+* Ordinary PROC MEANS builds one condition per click; SQLite and Display renderers
+  consume that same condition. Existing `build_drilldown_filter()` and
+  `build_drilldown_where_text()` remain compatibility wrappers.
+* Vertical resolves its cell context once, then uses the same condition builder and
+  renderers. Its compatibility wrappers remain available without driving the
+  controller path.
+
+### Phase B — effective-value execution consistency
+
+Implemented:
+
+* `clinical_data_viewer/proc_means/execution.py` freezes active effective display
+  overrides into a result-owned runtime SQLite overlay keyed by source identity,
+  `_source_row`, variable, and effective value. The source cache and SAS file are
+  unchanged; persisted configuration JSON is unchanged.
+* Ordinary PROC MEANS result contexts retain the snapshot. The statistics engine,
+  Drill-down query selection, and temporary Query result materialization use the
+  same snapshot. Active overridden columns are materialized with effective values;
+  non-overridden columns retain raw cached values, so the existing executable
+  Query Tab WHERE remains valid after `apply_filter()`.
+* Vertical source and population snapshots are isolated and passed to the matching
+  dataset only. Vertical statistics, population counts, and Drill-down use the
+  appropriate snapshot.
+* Snapshot artifacts are copied into successful result directories and removed on
+  engine failure, worker cancellation through the existing progress boundary,
+  stale/discarded results, and result close through the existing result-directory
+  lifecycle. Vertical data loops now periodically call the existing progress
+  callback so cancellation can interrupt long runs and trigger cleanup.
+
+### Tests and validation evidence
+
+* Focused PROC MEANS/Vertical/controller/UI regression: **32 tests passed**.
+* Full Viewer unittest suite: **565 tests passed, 2 skipped**.
+* Changed-file Ruff check, changed-file format check, compileall, and
+  `git diff --check`: **passed**.
+* Repository-wide `ruff format --check clinical_data_viewer tests run.py` remains
+  blocked by pre-existing formatting differences in unrelated files; those files
+  were not changed.
+* Windows 11 manual acceptance, real SAS execution, and large-dataset performance
+  validation: **not run in this environment**.
+
+### Deviation record
+
+The plan reserved a separate user-facing encoding provenance label but did not
+require it for executable correctness. The implementation keeps the WHERE text
+executable and preserves effective values in the materialized Query result; no new
+encoding label was added. This is a presentation omission only and does not change
+the frozen execution or provenance contract.
+
 ## 19. Final implementation contract refinement — 2026-12-12
 
 This section is the authoritative contract for implementation. It supersedes any

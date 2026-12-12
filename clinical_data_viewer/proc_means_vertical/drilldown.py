@@ -7,9 +7,11 @@ from dataclasses import dataclass, replace
 
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import CompiledFilter
+from ..proc_means.conditions import ProcMeansDrilldownCondition
 from ..proc_means.drilldown import (
-    build_drilldown_filter,
-    build_drilldown_where_text,
+    build_proc_means_drilldown_condition,
+    render_proc_means_drilldown_display,
+    render_proc_means_drilldown_sqlite,
 )
 from .models import ProcMeansVerticalConfig
 
@@ -73,13 +75,8 @@ def build_cell_filter(
     config: ProcMeansVerticalConfig,
     cell: ProcMeansVerticalCell,
 ) -> CompiledFilter:
-    drilldown_config, group_values = _drilldown_context(config, cell)
-    return build_drilldown_filter(
-        metadata,
-        drilldown_config,
-        group_values,
-        cell.analysis_variable,
-        cell.statistic_key,
+    return render_proc_means_drilldown_sqlite(
+        build_cell_condition(metadata, config, cell)
     )
 
 
@@ -88,8 +85,18 @@ def build_cell_where_text(
     config: ProcMeansVerticalConfig,
     cell: ProcMeansVerticalCell,
 ) -> str:
+    return render_proc_means_drilldown_display(
+        build_cell_condition(metadata, config, cell)
+    )
+
+
+def build_cell_condition(
+    metadata: DatasetMetadata,
+    config: ProcMeansVerticalConfig,
+    cell: ProcMeansVerticalCell,
+) -> ProcMeansDrilldownCondition:
     drilldown_config, group_values = _drilldown_context(config, cell)
-    return build_drilldown_where_text(
+    return build_proc_means_drilldown_condition(
         metadata,
         drilldown_config,
         group_values,
@@ -100,6 +107,7 @@ def build_cell_where_text(
 
 __all__ = [
     "ProcMeansVerticalCell",
+    "build_cell_condition",
     "build_cell_filter",
     "build_cell_where_text",
     "lookup_cell",

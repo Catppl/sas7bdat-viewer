@@ -4,10 +4,16 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 
-from ..data_store import DataStore
 from ..domain import DatasetHandle, VariableMetadata
 from ..statistics import calculate_value_statistics, observed_decimal_places
 from ..temp_manager import TempManager
+from .execution import (
+    ProcMeansExecutionSnapshot,
+    apply_execution_snapshot,
+    attach_execution_snapshot,
+    effective_expression,
+    freeze_execution_snapshot,
+)
 from .models import ProcMeansConfig
 from .result_store import ProcMeansResultWriter, build_result_schema
 
@@ -52,9 +58,16 @@ class ProcMeansEngine:
             result_directory / "dataset.sqlite", schema, config
         )
         try:
+            execution_snapshot = freeze_execution_snapshot(
+                source, display_encodings, result_directory
+            )
             notify("Determining observed decimal precision…")
             decimal_bases = self._decimal_bases(
-                source, config, analyses, decimal_groups, display_encodings
+                source,
+                config,
+                analyses,
+                decimal_groups,
+                execution_snapshot,
             )
             notify("Calculating grouped PROC MEANS statistics…")
             self._calculate_groups(
@@ -66,7 +79,7 @@ class ProcMeansEngine:
                 decimal_bases,
                 writer,
                 notify,
-                display_encodings,
+                execution_snapshot,
             )
             notify(f"Finalizing PROC MEANS Result… {writer.row_count:,} rows")
             return writer.finish(result_directory, source)
@@ -79,15 +92,13 @@ class ProcMeansEngine:
     def _where(
         config: ProcMeansConfig,
         metadata,
-        display_encodings: dict[str, str],
+        execution_snapshot: ProcMeansExecutionSnapshot,
     ) -> tuple[str, tuple[object, ...]]:
-        compiled_filter = DataStore._filter_with_display_encodings(
-            metadata, config.compiled_filter, display_encodings
+        compiled_filter = apply_execution_snapshot(
+            metadata, config.compiled_filter, execution_snapshot
         )
         return (
-            f" WHERE {compiled_filter.sql}"
-            if compiled_filter.sql
-            else "",
+            f" WHERE {compiled_filter.sql}" if compiled_filter.sql else "",
             compiled_filter.parameters,
         )
 
@@ -97,17 +108,18 @@ class ProcMeansEngine:
         config: ProcMeansConfig,
         analyses: tuple[VariableMetadata, ...],
         decimal_groups: tuple[VariableMetadata, ...],
-        display_encodings: dict[str, str],
+        execution_snapshot: ProcMeansExecutionSnapshot,
     ) -> dict[tuple[str, tuple[object, ...]], int]:
         columns = [*decimal_groups, *analyses]
         select = ", ".join(
-            DataStore._display_expression(variable.name, display_encodings)[0]
+            effective_expression(variable.name, execution_snapshot)
             for variable in columns
         )
-        where, parameters = self._where(config, source.metadata, display_encodings)
+        where, parameters = self._where(config, source.metadata, execution_snapshot)
         bases: dict[tuple[str, tuple[object, ...]], int] = {}
         uri = source.database_path.resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as connection:
+            attach_execution_snapshot(connection, execution_snapshot)
             rows = connection.execute(
                 f"SELECT {select} FROM dataset{where}", parameters
             )
@@ -136,7 +148,7 @@ class ProcMeansEngine:
         decimal_bases: dict[tuple[str, tuple[object, ...]], int],
         writer: ProcMeansResultWriter,
         notify: ProgressCallback,
-        display_encodings: dict[str, str],
+        execution_snapshot: ProcMeansExecutionSnapshot,
     ) -> None:
         subject = next(
             (
@@ -150,13 +162,13 @@ class ProcMeansEngine:
         if subject and all(subject.name != variable.name for variable in selected):
             selected.append(subject)
         select = ", ".join(
-            DataStore._display_expression(variable.name, display_encodings)[0]
+            effective_expression(variable.name, execution_snapshot)
             for variable in selected
         )
-        where, parameters = self._where(config, source.metadata, display_encodings)
+        where, parameters = self._where(config, source.metadata, execution_snapshot)
         order = (
             ", ".join(
-                DataStore._display_expression(variable.name, display_encodings)[0]
+                effective_expression(variable.name, execution_snapshot)
                 for variable in groups
             )
             + ", _source_row"
@@ -214,6 +226,7 @@ class ProcMeansEngine:
 
         reset()
         with closing(sqlite3.connect(uri, uri=True)) as connection:
+            attach_execution_snapshot(connection, execution_snapshot)
             rows = connection.execute(
                 f"SELECT {select} FROM dataset{where} ORDER BY {order}", parameters
             )

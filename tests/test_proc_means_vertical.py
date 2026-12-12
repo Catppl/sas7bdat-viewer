@@ -11,11 +11,17 @@ from pathlib import Path
 
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.proc_means import (
+    ProcMeansQueryBuilder,
+    render_proc_means_drilldown_sqlite,
+)
+from clinical_data_viewer.proc_means.execution import load_execution_snapshot
 from clinical_data_viewer.proc_means_vertical import (
     ProcMeansVerticalConfig,
     ProcMeansVerticalEngine,
 )
 from clinical_data_viewer.proc_means_vertical.drilldown import (
+    build_cell_condition,
     build_cell_filter,
     build_cell_where_text,
     lookup_cell,
@@ -93,6 +99,72 @@ def make_vertical_rows_handle(root: Path, name: str, rows) -> DatasetHandle:
 
 
 class ProcMeansVerticalTests(unittest.TestCase):
+    def test_vertical_run_freezes_source_encoding_for_drilldown(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_vertical_rows_handle(
+                root,
+                "ADLB",
+                (
+                    ("S1", "ALB", "Baseline", "A", 1.0),
+                    ("S2", "ALB", "Baseline", "A", 2.0),
+                    ("S3", "ALT", "Baseline", "A", 3.0),
+                ),
+            )
+            with closing(sqlite3.connect(source.database_path)) as connection:
+                connection.execute(
+                    "CREATE TABLE display_encoding_overrides ("
+                    "_source_row INTEGER NOT NULL, variable TEXT NOT NULL, "
+                    "value TEXT, encoding TEXT NOT NULL, "
+                    "PRIMARY KEY (_source_row, variable))"
+                )
+                connection.executemany(
+                    "INSERT INTO display_encoding_overrides "
+                    "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
+                    [
+                        (1, "PARAMCD", "日本語", "UTF-8"),
+                        (2, "PARAMCD", "日本語", "UTF-8"),
+                    ],
+                )
+                connection.commit()
+            config = ProcMeansVerticalConfig(
+                analysis_variables=("AVAL",),
+                group_variables=("PARAMCD",),
+                statistics=("mean",),
+            )
+            manager = TempManager(root / "temp")
+            result = ProcMeansVerticalEngine(manager).run(
+                source, config, display_encodings={"PARAMCD": "UTF-8"}
+            )
+            cell = next(
+                lookup_cell(result, 1, column)
+                for column in ("COL1", "COL2")
+                if lookup_cell(result, 1, column) is not None
+                and lookup_cell(result, 1, column).group_values == ("日本語",)
+            )
+            self.assertEqual(cell.group_values, ("日本語",))
+            snapshot = load_execution_snapshot(
+                source,
+                result.temporary_path.parent,
+                filename="source_execution_snapshot.sqlite",
+            )
+            condition = build_cell_condition(source.metadata, config, cell)
+            query = ProcMeansQueryBuilder(manager).run(
+                source,
+                render_proc_means_drilldown_sqlite(condition),
+                "Query: Mean: 1.5",
+                execution_snapshot=snapshot,
+            )
+            with closing(sqlite3.connect(query.database_path)) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        'SELECT "PARAMCD", "USUBJID" FROM dataset ORDER BY _source_row'
+                    ).fetchall(),
+                    [("日本語", "S1"), ("日本語", "S2")],
+                )
+            self.assertEqual(condition.row_predicate.__class__.__name__, "And")
+            manager.cleanup()
+
     def test_resolve_population_levels_uses_current_population_data(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

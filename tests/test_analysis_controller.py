@@ -156,6 +156,188 @@ class AnalysisControllerTests(unittest.TestCase):
         render_display.assert_called_once_with(condition)
         controller._host.submit_analysis_task.assert_called_once()
 
+    def test_proc_means_drilldown_builds_one_condition_for_sql_and_display(
+        self,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from clinical_data_viewer.controllers.analysis.proc_means import (
+            ProcMeansController,
+            ProcMeansResultContext,
+        )
+        from clinical_data_viewer.domain import (
+            DatasetHandle,
+            DatasetMetadata,
+            VariableMetadata,
+        )
+        from clinical_data_viewer.filter_engine import CompiledFilter
+        from clinical_data_viewer.proc_means import ProcMeansConfig
+
+        source_metadata = DatasetMetadata(
+            "ADLB",
+            0,
+            (
+                VariableMetadata("PARAMCD"),
+                VariableMetadata("AVAL", kind="numeric"),
+            ),
+        )
+        source = DatasetHandle(
+            Path("/tmp/ADLB.sas7bdat"),
+            Path("/tmp/adlb.tmp"),
+            Path("/tmp/adlb.sqlite"),
+            source_metadata,
+        )
+        result_metadata = DatasetMetadata(
+            "PROC MEANS Result",
+            1,
+            (
+                VariableMetadata("PARAMCD"),
+                VariableMetadata("ANALYSIS_VARIABLE"),
+                VariableMetadata("MEAN", kind="numeric"),
+            ),
+            proc_means_analysis_column="ANALYSIS_VARIABLE",
+            proc_means_statistic_keys=(("MEAN", "mean"),),
+        )
+        result = DatasetHandle(
+            Path("/tmp/result.query"),
+            Path("/tmp/result.tmp"),
+            Path("/tmp/result.sqlite"),
+            result_metadata,
+        )
+        controller = ProcMeansController.__new__(ProcMeansController)
+        controller._proc_means_results = {
+            Mock(): ProcMeansResultContext(
+                source, ProcMeansConfig(("AVAL",), ("PARAMCD",))
+            )
+        }
+        tab = next(iter(controller._proc_means_results))
+        tab.handle = result
+        tab.generation = 0
+        tab.compiled_filter = CompiledFilter("", ())
+        tab.model = SimpleNamespace(sort_spec=None)
+        controller._store = Mock()
+        controller._store.view_row_values.return_value = ("ALB", "AVAL")
+        controller._proc_means_query_builder = Mock()
+        controller._proc_means_query_builder.run.return_value = Mock()
+        controller._host = Mock()
+        controller._host.set_analysis_task_status = Mock()
+        controller._parent_widget = Mock(return_value=None)
+        controller._host.submit_analysis_task.side_effect = (
+            lambda _owner, build, _completed, _failed: build(
+                SimpleNamespace(report=lambda _message: None)
+            )
+        )
+        condition = SimpleNamespace(row_predicate=object())
+        with (
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means.build_proc_means_drilldown_condition",
+                return_value=condition,
+            ) as build_condition,
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means.render_proc_means_drilldown_sqlite",
+                return_value=CompiledFilter("where_sql", ("ALB",)),
+            ) as render_sqlite,
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means.render_proc_means_drilldown_display",
+                return_value="WHERE text",
+            ) as render_display,
+        ):
+            controller.drilldown_proc_means(tab, 0, "MEAN", "1.0")
+
+        build_condition.assert_called_once()
+        render_sqlite.assert_called_once_with(condition)
+        render_display.assert_called_once_with(condition)
+        controller._host.submit_analysis_task.assert_called_once()
+
+    def test_vertical_proc_means_drilldown_builds_one_condition_for_sql_and_display(
+        self,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from clinical_data_viewer.controllers.analysis.proc_means_vertical import (
+            ProcMeansVerticalController,
+            ProcMeansVerticalResultContext,
+        )
+        from clinical_data_viewer.domain import (
+            DatasetHandle,
+            DatasetMetadata,
+            VariableMetadata,
+        )
+        from clinical_data_viewer.filter_engine import CompiledFilter
+        from clinical_data_viewer.proc_means_vertical import ProcMeansVerticalConfig
+        from clinical_data_viewer.proc_means_vertical.drilldown import (
+            ProcMeansVerticalCell,
+        )
+
+        source_metadata = DatasetMetadata(
+            "ADLB",
+            0,
+            (
+                VariableMetadata("PARAMCD"),
+                VariableMetadata("AVAL", kind="numeric"),
+            ),
+        )
+        source = DatasetHandle(
+            Path("/tmp/ADLB.sas7bdat"),
+            Path("/tmp/adlb.tmp"),
+            Path("/tmp/adlb.sqlite"),
+            source_metadata,
+        )
+        result = DatasetHandle(
+            Path("/tmp/result.query"),
+            Path("/tmp/result.tmp"),
+            Path("/tmp/result.sqlite"),
+            DatasetMetadata("PROC MEANS Vertical Result", 1, ()),
+        )
+        tab = Mock()
+        tab.handle = result
+        tab.generation = 0
+        tab.model.source_row_id.return_value = 7
+        config = ProcMeansVerticalConfig(
+            analysis_variables=("AVAL",), group_variables=("PARAMCD",)
+        )
+        controller = ProcMeansVerticalController.__new__(ProcMeansVerticalController)
+        controller._results = {
+            tab: ProcMeansVerticalResultContext(source, None, config)
+        }
+        controller._query_builder = Mock()
+        controller._query_builder.run.return_value = Mock()
+        controller._host = Mock()
+        controller._host.is_open_dataset_tab.return_value = True
+        controller._host.unique_analysis_tab_title.return_value = "Query"
+        controller._parent_widget = Mock(return_value=None)
+        controller._host.submit_analysis_task.side_effect = (
+            lambda _owner, build, completed, _failed: completed(
+                build(SimpleNamespace(report=lambda _message: None))
+            )
+        )
+        condition = SimpleNamespace(row_predicate=object())
+        cell = ProcMeansVerticalCell("AVAL", "mean", "Mean", ("ALB",))
+        with (
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means_vertical.lookup_cell",
+                return_value=cell,
+            ),
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means_vertical.build_cell_condition",
+                return_value=condition,
+            ) as build_condition,
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means_vertical.render_proc_means_drilldown_sqlite",
+                return_value=CompiledFilter("where_sql", ("ALB",)),
+            ) as render_sqlite,
+            patch(
+                "clinical_data_viewer.controllers.analysis.proc_means_vertical.render_proc_means_drilldown_display",
+                return_value="WHERE text",
+            ) as render_display,
+        ):
+            controller.drilldown(tab, 0, "COL1", "1.0")
+
+        build_condition.assert_called_once()
+        render_sqlite.assert_called_once_with(condition)
+        render_display.assert_called_once_with(condition)
+        controller._host.submit_analysis_task.assert_called_once()
+
     def test_table_shell_gallery_routes_through_main_window_builder_entries(
         self,
     ) -> None:
