@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import CompiledFilter
+from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
-from .configuration import write_rule_based_configuration
+from .configuration import build_rule_based_configuration
 from .execution import (
     RuleBasedExecutionSnapshot,
     apply_execution_snapshot,
@@ -83,6 +85,7 @@ class RuleBasedEngine:
             raise ValueError("The denominator dataset must finish loading first.")
         config.validate(source.metadata, population.metadata if population else None)
         notify = progress or (lambda _message: None)
+        run_id = uuid.uuid4().hex
         fields = self._fields(source.metadata)
         treatment = fields[config.treatment_variable.casefold()]
         subject = fields[config.subject_id_variable.casefold()]
@@ -122,13 +125,13 @@ class RuleBasedEngine:
                 writer.add_row(row, numerator, denominator, treatments)
             notify(f"Finalizing Rule-based Table… {writer.row_count:,} rows")
             configuration_path = directory / "rule_based_config.json"
-            write_rule_based_configuration(
-                configuration_path,
+            configuration = build_rule_based_configuration(
                 source,
                 config,
                 population,
                 treatments,
             )
+            write_artifact_bundle(configuration, configuration_path, run_id=run_id)
             result = writer.finish(directory, source)
             return replace(result, configuration_path=configuration_path)
         except BaseException:

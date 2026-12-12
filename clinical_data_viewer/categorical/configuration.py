@@ -7,6 +7,7 @@ from pathlib import Path
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_ast import serialize_filter_ast
 from ..filter_engine import FilterEngine
+from ..table_artifacts import write_artifact_bundle
 from .models import CategoricalConfig
 
 _SOURCE_KINDS = frozenset({"sas", "merge"})
@@ -301,7 +302,7 @@ def write_categorical_configuration(
         population,
         resolved_treatment_levels,
     )
-    path.write_text(categorical_configuration_json(configuration), encoding="utf-8")
+    write_artifact_bundle(configuration, path)
     return configuration
 
 

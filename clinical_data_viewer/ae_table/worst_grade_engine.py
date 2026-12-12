@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import uuid
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import replace
 
 from ..filter_engine import quote_identifier
+from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
 from .engine import (
     TOTAL_KEY,
@@ -16,7 +18,7 @@ from .engine import (
     _key,
     _missing,
 )
-from .worst_grade_configuration import write_ae_worst_grade_configuration
+from .worst_grade_configuration import build_ae_worst_grade_configuration
 from .worst_grade_models import AeWorstGradeConfig
 from .worst_grade_result_store import AeWorstGradeResultWriter
 
@@ -117,6 +119,7 @@ class AeWorstGradeEngine:
             raise ValueError("All AE source datasets must finish loading first.")
         config.validate(source.metadata, population.metadata if population else None)
         notify = progress or (lambda _message: None)
+        run_id = uuid.uuid4().hex
         fields = self._base_engine._fields(source.metadata)
         base = config.base
         treatment = fields[base.treatment_variable.casefold()]
@@ -452,14 +455,14 @@ class AeWorstGradeEngine:
             for row in rows_out:
                 writer.add_row(row, row["counts"], denominator)
             configuration_path = directory / "ae_worst_grade_config.json"
-            write_ae_worst_grade_configuration(
-                configuration_path,
+            configuration = build_ae_worst_grade_configuration(
                 source,
                 config,
                 population,
                 levels,
                 resolved_hierarchy,
             )
+            write_artifact_bundle(configuration, configuration_path, run_id=run_id)
             return replace(
                 writer.finish(directory, source),
                 configuration_path=configuration_path,

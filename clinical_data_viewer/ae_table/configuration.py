@@ -7,6 +7,7 @@ from pathlib import Path
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_ast import serialize_filter_ast
 from ..filter_engine import FilterEngine
+from ..table_artifacts import write_artifact_bundle
 from .models import AeTableConfig
 
 
@@ -206,5 +207,5 @@ def write_ae_table_configuration(
     value = build_ae_table_configuration(
         source, config, population, resolved_treatment_levels, resolved_hierarchy
     )
-    path.write_text(ae_table_configuration_json(value), encoding="utf-8")
+    write_artifact_bundle(value, path)
     return value

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from contextlib import closing
@@ -11,8 +12,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
-from .configuration import write_categorical_configuration
+from .configuration import build_categorical_configuration
 from .models import CategoricalConfig, CategoricalItem
 from .result_store import CategoricalResultWriter
 
@@ -117,6 +119,7 @@ class CategoricalEngine:
             raise ValueError("The ADSL dataset must finish loading first.")
         config.validate(source.metadata, population.metadata if population else None)
         notify = progress or (lambda _message: None)
+        run_id = uuid.uuid4().hex
         source_fields = self._fields(source)
         population_fields = self._fields(population) if population else {}
         context_names = tuple(
@@ -159,13 +162,13 @@ class CategoricalEngine:
                 )
             notify(f"Finalizing Categorical Table… {writer.row_count:,} rows")
             configuration_path = directory / "categorical_config.json"
-            write_categorical_configuration(
-                configuration_path,
+            configuration = build_categorical_configuration(
                 source,
                 config,
                 population,
                 treatments,
             )
+            write_artifact_bundle(configuration, configuration_path, run_id=run_id)
             return replace(
                 writer.finish(directory, source),
                 configuration_path=configuration_path,

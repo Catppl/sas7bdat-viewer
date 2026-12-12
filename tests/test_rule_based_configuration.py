@@ -16,9 +16,9 @@ from clinical_data_viewer.rule_based import (
     RuleBasedEngine,
     RuleBasedRow,
     build_rule_based_configuration,
-    rule_based_configuration_json,
     write_rule_based_configuration,
 )
+from clinical_data_viewer.table_artifacts import load_runtime_configuration
 from clinical_data_viewer.temp_manager import TempManager
 
 SOURCE_VARIABLES = (
@@ -340,8 +340,14 @@ class RuleBasedConfigurationTests(unittest.TestCase):
             self.assertEqual(
                 result.configuration_path.parent, result.database_path.parent
             )
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
+            configuration = load_runtime_configuration(result.configuration_path)
+            self.assertTrue(
+                (result.configuration_path.parent / "rule_based_input.json").is_file()
+            )
+            self.assertTrue(
+                (
+                    result.configuration_path.parent / "rule_based_snapshot.json"
+                ).is_file()
             )
             self.assertEqual(
                 configuration["treatment"]["resolved_levels"],
@@ -370,14 +376,12 @@ class RuleBasedConfigurationTests(unittest.TestCase):
             self.assertTrue(raw.endswith(b"\n"))
             self.assertIn(b"Any TEAE", raw)
             self.assertEqual(
-                json.loads(raw), build_rule_based_configuration(source, config)
+                load_runtime_configuration(path),
+                build_rule_based_configuration(source, config),
             )
-            self.assertEqual(
-                rule_based_configuration_json(
-                    build_rule_based_configuration(source, config)
-                ),
-                raw.decode(),
-            )
+            self.assertEqual(json.loads(raw)["artifact_type"], "table_builder_config")
+            self.assertTrue((root / "rule_based_input.json").is_file())
+            self.assertTrue((root / "rule_based_snapshot.json").is_file())
 
     def test_invalid_filter_does_not_leave_partial_result_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

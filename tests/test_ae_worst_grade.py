@@ -24,6 +24,7 @@ from clinical_data_viewer.ae_table.worst_grade_drilldown import (
 )
 from clinical_data_viewer.codegen.sas import SasAeWorstGradeGenerator
 from clinical_data_viewer.domain import VariableMetadata
+from clinical_data_viewer.table_artifacts import load_runtime_configuration
 from clinical_data_viewer.temp_manager import TempManager
 from tests.test_ae_table import handle
 
@@ -135,8 +136,16 @@ class AeWorstGradeTests(unittest.TestCase):
             )
             self.assertEqual(drilldown.metadata.row_count, 3)
 
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
+            configuration = load_runtime_configuration(result.configuration_path)
+            self.assertTrue(
+                (
+                    result.configuration_path.parent / "ae_worst_grade_input.json"
+                ).is_file()
+            )
+            self.assertTrue(
+                (
+                    result.configuration_path.parent / "ae_worst_grade_snapshot.json"
+                ).is_file()
             )
             self.assertEqual(configuration["type"], "ae_soc_pt_worst_grade_table")
             self.assertEqual(configuration["grade"]["fatal"]["value"], "FATAL")

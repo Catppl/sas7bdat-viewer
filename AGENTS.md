@@ -121,6 +121,7 @@ SQLite 临时结果 + DatasetTab 分页展示
 | `data_store.py` / `sqlite_access.py` | 临时 SQLite 数据集的读写、分页查询和安全访问。 |
 | `temp_manager.py` | 会话临时目录、数据副本、分析结果和清理生命周期。 |
 | `filter_engine.py` / `where_parser.py` / `filter_ast.py` | WHERE 解析、编译、AST 序列化和跨 Python/SAS 的 Filter contract。 |
+| `table_artifacts/` | Table Builder config/input/snapshot artifact envelope、dataset metadata manifest、兼容加载和运行时 assembly；不承载 Builder 业务计算。 |
 | `table_model.py` / `column_filters.py` / `filter_history.py` | Qt 表格分页模型、列过滤和过滤历史。 |
 | `csv_exporter.py` / `excel_exporter.py` / `workspace_metadata_exporter.py` | CSV、Excel 和 metadata/workspace 导出。 |
 | `settings.py` / `resources.py` / `shell_assets.py` | 用户设置、Qt 资源和 Shell Gallery 资源加载。 |

@@ -7,6 +7,7 @@ from pathlib import Path
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_ast import serialize_filter_ast
 from ..filter_engine import FilterEngine
+from ..table_artifacts import write_artifact_bundle
 from .models import RuleBasedConfig
 
 _SOURCE_KINDS = frozenset({"sas", "merge"})
@@ -204,10 +205,7 @@ def write_rule_based_configuration(
         population,
         resolved_treatment_levels,
     )
-    path.write_text(
-        rule_based_configuration_json(configuration),
-        encoding="utf-8",
-    )
+    write_artifact_bundle(configuration, path)
     return configuration
 
 

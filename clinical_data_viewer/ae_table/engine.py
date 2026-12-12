@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import replace
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
-from .configuration import write_ae_table_configuration
+from .configuration import build_ae_table_configuration
 from .models import AeTableConfig
 from .result_store import AeTableResultWriter
 
@@ -221,6 +223,7 @@ class AeTableEngine:
             raise ValueError("All AE source datasets must finish loading first.")
         config.validate(source.metadata, population.metadata if population else None)
         notify = progress or (lambda _msg: None)
+        run_id = uuid.uuid4().hex
         fields = self._fields(source.metadata)
         soc, pt = (
             fields[config.soc_variable.casefold()],
@@ -323,7 +326,10 @@ class AeTableEngine:
                     config.denominator.type,
                 )
             path = directory / "ae_table_config.json"
-            write_ae_table_configuration(path, source, config, population, levels, rows)
+            configuration = build_ae_table_configuration(
+                source, config, population, levels, rows
+            )
+            write_artifact_bundle(configuration, path, run_id=run_id)
             return replace(writer.finish(directory, source), configuration_path=path)
         except BaseException:
             writer.abort(self.temp_manager, directory)

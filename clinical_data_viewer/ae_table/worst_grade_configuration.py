@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from ..domain import DatasetHandle
+from ..table_artifacts import write_artifact_bundle
 from .configuration import build_ae_table_configuration
 from .worst_grade_models import AeWorstGradeConfig
 
@@ -118,7 +119,7 @@ def write_ae_worst_grade_configuration(
         resolved_treatment_levels,
         resolved_hierarchy,
     )
-    path.write_text(ae_worst_grade_configuration_json(value), encoding="utf-8")
+    write_artifact_bundle(value, path)
     return value
 
 

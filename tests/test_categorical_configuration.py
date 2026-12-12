@@ -13,11 +13,11 @@ from clinical_data_viewer.categorical import (
     CategoricalItem,
     DenominatorConfig,
     build_categorical_configuration,
-    categorical_configuration_json,
     write_categorical_configuration,
 )
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.table_artifacts import load_runtime_configuration
 from clinical_data_viewer.temp_manager import TempManager
 
 
@@ -269,8 +269,10 @@ class CategoricalConfigurationTests(unittest.TestCase):
             raw = path.read_text(encoding="utf-8")
             self.assertTrue(raw.endswith("\n"))
             self.assertIn("种族", raw)
-            self.assertEqual(json.loads(raw), written)
-            self.assertEqual(categorical_configuration_json(written), raw)
+            self.assertEqual(load_runtime_configuration(path), written)
+            self.assertEqual(json.loads(raw)["artifact_type"], "table_builder_config")
+            self.assertTrue((root / "categorical_input.json").is_file())
+            self.assertTrue((root / "categorical_snapshot.json").is_file())
 
     def test_propcase_item_display_contract_is_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -346,6 +348,14 @@ class CategoricalConfigurationTests(unittest.TestCase):
             assert result.configuration_path is not None
             self.assertEqual(result.configuration_path.name, "categorical_config.json")
             self.assertTrue(result.configuration_path.exists())
+            self.assertTrue(
+                (result.configuration_path.parent / "categorical_input.json").is_file()
+            )
+            self.assertTrue(
+                (
+                    result.configuration_path.parent / "categorical_snapshot.json"
+                ).is_file()
+            )
             with closing(sqlite3.connect(result.database_path)) as connection:
                 displayed = [
                     row[0]

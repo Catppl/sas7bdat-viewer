@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sqlite3
 import tempfile
 import unittest
@@ -22,6 +21,7 @@ from clinical_data_viewer.ae_table.drilldown import (
 )
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.table_artifacts import load_runtime_configuration
 from clinical_data_viewer.temp_manager import TempManager
 
 
@@ -59,9 +59,7 @@ def handle(root, name, variables, rows):
 
 class AeTableTests(unittest.TestCase):
     def test_drilldown_where_text_matches_cell_scope_and_dataset_filter(self):
-        variables = tuple(
-            VariableMetadata(n) for n in ("USUBJID", "TRT", "SOC", "PT")
-        )
+        variables = tuple(VariableMetadata(n) for n in ("USUBJID", "TRT", "SOC", "PT"))
         source_filter = FilterEngine(variables).compile('TRT in ("A", "B")')
         config = AeTableConfig(
             "SOC",
@@ -81,7 +79,9 @@ class AeTableTests(unittest.TestCase):
             'TRT = "A" and SOC = "GI" and PT = "Nausea"',
         )
 
-    def test_drilldown_where_text_uses_population_filter_for_population_denominator(self):
+    def test_drilldown_where_text_uses_population_filter_for_population_denominator(
+        self,
+    ):
         population_variables = tuple(
             VariableMetadata(n) for n in ("USUBJID", "TRT", "SAFFL")
         )
@@ -154,9 +154,7 @@ class AeTableTests(unittest.TestCase):
                 items, ["Any AE", "GI", "Nausea", "Uncoded", "Uncoded", "Headache"]
             )
             self.assertEqual(uncoded_soc, "1 (33.3)")
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
-            )
+            configuration = load_runtime_configuration(result.configuration_path)
             self.assertEqual(
                 configuration["hierarchy"]["missing"],
                 {
@@ -221,9 +219,7 @@ class AeTableTests(unittest.TestCase):
                         'SELECT "ITEM" FROM dataset ORDER BY _source_row'
                     )
                 ]
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
-            )
+            configuration = load_runtime_configuration(result.configuration_path)
         self.assertEqual(items, ["Any AE", "GI", "Nausea", "Uncoded", "Headache"])
         self.assertEqual(
             configuration["hierarchy"]["missing"],
@@ -361,8 +357,12 @@ class AeTableTests(unittest.TestCase):
             self.assertEqual(gi, "3 (75.0)")
             self.assertEqual(nausea, "2 (50.0)")
             self.assertEqual(result.configuration_path.name, "ae_table_config.json")
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
+            configuration = load_runtime_configuration(result.configuration_path)
+            self.assertTrue(
+                (result.configuration_path.parent / "ae_table_input.json").is_file()
+            )
+            self.assertTrue(
+                (result.configuration_path.parent / "ae_table_snapshot.json").is_file()
             )
             self.assertEqual(configuration["type"], "ae_soc_pt_table")
             self.assertEqual(
@@ -467,9 +467,7 @@ class AeTableTests(unittest.TestCase):
                     ("GI",),
                 ).fetchone()
             self.assertEqual(values, ("1 (100.0)", "1 (100.0)"))
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
-            )
+            configuration = load_runtime_configuration(result.configuration_path)
             self.assertEqual(configuration["treatment"]["variable"], "TRTA")
             self.assertEqual(
                 configuration["denominator"]["population"]["treatment_variable"],
@@ -575,7 +573,7 @@ class AeTableTests(unittest.TestCase):
             result = AeTableEngine(manager).run(
                 source, AeTableConfig("SOC", "PT", "TRT")
             )
-            config = json.loads(result.configuration_path.read_text(encoding="utf-8"))
+            config = load_runtime_configuration(result.configuration_path)
             self.assertEqual(
                 [level["value"] for level in config["treatment"]["resolved_levels"]],
                 [1, 2],
@@ -605,7 +603,7 @@ class AeTableTests(unittest.TestCase):
                 merge, AeTableConfig("SOC", "PT", "TRT")
             )
             self.assertEqual(result.kind, "ae_table")
-            config = json.loads(result.configuration_path.read_text(encoding="utf-8"))
+            config = load_runtime_configuration(result.configuration_path)
             self.assertEqual(
                 (config["input"]["kind"], config["input"]["format"]), ("merge", "merge")
             )
