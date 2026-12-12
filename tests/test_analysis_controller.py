@@ -93,6 +93,69 @@ class AnalysisControllerTests(unittest.TestCase):
             query_tab, "Query: Numerator Records"
         )
 
+    def test_ae_drilldown_builds_one_condition_for_sql_and_display(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from clinical_data_viewer.ae_table import AeTableConfig
+        from clinical_data_viewer.ae_table.drilldown import AeTableCell
+        from clinical_data_viewer.controllers.analysis.ae_table import (
+            AeTableController,
+            AeTableResultContext,
+        )
+        from clinical_data_viewer.domain import DatasetMetadata, VariableMetadata
+
+        controller = AeTableController.__new__(AeTableController)
+        records = object()
+        subjects = object()
+        denominator = object()
+        dialog = SimpleNamespace(
+            exec=Mock(), setWindowTitle=Mock(), selected_button=records
+        )
+        tab = Mock()
+        tab.model.source_row_id.return_value = 4
+        source = Mock()
+        source.metadata = DatasetMetadata(
+            "ADAE",
+            0,
+            tuple(VariableMetadata(name) for name in ("USUBJID", "TRT", "SOC", "PT")),
+        )
+        config = AeTableConfig("SOC", "PT", "TRT")
+        controller._ae_table_results = {tab: AeTableResultContext(source, None, config)}
+        controller._drilldown_dialog = Mock(
+            return_value=(dialog, records, subjects, denominator)
+        )
+        controller._parent_widget = Mock(return_value=None)
+        controller._host = Mock()
+        controller._host.unique_analysis_tab_title.return_value = "Query"
+        condition = SimpleNamespace(row_predicate=object(), derived_subject_scope=None)
+        cell = AeTableCell("pt", "GI", "Nausea", "A")
+
+        with (
+            patch(
+                "clinical_data_viewer.controllers.analysis.ae_table.lookup_ae_cell",
+                return_value=cell,
+            ),
+            patch(
+                "clinical_data_viewer.controllers.analysis.ae_table.build_ae_drilldown_condition",
+                return_value=condition,
+            ) as build_condition,
+            patch(
+                "clinical_data_viewer.controllers.analysis.ae_table.render_sqlite",
+                return_value=("where_sql", ("A",)),
+            ) as render_sqlite,
+            patch(
+                "clinical_data_viewer.controllers.analysis.ae_table.render_display",
+                return_value="WHERE text",
+            ) as render_display,
+        ):
+            controller.drilldown_ae_table(tab, 0, "TRT_1", "1 (100.0)")
+
+        build_condition.assert_called_once()
+        render_sqlite.assert_called_once_with(condition.row_predicate)
+        render_display.assert_called_once_with(condition)
+        controller._host.submit_analysis_task.assert_called_once()
+
     def test_table_shell_gallery_routes_through_main_window_builder_entries(
         self,
     ) -> None:

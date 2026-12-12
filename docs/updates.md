@@ -71,3 +71,32 @@
 * 本次仅完成计划和决定文档整理。
 * 未修改生产 Python、测试代码、FilterEngine、SAS Generator 或 persisted JSON。
 * 未执行功能测试；实现尚未开始。
+
+## [2026-12-12 luna5.6 high] AE Drill-down Condition AST implementation
+
+### Updated
+
+* 新增 `clinical_data_viewer/ae_table/conditions.py`，实现 immutable
+  `AeDrilldownCondition`、`VariableRef`、row-predicate nodes、SQLite renderer、
+  Display renderer 和 Worst Grade derived-scope specification。
+* 更新 AE Drill-down compatibility wrappers，使 `build_cell_filter()` 和
+  `build_cell_where_text()` 委托同一个 condition builder。
+* 更新 `AeTableController`，每次 drill-down 只构造一个 condition，并将其分别
+  传给 SQLite、只读 WHERE 展示和 Worst Grade resolver。
+* 更新 Worst Grade resolver，使其直接消费 `condition.derived_subject_scope`，不再
+  从原始 cell 独立重建 scope；patient-level subject IDs 仍只保留为 runtime artifact。
+* 新增 condition、renderer、resolver 和 controller integration tests；修正架构边界
+  测试，使 `AGENTS.md` 中的退役历史说明不被误判为产品运行时依赖。
+* 更新 AE Table 中英文 README，说明 Query Tab 的执行条件和只读 WHERE 来自同一
+  drill-down condition source。
+* 同步更新本施工计划与 `docs/decisions.md`，记录实际实现、原因和未完成验收。
+
+### Status
+
+* Focused condition/resolver/controller/architecture tests passed (24 tests)。
+* Qt offscreen full Viewer regression passed: 558 tests, 2 skipped。
+* `.venv/bin/ruff check clinical_data_viewer tests run.py` passed。
+* Changed-file Ruff format check、compileall 和 `git diff --check` passed。
+* Repository-wide Ruff format check仍发现与本任务无关的既有格式漂移；未修改这些无关文件。
+* 未执行 Windows 11 实机验收、真实 SAS 执行或用户实机验证。
+* SAS Generator、FilterEngine、persisted Configuration JSON v1 和 AE 统计业务规则未改动。

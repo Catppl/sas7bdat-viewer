@@ -18,6 +18,7 @@ from clinical_data_viewer.ae_table import (
 from clinical_data_viewer.ae_table.worst_grade_drilldown import (
     AeWorstGradeQueryBuilder,
     build_source_filter,
+    build_worst_grade_condition,
     contributing_subjects,
     lookup_cell,
 )
@@ -116,7 +117,11 @@ class AeWorstGradeTests(unittest.TestCase):
 
             cell = lookup_cell(result, threshold_row, "TRT_1")
             self.assertIsNotNone(cell)
-            eligible = contributing_subjects(result, cell)
+            condition = build_worst_grade_condition(
+                source.metadata, self._config(), cell
+            )
+            self.assertIsNotNone(condition.derived_subject_scope)
+            eligible = contributing_subjects(result, condition.derived_subject_scope)
             self.assertEqual({json.loads(value) for value in eligible}, {"S1", "S2"})
             where_sql, parameters = build_source_filter(
                 source.metadata, self._config(), cell

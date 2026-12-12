@@ -20,7 +20,6 @@ class ViewerArchitectureTests(unittest.TestCase):
                 ".github/workflows/windows-build.yml",
                 "README.md",
                 "README.en.md",
-                "AGENTS.md",
                 "docs/windows-acceptance.md",
             )
         )

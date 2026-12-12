@@ -63,6 +63,27 @@ Display renderer 和 Worst Grade resolver integration；SAS Generator integratio
 resolver 必须直接消费 `condition.derived_subject_scope`，不得从原始 cell 重新推导。
 实现必须先遵守对应施工计划，并在 `docs/updates.md` 中记录实际完成状态。
 
+### Implementation record — 2026-12-12
+
+**Status:** Phase 1 implemented; Windows 11 validation pending.
+
+本次按已批准 contract 完成 targeted semantic de-duplication refactor。运行时新增
+immutable `AeDrilldownCondition`，明确分离 `row_predicate` 与可选的
+`derived_subject_scope`。Controller 每次 drill-down 只构造一个 condition；SQLite
+只消费 row predicate，Display 和 Worst Grade resolver 消费同一 condition 的对应
+部分。这样保留既有 AE/Worst Grade 业务口径，同时消除执行筛选、WHERE 展示和
+derived subject resolution 之间的并行条件来源。
+
+`SourceFilter` 继续复用现有 `CompiledFilter` 与原始文本，没有新增 FilterEngine、
+WHERE parser 或全局 compiler。Worst Grade 的实际 subject IDs 仍只在运行时解析，
+不进入 AST。SAS Generator、persisted Configuration JSON v1 和统计业务规则均未
+改变；这是保持兼容性的必要边界。
+
+验证依据为 focused tests、558 项 Qt offscreen full regression、Ruff check、
+targeted format check、compileall 和 `git diff --check`。全仓库 format check 仍受
+无关既有文件的格式漂移影响，因此没有为了本次任务重排无关文件。Windows 11
+实机验证尚未执行，不能据此宣称 Windows 验收完成。
+
 ## Documentation decision log policy
 
 **Date:** 2026-12-12

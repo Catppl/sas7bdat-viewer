@@ -4,11 +4,18 @@ import json
 import sqlite3
 from contextlib import closing
 
-from ..categorical.drilldown import _and, _field, _missing_sql
+from ..categorical.drilldown import _field
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import quote_identifier
 from ..temp_manager import TempManager
-from .drilldown import AeTableCell, build_cell_filter
+from .conditions import (
+    AeDrilldownCondition,
+    DerivedWorstGradeSubjectScope,
+    WorstGradeScopeInput,
+    build_ae_drilldown_condition,
+    render_sqlite,
+)
+from .drilldown import AeTableCell
 from .engine import TOTAL_KEY, _key
 
 
@@ -55,44 +62,35 @@ def lookup_cell(result: DatasetHandle, result_source_row: int, column_name: str)
     )
 
 
-def _eligible_hierarchy_clauses(metadata, config, *, include_pt: bool):
-    clauses = []
-    if config.base.missing_policy_for("soc") == "exclude":
-        variable = _field(metadata, config.base.soc_variable)
-        clauses.append((_missing_sql(variable.name, variable.kind, missing=False), ()))
-    if include_pt and config.base.missing_policy_for("pt") == "exclude":
-        variable = _field(metadata, config.base.pt_variable)
-        clauses.append((_missing_sql(variable.name, variable.kind, missing=False), ()))
-    return clauses
+def build_worst_grade_condition(
+    metadata, config, cell, *, denominator: bool = False
+) -> AeDrilldownCondition:
+    base_cell = AeTableCell(cell.row_type, cell.soc, cell.pt, cell.treatment)
+    return build_ae_drilldown_condition(
+        metadata,
+        config.base,
+        base_cell,
+        denominator=denominator,
+        worst_grade_context=WorstGradeScopeInput.from_cell(cell),
+    )
 
 
 def build_source_filter(metadata, config, cell, *, denominator: bool = False):
-    base_cell = AeTableCell(cell.row_type, cell.soc, cell.pt, cell.treatment)
-    sql, parameters = build_cell_filter(
-        metadata, config.base, base_cell, denominator=denominator
+    """Compatibility wrapper for the existing SQL-only Worst Grade callers."""
+    condition = build_worst_grade_condition(
+        metadata, config, cell, denominator=denominator
     )
-    if denominator:
-        return sql, parameters
-    extra = []
-    if cell.rule_type is not None:
-        extra.extend(
-            _eligible_hierarchy_clauses(
-                metadata, config, include_pt=cell.scope_type in {"overall", "soc"}
-            )
-        )
-    elif cell.row_type == "any_soc":
-        extra.extend(_eligible_hierarchy_clauses(metadata, config, include_pt=False))
-    elif cell.row_type in {"any_pt", "soc_any_pt"}:
-        extra.extend(_eligible_hierarchy_clauses(metadata, config, include_pt=True))
-    return _and((sql, parameters), *extra)
+    return render_sqlite(condition.row_predicate)
 
 
-def contributing_subjects(result: DatasetHandle, cell) -> frozenset[str]:
-    if cell.rule_type is None:
+def contributing_subjects(
+    result: DatasetHandle, scope: DerivedWorstGradeSubjectScope
+) -> frozenset[str]:
+    if scope.rule_type is None:
         return frozenset()
-    treatment_key = TOTAL_KEY if cell.treatment is None else _key(cell.treatment)
-    soc_key = _key(cell.soc)
-    pt_key = _key(cell.pt)
+    treatment_key = TOTAL_KEY if scope.treatment is None else _key(scope.treatment)
+    soc_key = _key(scope.soc)
+    pt_key = _key(scope.pt)
     with closing(
         sqlite3.connect(result.database_path.resolve().as_uri() + "?mode=ro", uri=True)
     ) as connection:
@@ -100,23 +98,23 @@ def contributing_subjects(result: DatasetHandle, cell) -> frozenset[str]:
             "SELECT subject_json,worst_type,worst_rank "
             "FROM ae_worst_grade_subject_scope "
             "WHERE treatment_json=? AND scope_type=? AND soc_json=? AND pt_json=?",
-            (treatment_key, cell.scope_type, soc_key, pt_key),
+            (treatment_key, scope.scope_type, soc_key, pt_key),
         ).fetchall()
     subjects = set()
     for subject_key, worst_type, worst_rank in rows:
         matches = (
-            (cell.rule_type == "fatal" and worst_type == "fatal")
-            or (cell.rule_type == "missing" and worst_type == "missing")
+            (scope.rule_type == "fatal" and worst_type == "fatal")
+            or (scope.rule_type == "missing" and worst_type == "missing")
             or (
-                cell.rule_type == "exact"
+                scope.rule_type == "exact"
                 and worst_type == "ranked"
-                and worst_rank == cell.rule_rank
+                and worst_rank == scope.rule_rank
             )
             or (
-                cell.rule_type == "threshold"
+                scope.rule_type == "threshold"
                 and (
                     worst_type == "fatal"
-                    or (worst_type == "ranked" and worst_rank >= cell.rule_rank)
+                    or (worst_type == "ranked" and worst_rank >= scope.rule_rank)
                 )
             )
         )
@@ -160,9 +158,11 @@ class AeWorstGradeQueryBuilder:
             columns = [variable.name for variable in source.metadata.variables]
             selected = [subject.name] if subject_id_variable else columns
             subject_index = columns.index(subject.name)
-            insert = "INSERT INTO dataset VALUES (" + ",".join(
-                "?" for _ in range(len(selected) + 1)
-            ) + ")"
+            insert = (
+                "INSERT INTO dataset VALUES ("
+                + ",".join("?" for _ in range(len(selected) + 1))
+                + ")"
+            )
             seen = set()
             row_count = 0
             where = f" WHERE {where_sql}" if where_sql else ""
@@ -175,7 +175,10 @@ class AeWorstGradeQueryBuilder:
                 for row in connection.execute(select_sql, parameters):
                     source_row, values = row[0], row[1:]
                     subject_key = _key(values[subject_index])
-                    if eligible_subjects is not None and subject_key not in eligible_subjects:
+                    if (
+                        eligible_subjects is not None
+                        and subject_key not in eligible_subjects
+                    ):
                         continue
                     if subject_id_variable:
                         if subject_key in seen:
@@ -190,7 +193,9 @@ class AeWorstGradeQueryBuilder:
                 "CREATE TABLE cache_info "
                 "(cached_rows INTEGER,total_rows INTEGER,complete INTEGER)"
             )
-            target.execute("INSERT INTO cache_info VALUES (?,?,1)", (row_count, row_count))
+            target.execute(
+                "INSERT INTO cache_info VALUES (?,?,1)", (row_count, row_count)
+            )
             target.commit()
             target.close()
             target = None
@@ -217,6 +222,7 @@ __all__ = [
     "AeWorstGradeCell",
     "AeWorstGradeQueryBuilder",
     "build_source_filter",
+    "build_worst_grade_condition",
     "contributing_subjects",
     "lookup_cell",
 ]

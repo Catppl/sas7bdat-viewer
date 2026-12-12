@@ -19,14 +19,16 @@ from ...ae_table import (
     build_ae_table_configuration,
     build_ae_worst_grade_configuration,
 )
-from ...ae_table.drilldown import build_cell_filter as build_ae_cell_filter
-from ...ae_table.drilldown import build_cell_where_text as build_ae_cell_where_text
+from ...ae_table.conditions import (
+    WorstGradeScopeInput,
+    build_ae_drilldown_condition,
+    render_display,
+    render_sqlite,
+)
+from ...ae_table.drilldown import AeTableCell
 from ...ae_table.drilldown import lookup_cell as lookup_ae_cell
 from ...ae_table.worst_grade_drilldown import (
     AeWorstGradeQueryBuilder,
-)
-from ...ae_table.worst_grade_drilldown import (
-    build_source_filter as build_ae_worst_grade_filter,
 )
 from ...ae_table.worst_grade_drilldown import (
     contributing_subjects as ae_worst_grade_subjects,
@@ -174,11 +176,14 @@ class AeTableController(AnalysisModuleController):
 
     def _ae_table_context(
         self, selection: AeTableBuilderSelection
-    ) -> tuple[
-        DatasetTab,
-        DatasetTab | None,
-        AeTableConfig | AeWorstGradeConfig,
-    ] | None:
+    ) -> (
+        tuple[
+            DatasetTab,
+            DatasetTab | None,
+            AeTableConfig | AeWorstGradeConfig,
+        ]
+        | None
+    ):
         tab = self.ae_table_source
         if tab is None or not is_analysis_dataset(tab.handle) or not tab.cache_complete:
             QMessageBox.warning(
@@ -277,9 +282,7 @@ class AeTableController(AnalysisModuleController):
                         )
                     )
                 thresholds = []
-                for order, line in enumerate(
-                    selection.thresholds_text.splitlines(), 1
-                ):
+                for order, line in enumerate(selection.thresholds_text.splitlines(), 1):
                     if not line.strip():
                         continue
                     if "=" not in line:
@@ -477,30 +480,31 @@ class AeTableController(AnalysisModuleController):
             return
         try:
             if worst_grade:
-                where_sql, parameters = build_ae_worst_grade_filter(
-                    target.metadata,
-                    context.config,
-                    cell,
-                    denominator=is_denominator,
+                base_cell = AeTableCell(
+                    cell.row_type, cell.soc, cell.pt, cell.treatment
                 )
-                eligible_subjects = (
-                    None
-                    if is_denominator or cell.rule_type is None
-                    else ae_worst_grade_subjects(tab.handle, cell)
+                condition = build_ae_drilldown_condition(
+                    target.metadata,
+                    context.config.base,
+                    base_cell,
+                    denominator=is_denominator,
+                    worst_grade_context=WorstGradeScopeInput.from_cell(cell),
                 )
             else:
-                where_sql, parameters = build_ae_cell_filter(
+                condition = build_ae_drilldown_condition(
                     target.metadata,
                     context.config,
                     cell,
                     denominator=is_denominator,
                 )
-                eligible_subjects = None
-            where_text = build_ae_cell_where_text(
-                target.metadata,
-                context.config.base if worst_grade else context.config,
-                cell,
-                denominator=is_denominator,
+            where_sql, parameters = render_sqlite(condition.row_predicate)
+            where_text = render_display(condition)
+            eligible_subjects = (
+                ae_worst_grade_subjects(tab.handle, condition.derived_subject_scope)
+                if worst_grade
+                and not is_denominator
+                and condition.derived_subject_scope is not None
+                else None
             )
         except (KeyError, TypeError, ValueError, StopIteration) as error:
             QMessageBox.warning(
@@ -578,13 +582,9 @@ class AeTableController(AnalysisModuleController):
         self._host.submit_analysis_task(
             tab,
             lambda _worker: (
-                self._ae_worst_grade_long_result_builder.run(
-                    tab.handle, context.source
-                )
+                self._ae_worst_grade_long_result_builder.run(tab.handle, context.source)
                 if isinstance(context.config, AeWorstGradeConfig)
-                else self._ae_table_long_result_builder.run(
-                    tab.handle, context.source
-                )
+                else self._ae_table_long_result_builder.run(tab.handle, context.source)
             ),
             completed,
             lambda message, details: self._host.show_analysis_error(

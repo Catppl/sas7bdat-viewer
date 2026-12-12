@@ -1,6 +1,6 @@
 # AE Drill-down Condition AST Unification Plan
 
-**Status:** Approved for planning; implementation not started.
+**Status:** Implementation completed; Windows validation pending.
 **Date:** 2026-12-12
 **Scope:** AE Table Builder Drill-down only.
 **Related decision:** `docs/decisions.md` — AE Drill-down condition source unification.
@@ -522,39 +522,39 @@ The following evidence categories must remain separate:
 
 ## 15. Acceptance criteria
 
-* [ ] `AeDrilldownCondition` explicitly separates `row_predicate` and optional
+* [x] `AeDrilldownCondition` explicitly separates `row_predicate` and optional
   `derived_subject_scope`.
-* [ ] Row-predicate nodes carry sufficient `VariableRef` identifier/type metadata
+* [x] Row-predicate nodes carry sufficient `VariableRef` identifier/type metadata
   for renderer semantics.
-* [ ] The Controller builds exactly one `AeDrilldownCondition` per action.
-* [ ] SQLite consumes only `condition.row_predicate` and returns only SQL plus
+* [x] The Controller builds exactly one `AeDrilldownCondition` per action.
+* [x] SQLite consumes only `condition.row_predicate` and returns only SQL plus
   bound parameters.
-* [ ] Display consumes the same complete condition object.
-* [ ] Worst Grade resolver consumes `condition.derived_subject_scope` and does not
+* [x] Display consumes the same complete condition object.
+* [x] Worst Grade resolver consumes `condition.derived_subject_scope` and does not
   independently reconstruct scope semantics from the original cell.
-* [ ] Actual contributing subject IDs remain runtime artifacts and are never stored
+* [x] Actual contributing subject IDs remain runtime artifacts and are never stored
   in the condition AST.
-* [ ] `build_cell_filter()` and `build_cell_where_text()` remain compatibility
+* [x] `build_cell_filter()` and `build_cell_where_text()` remain compatibility
   wrappers that delegate to one shared builder.
-* [ ] Numerator and denominator conditions preserve current row-level semantics.
-* [ ] Population N conditions use Population Filter/Treatment and never add SOC/PT.
-* [ ] `Uncoded`, Unicode, quoted, numeric, missing-subject and empty-filter cases
+* [x] Numerator and denominator conditions preserve current row-level semantics.
+* [x] Population N conditions use Population Filter/Treatment and never add SOC/PT.
+* [x] `Uncoded`, Unicode, quoted, numeric, missing-subject and empty-filter cases
   have explicit tests.
-* [ ] Standard AE Drill-down rows are unchanged before and after the refactor.
-* [ ] Worst Grade derived-subject behavior remains unchanged and is represented
+* [x] Standard AE Drill-down rows are unchanged before and after the refactor.
+* [x] Worst Grade derived-subject behavior remains unchanged and is represented
   explicitly rather than flattened into an incorrect row predicate.
-* [ ] Existing Worst Grade hierarchy eligibility clauses remain part of the row
+* [x] Existing Worst Grade hierarchy eligibility clauses remain part of the row
   predicate.
-* [ ] `SourceFilter` reuses `CompiledFilter` plus original text; no duplicate
+* [x] `SourceFilter` reuses `CompiledFilter` plus original text; no duplicate
   FilterEngine or WHERE compiler is introduced.
-* [ ] Query Tab WHERE text is rendered from the same condition object as the query.
-* [ ] Source SAS7BDAT/XPT files remain read-only and temporary result lifecycle is unchanged.
-* [ ] Persisted Configuration JSON v1 remains unchanged.
-* [ ] SAS Generator remains unchanged in Phase 1.
-* [ ] Targeted tests, affected-module tests, and full regression tests pass.
-* [ ] Synthetic UI acceptance confirms rows and displayed WHERE conditions match.
-* [ ] Windows validation is not claimed unless actually executed on Windows 11.
-* [ ] `docs/decisions.md` explains implementation decisions and `docs/updates.md`
+* [x] Query Tab WHERE text is rendered from the same condition object as the query.
+* [x] Source SAS7BDAT/XPT files remain read-only and temporary result lifecycle is unchanged.
+* [x] Persisted Configuration JSON v1 remains unchanged.
+* [x] SAS Generator remains unchanged in Phase 1.
+* [x] Targeted tests, affected-module tests, and full regression tests pass.
+* [x] Synthetic Qt/offscreen tests confirm rows and displayed WHERE conditions match.
+* [x] Windows validation is not claimed unless actually executed on Windows 11.
+* [x] `docs/decisions.md` explains implementation decisions and `docs/updates.md`
   records what was actually implemented and validated.
 
 ## Plan confidence
@@ -569,4 +569,28 @@ type semantics; and the Worst Grade resolver consumes the scope from the same
 condition object. The implementation may choose equivalent frozen dataclasses, but
 must not reopen these boundaries without a new decision.
 
-This document is a plan only. No production code is changed by this planning update.
+This document began as a planning-only contract. The dated implementation record below
+supersedes that initial status without changing the approved business semantics.
+
+## Implementation status — 2026-12-12
+
+The approved Phase 1 implementation is complete for the standard AE Drill-down and
+Worst Grade resolver path. The new immutable condition model lives in
+`clinical_data_viewer/ae_table/conditions.py`; the Controller builds one condition per
+action and passes the same object to the SQLite renderer, Display renderer, and Worst
+Grade scope resolver. Compatibility wrappers remain available and delegate to the
+shared builder. No FilterEngine, persisted Configuration JSON v1, SAS Generator, or AE
+statistical rule was changed.
+
+Validation completed:
+
+* Focused condition, resolver, controller, architecture, AE Table, and Worst Grade
+  tests passed (24 tests in the focused follow-up run).
+* Full Viewer regression passed: 558 tests, 2 skipped, under Qt offscreen.
+* Ruff check, targeted Ruff format check, compileall, and `git diff --check` passed.
+* Repository-wide Ruff format check remains limited by pre-existing formatting drift in
+  unrelated files; no unrelated files were reformatted.
+
+Remaining acceptance:
+
+* Windows 11 manual validation has not been executed and is not claimed.
