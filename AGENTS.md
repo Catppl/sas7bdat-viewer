@@ -69,6 +69,136 @@ scripts/                              # Windows 构建和辅助脚本
 sidecars/p21-issue-explorer/          # 独立 P21 Issue Explorer side-car
 ```
 
+### 项目框架与目录职责
+
+项目采用“Qt UI → Controller → Python Reference Engine / Result Store → DatasetTab”的分层结构：
+
+```text
+用户操作
+  ↓
+clinical_data_viewer/ui
+  ↓
+clinical_data_viewer/controllers
+  ↓
+分析模块（configuration / engine / result_store / drilldown）
+  ↓
+SQLite 临时结果 + DatasetTab 分页展示
+  ↓
+可选的 SAS/R Code Generator（只生成和预览，不执行）
+```
+
+目录和文件职责如下：
+
+#### 根目录
+
+| 路径 | 职责 |
+| --- | --- |
+| `AGENTS.md` | 长期开发规则、架构边界、测试和交付要求。 |
+| `README.md` / `README.en.md` | 当前用户功能、使用方式和已知限制；不替代施工计划。 |
+| `run.py` | 源码模式下的应用启动入口。 |
+| `pyproject.toml` | Python 项目元数据、Ruff 和测试相关配置。 |
+| `requirements.txt` | 运行时 Python 依赖。 |
+| `requirements-build.txt` | Windows 构建和打包依赖。 |
+| `SASDataViewer.spec` | PyInstaller 的 Base Viewer 打包定义。 |
+| `assets/` | 应用图标和顶层打包资源。 |
+| `.github/workflows/` | GitHub Actions 自动构建、测试和候选发布流程。 |
+| `build/` / `dist/` | 本地构建中间产物和发布包；不可作为源码或业务逻辑的编辑位置。 |
+| `.venv/` | 本地 Python 虚拟环境；不提交、不修改其内部文件。 |
+| `sas7bdat_viewer.egg-info/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/` | 构建、缓存或解释器生成物；不作为实现源文件。 |
+
+#### `clinical_data_viewer/`
+
+基础 Viewer 的 Python 包。除明确标注为 Controller 或 UI 的代码外，优先将业务计算放在对应领域模块中。
+
+| 路径 | 职责 |
+| --- | --- |
+| `app.py`、`__main__.py` | Qt 应用初始化、设置/临时目录初始化和启动生命周期。 |
+| `ui/` | `MainWindow`、DatasetTab、AnalysisPanel、Builder、Dialog、Filter 控件和共享 UI 生命周期。UI 不实现统计计算。 |
+| `controllers/` | UI 与领域服务之间的流程协调、后台 Worker 提交、结果 Tab 路由和模块生命周期。`controllers/analysis/` 放置各分析模块 Controller。 |
+| `domain.py` | `DatasetHandle`、metadata、分页结果和其他跨模块领域数据结构。 |
+| `sas_reader.py` / `xpt_reader.py` | SAS7BDAT 和 XPT 的只读读取、metadata 解析和缓存准备。 |
+| `data_store.py` / `sqlite_access.py` | 临时 SQLite 数据集的读写、分页查询和安全访问。 |
+| `temp_manager.py` | 会话临时目录、数据副本、分析结果和清理生命周期。 |
+| `filter_engine.py` / `where_parser.py` / `filter_ast.py` | WHERE 解析、编译、AST 序列化和跨 Python/SAS 的 Filter contract。 |
+| `table_model.py` / `column_filters.py` / `filter_history.py` | Qt 表格分页模型、列过滤和过滤历史。 |
+| `csv_exporter.py` / `excel_exporter.py` / `workspace_metadata_exporter.py` | CSV、Excel 和 metadata/workspace 导出。 |
+| `settings.py` / `resources.py` / `shell_assets.py` | 用户设置、Qt 资源和 Shell Gallery 资源加载。 |
+| `sas_value_formatter.py` / `statistics.py` | SAS 值显示格式和共享统计辅助逻辑。 |
+| `windows_association.py` | Windows 文件关联检测和设置提示。 |
+
+#### `clinical_data_viewer` 分析模块
+
+每个 Table Builder/分析模块通常按相同边界组织：
+
+```text
+models.py          # 配置和结果领域模型
+configuration.py   # Configuration JSON contract
+engine.py          # Python Reference Engine
+result_store.py    # SQLite 结果写入、读取和生命周期
+drilldown.py       # 单元格/记录定位条件和 Query Result
+```
+
+| 路径 | 职责 |
+| --- | --- |
+| `ae_table/` | AE SOC/PT、Preferred Term 和 Worst Grade 表、distinct subject 统计、钻取和结果存储。 |
+| `baseline_characteristics/` | Baseline Characteristics 表、分类/连续变量统计和钻取。 |
+| `categorical/` | 通用 Categorical Table、Item/Level、分母策略和钻取。 |
+| `change_from_baseline/` | Change from Baseline 横向表及统计结果。 |
+| `efficacy_categorical/` | Efficacy Categorical Table 和分类分析模型。 |
+| `efficacy_continuous/` | Efficacy Continuous Table、summary/analysis 结果和模型计算。 |
+| `listing/` | Record-level Listing、表达式解析、可选 ADSL merge 和 PROC REPORT 代码生成输入。 |
+| `proc_means/` | Simple PROC MEANS Builder、统计量和横向结果。 |
+| `proc_means_vertical/` | 纵向 PROC MEANS Table Builder、long result 和 drill-down。 |
+| `rule_based/` | Rule-based Table、固定规则行和分母/百分比计算。 |
+| `shift_table/` | Shift from Baseline 一维/Two-Way 表、increase/decrease flag、矩阵和钻取。 |
+| `compare_engine/` | 两个数据集的比较、匹配、差异分组和比较结果。 |
+| `merge_datasets/` | Viewer 内 Merge Result 的数据模型、合并计算和结果存储。 |
+| `workspace/` | 工作区目录扫描、收藏夹和 workspace metadata。 |
+
+#### Code generation 与资源
+
+| 路径 | 职责 |
+| --- | --- |
+| `clinical_data_viewer/codegen/` | SAS/R Generator 的共享入口、配置适配和模板渲染。 |
+| `clinical_data_viewer/codegen/sas/` | Jinja2 SAS 模板和各 Table Builder 的 SAS 生成器。 |
+| `clinical_data_viewer/codegen/r/` | R 代码生成器及其模板（仅限已实现的模块）。 |
+| `clinical_data_viewer/assets/shells/` | 随应用打包的 Shell DOCX/PNG 同步资源；不是手工编辑源。 |
+| `docs/shells/` | Shell DOCX 的唯一手工编辑源，以及对应预览资源。 |
+
+#### P21 与其他集成
+
+| 路径 | 职责 |
+| --- | --- |
+| `clinical_data_viewer/integrations/p21/` | Base Viewer 与独立 P21 Issue Explorer 之间的 manifest、IPC、快照、结果定位和导出适配；保持 lazy loading。 |
+| `sidecars/p21-issue-explorer/` | 独立 P21 side-car 的源码、运行入口、协议和测试。它不是 Table Builder 业务模块。 |
+
+CDISC Rules Checker 已从当前 SASDataViewer 产品架构中退役，不应在当前源码、构建、运行时或现行 README 中重新加入 CDISC 功能依赖。历史 CDISC 施工文档只用于审计和迁移背景，不能作为当前实现入口。
+
+#### 测试、文档和验证数据
+
+| 路径 | 职责 |
+| --- | --- |
+| `tests/` | 基础 Viewer 的 unittest，包括领域 Engine、Configuration JSON、Controller、Qt UI smoke、Code Generator 和生命周期测试。 |
+| `tests/fixtures/` | 合成 fixture、SAS codegen JSON 和测试资源；不得放入真实临床数据。 |
+| `sidecars/p21-issue-explorer/tests/` | P21 side-car 的独立测试和 fixture。 |
+| `docs/table-shell-builder-codegen-gallery-execution-playbook.md` | Table Builder、JSON contract、Code Generator、Gallery 和验收的专项手册。 |
+| `docs/plans/` | 施工计划、设计决策、Bug 修复记录和迁移记录；历史文档必须按当前状态标记。 |
+| `docs/screenshots/` | README 和文档使用的 UI 截图。 |
+| `docs/windows-acceptance.md` | Windows 11 打包和人工验收标准。 |
+| `validation_data/etfl/` | ETFL validation corpus，包括 `adam/`、`metadata/` 和 `reference/`；用于验证，不是普通源数据目录。 |
+
+#### 构建与发布脚本
+
+| 路径 | 职责 |
+| --- | --- |
+| `scripts/build_windows.ps1` | 按 edition 构建单个 Windows 包并执行相应检查。 |
+| `scripts/build_windows_all.ps1` | 复用单包逻辑，一次构建 Base 和 P21 发行包。 |
+| `scripts/p21_bundle.py` | P21 bundle 的准备和完整性处理。 |
+| `scripts/verify_windows_bundle.py` | 通用 Windows bundle 卫生检查，阻止退役资源或错误 side-car 内容混入发行包。 |
+| `scripts/create_*_shell.py` | 从 Shell DOCX/模板生成预览资源；不应直接编辑生成的 PNG。 |
+
+修改某个目录前，先检查它所属的层级和生命周期。尤其不要把统计计算写入 UI，不要把结果写入源数据目录，也不要把构建产物当作源码修改。
+
 ## 4. Table Builder 开发
 
 涉及新增或修改以下功能时，必须先阅读：
