@@ -510,3 +510,43 @@
 * Production implementation: **not started**.
 * New tests: **not written or run**.
 * `git diff --check`: **passed**.
+
+## [2026-12-12 luna5.6 high] Table Builder artifact contract implementation
+
+### Updated
+
+* Added the shared `clinical_data_viewer.table_artifacts` bundle model,
+  envelope validation, atomic sibling writers, legacy-v1 loader, and runtime
+  assembler.
+* Updated AE, AE Worst Grade, Rule-Based, and Categorical configuration writers
+  and Engines to persist `*_config.json`, `*_input.json`, and required
+  `*_snapshot.json` artifacts linked by `contract_id` and per-run `run_id`.
+* Preserved configured AE row flags in config and moved only resolved hierarchy
+  and resolved treatment levels to snapshots; source and population metadata
+  remain isolated in input artifacts.
+* Added compatibility and generator round-trip regression coverage, including
+  valid empty snapshots and explicit missing/mismatched snapshot failures.
+* Added the shared artifact package to the project architecture notes in
+  `AGENTS.md`.
+
+### Why
+
+* The first implementation batch now enforces the approved persistence boundary
+  without turning Python Engine execution into a file-assembly workflow.
+* Shared assembly keeps persisted consumers compatible with the existing v1
+  runtime mapping while preventing config, concrete input metadata, and
+  runtime-resolved state from being mixed on disk.
+* Explicit required-empty snapshots preserve the distinction between a valid
+  run that resolved no values and a missing runtime artifact.
+
+### Status
+
+* Production implementation for the approved first batch: **complete**.
+* Focused first-batch tests: **41 passed**.
+* Full Viewer unittest suite: **591 passed, 6 skipped**.
+* Ruff check, compileall, and `git diff --check`: **passed**.
+* Repository-wide Ruff format check reports pre-existing formatting drift;
+  changed files are formatted except the unchanged baseline drift in
+  `ae_table/worst_grade_engine.py`.
+* Windows 11 packaging/acceptance, real clinical-data validation, and
+  large-dataset performance validation: **not run**.

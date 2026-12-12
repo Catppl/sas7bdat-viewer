@@ -365,6 +365,21 @@ This decision is limited to provenance display. It does not change Rule-Based
 statistics, effective-value snapshots, persisted JSON v1, SAS/R generation,
 FilterEngine, or generic Categorical semantics.
 
+### Table Builder artifact contract implementation — 2026-12-12 luna5.6 high
+
+The approved persistence boundary is now implemented for AE (including Worst
+Grade), Rule-Based, and Categorical results. Shared artifact mechanics own
+envelope validation, sibling-file naming, run/contract linkage, legacy-v1
+assembly, and required-empty snapshot semantics. Builder modules continue to
+own their business payloads; normal Python Engines remain outside the
+artifact-assembly path and persist artifacts only after calculation.
+
+This preserves the existing in-memory v1 contract for SAS/replay/validation
+consumers while separating reusable config, concrete input metadata, and
+runtime-resolved state on disk. No statistics, filter language, GUI, SAS/R
+output, or deferred Builder was changed. Windows and real clinical-data
+acceptance remain unverified.
+
 ### Implementation audit correction — 2026-12-12
 
 The effective-value snapshot boundary now rejects an active snapshot when the

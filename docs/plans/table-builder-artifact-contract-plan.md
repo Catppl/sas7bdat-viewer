@@ -834,3 +834,55 @@ Categorical consumer requires persisted resolved item levels.
 
 This task is documentation-only. Production code and tests are **not modified**
 and implementation/Windows acceptance have **not started**.
+
+### Implementation record — 2026-12-12 luna5.6 high
+
+The first implementation batch is complete for AE Table (including AE Worst
+Grade), Rule-Based Table, and Categorical Table. A shared
+`TableArtifactBundle` model and assembly layer now write sibling
+`*_config.json`, `*_input.json`, and required `*_snapshot.json` artifacts with
+validated artifact type, version, builder, contract ID, and run ID envelopes.
+
+Normal Python Engines still consume typed Config objects and DatasetHandles
+directly. They calculate and resolve runtime state first, then persist the
+split artifacts. Persisted-artifact loading reconstructs the complete legacy
+v1 in-memory mapping for generator/replay/validation consumers; no Engine or
+Generator independently opens three files.
+
+Standard AE configured `rows.include_any_ae` / `rows.any_ae_label` remain in
+config, while `resolved_hierarchy` and resolved treatment levels are snapshot
+state. The same ownership applies to AE Worst Grade configured shell/grade
+definitions versus runtime-resolved hierarchy. Rule-Based and Categorical
+resolved treatment levels are snapshot state, and source/population metadata
+remain isolated in the input artifact.
+
+Required snapshots are written even when their resolved collections are empty.
+The loader distinguishes valid empty snapshots, optional omitted snapshots,
+missing required snapshots, and malformed or mismatched artifacts. Existing
+mixed single-file v1 configuration files remain readable through the
+compatibility assembler without being rewritten.
+
+The implementation intentionally leaves calculation semantics, persisted v1
+business fields, Filter ASTs, GUI behavior, SAS/R generation, and non-first-
+batch Builders unchanged. `DatasetHandle.configuration_path` remains the
+config artifact locator and sibling files are resolved by the shared loader.
+
+### Implementation validation — 2026-12-12 luna5.6 high
+
+* Shared artifact, ownership, empty-snapshot, missing-snapshot, run-mismatch,
+  legacy-compatibility, and SAS-generator round-trip tests pass.
+* Focused first-batch configuration/engine tests: **41 passed**.
+* Full Viewer unittest suite: **591 passed, 6 skipped**. The test runner
+  reported `OK`; the surrounding zsh capture command returned non-zero only
+  because it attempted to assign the read-only shell variable `status` after
+  the successful test process.
+* `ruff check clinical_data_viewer tests run.py`: **passed**.
+* `python -m compileall -q clinical_data_viewer tests run.py`: **passed**.
+* `git diff --check`: **passed**.
+* `ruff format --check` for changed files passes except for the existing
+  formatting drift in `ae_table/worst_grade_engine.py`, which is unchanged
+  relative to the pre-implementation baseline; the repository-wide check also
+  reports the same pre-existing drift in unrelated files.
+
+Windows packaging, Windows 11 acceptance, real clinical-data validation, and
+large-dataset performance validation were not run in this environment.
