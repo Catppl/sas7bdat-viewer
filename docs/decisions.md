@@ -55,3 +55,24 @@ AE Cell / Drilldown Context
 * `docs/updates.md`：记录实际更新了什么、修改了哪些文件、执行了哪些测试和仍待完成的验收。
 
 这样可以避免只依赖 Git commit message，也避免把历史施工计划误当成当前实现状态。
+
+## Git push network path
+
+**Date:** 2026-12-12
+**Status:** Active.
+
+### Decision
+
+When the user explicitly requests a push, use a network path with direct external
+access to GitHub. If the default sandbox cannot resolve or reach `github.com`,
+request the required network permission and retry the same push command.
+
+### Why
+
+The previous push attempt failed because the default sandbox could not resolve
+`github.com`, while the same commit succeeded after using the permitted external
+network path. Recording this rule avoids treating a sandbox DNS limitation as a
+repository or Git configuration problem.
+
+The remote URL, TLS/security checks, and repository history must not be weakened or
+changed merely to work around the network boundary.

@@ -416,7 +416,8 @@ macOS 开发环境测试通过，不代表 Windows 实机验收通过。未经�
 3. 创建清晰的 Git commit，说明实际更新内容；
 4. 默认只保留本地 commit，不自动 push，避免无意触发 GitHub Actions；
 5. 只有用户明确要求时，才将指定 commit push 到对应远程分支；
-6. 在交付汇报中说明 commit、是否 push、测试和未完成验收状态。
+6. 用户明确要求 push 时，直接使用可访问 GitHub 的外网访问方式执行 `git push`；如果默认沙箱无法解析或访问 `github.com`，申请网络权限后重试同一推送，不修改远程地址、不绕过安全校验；
+7. 在交付汇报中说明 commit、是否 push、测试和未完成验收状态。
 
 以下情况不自动 commit：
 
