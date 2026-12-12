@@ -8,8 +8,8 @@
 ## 1. Goal
 
 Unify the business condition used by AE Table Drill-down so that actual filtering,
-read-only WHERE display, and future SAS condition generation are derived from one
-condition AST rather than separate parallel implementations.
+read-only WHERE display, and Worst Grade subject resolution are derived from one
+top-level condition object rather than separate parallel implementations.
 
 Current behavior:
 
@@ -22,10 +22,16 @@ Desired behavior:
 ```text
 AE Cell / Drilldown Context
         ↓
-AeDrilldownCondition AST
-        ├── SQLite renderer → SQL + bound parameters
-        ├── Display renderer → read-only user-facing WHERE
-        └── SAS renderer → SAS condition expression
+AeDrilldownCondition
+        ├── row_predicate
+        │       ↓
+        │   SQLite renderer → SQL + bound parameters
+        └── derived_subject_scope (optional)
+                ↓
+            Worst Grade resolver → eligible_subjects
+
+Display renderer consumes the complete AeDrilldownCondition and renders the
+row predicate plus, when present, a clearly labelled derived-scope description.
 ```
 
 The user-visible result must remain unchanged for existing AE Table Drill-downs,
@@ -68,7 +74,7 @@ source condition against its own SQLite schema.
 * Build numerator and denominator conditions from the existing AE config and cell map.
 * Render that representation to SQLite SQL plus bound parameters.
 * Render the same representation to user-readable WHERE text.
-* Define the renderer boundary needed for future SAS generation.
+* Define, but do not implement, the future SAS renderer boundary.
 * Cover standard AE SOC/PT and the existing Worst Grade semantic scope.
 * Preserve `build_cell_filter()` and `build_cell_where_text()` as compatibility entry points during migration.
 * Add unit, integration, controller, and regression tests.
@@ -82,7 +88,8 @@ source condition against its own SQLite schema.
 * Changing the AE Table Configuration JSON v1 schema in the first implementation phase.
 * Rewriting the entire global Filter AST or replacing the existing WHERE parser.
 * Implementing new Worst Grade statistical logic.
-* Executing SAS or changing SAS output datasets.
+* Implementing SAS Generator integration in Phase 1.
+* Changing the persisted Configuration JSON v1 contract.
 
 ## 4. Existing architecture and data flow
 
@@ -106,32 +113,63 @@ No source SAS7BDAT/XPT file is modified.
 
 ## 5. Proposed design
 
-### 5.1 Condition model
+### 5.1 Immutable top-level condition contract
 
-Add a focused AE condition module, preferably:
+Add a focused runtime module:
 
 ```text
 clinical_data_viewer/ae_table/conditions.py
 ```
 
-The implementation may use frozen dataclasses or an equivalent immutable structure.
-The model should distinguish semantic nodes from renderer-specific SQL strings.
-The minimum node set is:
+Use frozen dataclasses or an equivalent immutable representation. The top-level
+contract is explicitly not itself a Boolean predicate:
+
+```text
+AeDrilldownCondition(
+    row_predicate: ConditionNode,
+    derived_subject_scope: DerivedWorstGradeSubjectScope | None,
+)
+```
+
+`row_predicate` is the only part rendered to SQLite SQL. The optional
+`derived_subject_scope` is a parallel execution semantic specification consumed by
+the Worst Grade resolver. It is never a Boolean SQL node and never contains patient
+data.
+
+The minimum row-predicate node set is:
 
 ```text
 And(children)
 Or(children)
-SourceFilter(filter_ast, original_text)
-NotMissing(variable)
-Equals(variable, value)
+SourceFilter(original_text, compiled_filter)
+Missing(variable_ref)
+NotMissing(variable_ref)
+Equals(variable_ref, value)
 ```
 
-`SourceFilter` must retain the already validated existing Filter AST/original text;
-it must not require reparsing a renderer-generated SQL string. The existing global
-Filter parser and serializer remain the source for user-entered Dataset/Population
-WHERE expressions.
+`VariableRef` is an immutable value containing at least the canonical variable
+identifier and its validated kind (`character` or `numeric`):
 
-The builder should return a context-aware condition object:
+```text
+VariableRef(name, kind)
+```
+
+Renderers therefore do not re-query metadata or independently infer missing-value
+semantics. `Missing` renders character missing as `NULL OR ""` and numeric missing as
+`NULL`; `NotMissing` is the exact inverse used by the existing drill-down helpers.
+
+`SourceFilter` is an opaque compatibility leaf:
+
+```text
+SourceFilter(original_text, compiled_filter)
+```
+
+The `compiled_filter` is the existing `CompiledFilter(sql, parameters)` produced by
+`FilterEngine`; `original_text` is the existing Dataset/Population filter text. No
+renderer-generated SQL is parsed back into an AST, no second FilterEngine is created,
+and no global WHERE compiler is introduced.
+
+The builder contract is:
 
 ```text
 build_ae_drilldown_condition(
@@ -144,90 +182,133 @@ build_ae_drilldown_condition(
 ) -> AeDrilldownCondition
 ```
 
-It must select the Population Filter and Population Treatment variable only when
-the denominator uses Population N. For numerator and Same-universe denominator
-queries, it must use the AE Dataset Filter and AE Treatment variable.
+The cell is an input to this builder only. After the condition is built, execution
+must not reconstruct business semantics from the original cell.
 
-### 5.2 Hierarchy and missing-value semantics
+### 5.2 Row-predicate composition and preserved semantics
 
-The condition builder must preserve the current rules exactly:
+The builder must preserve current behavior exactly:
 
-* numerator cells may add SOC and/or PT conditions;
-* denominator cells must never add SOC/PT conditions;
-* `exclude` missing policy renders a normal equality only for an observed level;
-* `uncoded` with value `Uncoded` renders an OR condition matching missing values or
-  the literal `Uncoded` value;
-* character values are escaped with the existing project conventions;
-* numeric values remain numeric and must pass finite/type validation;
-* `USUBJID` non-missing remains part of every drill-down condition.
+* numerator cells may add Dataset Filter, `USUBJID` non-missing, Treatment, SOC,
+  and PT nodes as applicable;
+* same-universe denominators use the AE Dataset Filter, AE Treatment variable, and
+  subject non-missing, with no SOC/PT nodes;
+* Population denominators use the Population Filter, Population Treatment variable,
+  and subject non-missing, with no SOC/PT nodes;
+* Total and Any AE cells retain their existing treatment and hierarchy scope;
+* Population denominator composition must never access SOC/PT variables, including
+  when the Population fixture has no such columns.
+
+When a hierarchy missing policy is `uncoded` and the selected level is `Uncoded`,
+the row predicate must contain:
+
+```text
+Or(Missing(VariableRef(...)), Equals(VariableRef(...), "Uncoded"))
+```
+
+The `exclude` policy and observed hierarchy values retain the current equality and
+eligibility behavior. Character values, numeric values, finite-value validation,
+quoted values, Unicode values, and `USUBJID` non-missing semantics remain unchanged.
 
 ### 5.3 SQLite renderer
 
-Implement a renderer that returns the existing `sql, parameters` contract used by
-`CategoricalQueryBuilder` and `AeWorstGradeQueryBuilder`.
+The SQLite contract is unique and intentionally narrow:
+
+```text
+render_sqlite(condition.row_predicate) -> (sql, parameters)
+```
+
+An equivalent `render_sqlite(condition)` wrapper may internally read only
+`condition.row_predicate`, but its return value must still be exactly SQL plus bound
+parameters. It must not return resolver specifications. The renderer receives no
+`derived_subject_scope`; that scope is passed only to the Worst Grade resolver.
 
 Requirements:
 
-* use `quote_identifier()` and bound parameters;
-* never concatenate user values into SQL;
-* preserve current clause semantics and row counts;
-* preserve the current target selection between ADAE and ADSL;
-* keep the compatibility wrapper:
+* use `quote_identifier()` for identifiers;
+* use bound parameters for all values;
+* reuse `SourceFilter.compiled_filter.sql` and `.parameters` directly;
+* preserve existing target selection, query shape, and row counts;
+* do not load the full source dataset into Python to create a predicate.
 
-```python
-def build_cell_filter(...):
-    condition = build_ae_drilldown_condition(...)
-    return render_sqlite(condition)
-```
+`build_cell_filter()` remains a compatibility wrapper that builds one condition and
+renders its `row_predicate`. It is not the Controller's new main path.
 
 ### 5.4 Display renderer
 
-Implement a renderer that converts the same condition tree to the existing readable
-WHERE style, for example:
+The Display renderer consumes the complete top-level object:
 
 ```text
-(SAFFL = "Y") and not missing(USUBJID) and TRT01A = "A"
+render_display(condition) -> readable WHERE/provenance text
 ```
 
-The Query Tab continues to call `set_where_display()` and remains read-only. The
-display renderer must not independently decide which business clauses exist.
+It renders `condition.row_predicate` using `VariableRef` semantics and
+`SourceFilter.original_text`, then appends a clearly labelled derived-scope
+description when `condition.derived_subject_scope` is present. It must not parse SQL,
+re-read the cell label, or independently reconstruct Worst Grade scope. The Query Tab
+continues to call `set_where_display()` and remains read-only.
 
-### 5.5 SAS renderer boundary
+### 5.5 Worst Grade derived subject scope and resolver
 
-Define a SAS renderer over the same semantic nodes. It should reuse the existing
-serialized Filter AST and `clinical_data_viewer/codegen/sas/filter_renderer.py`
-where possible, while applying SAS identifier/value escaping through existing helpers.
-
-The first implementation may keep the existing AE SAS Generator output unchanged if
-the condition AST is not yet part of the persisted generator contract. If the SAS
-renderer is enabled in the same phase, generated SAS must be compared against the
-existing JSON Filter AST behavior and the existing codegen tests must be extended.
-
-No new SAS statistical logic may be introduced by this refactor.
-
-### 5.6 Worst Grade derived scope
-
-Worst Grade Drill-down is not always a simple row predicate: record-level output may
-include all eligible records for subjects whose derived worst-grade scope matches a
-cell. The unified model must represent this semantically rather than pretending it is
-only `grade = ...`.
-
-Recommended representation:
+Worst Grade record drill-down has a source row predicate plus a derived contributing-
+subject scope. The top-level scope specification is:
 
 ```text
 DerivedWorstGradeSubjectScope(
     scope_type,
     rule_type,
     rule_rank,
-    contributing_subjects / resolver reference
+    treatment,
+    soc,
+    pt,
 )
 ```
 
-The SQLite renderer may continue to use the current materialized eligible-subject
-set and query-builder post-filter. The Display renderer must show the source scope
-conditions plus a clear derived-scope description, not a misleading executable
-predicate. The SAS renderer must remain a future extension until the Worst Grade
-business contract and SAS derivation are approved.
+It may include additional stable semantic fields required by the existing resolver,
+but it must never contain `frozenset[USUBJID]`, a list of subject IDs, resolved rows,
+or other patient-level data.
+
+All current `_eligible_hierarchy_clauses()` SOC/PT non-missing conditions remain in
+`AeDrilldownCondition.row_predicate`, selected by the existing `rule_type`,
+`scope_type`, `row_type`, and missing-policy rules. They must not be hidden inside
+the derived scope.
+
+The runtime data flow is:
+
+```text
+cell + config
+      ↓
+build_ae_drilldown_condition()
+      ↓
+AeDrilldownCondition
+      ├── row_predicate → SQLite renderer → SQL + parameters
+      ├── complete condition → Display renderer → WHERE + scope description
+      └── derived_subject_scope → Worst Grade resolver → eligible_subjects
+```
+
+The resolver must consume the `DerivedWorstGradeSubjectScope` from this exact
+condition object. It must not accept the original cell as the source of scope
+semantics or independently reconstruct `scope_type`, `rule_type`, `rule_rank`,
+Treatment, SOC, or PT. Existing result data such as
+`ae_worst_grade_subject_scope` remains the runtime source used to resolve the
+patient-level `eligible_subjects` set.
+
+### 5.6 SAS boundary
+
+Phase 1 has a fixed boundary:
+
+```text
+SQLite renderer                 IMPLEMENT
+Display renderer                IMPLEMENT
+Worst Grade resolver integration IMPLEMENT
+SAS Generator integration       NOT IMPLEMENTED
+Persisted JSON contract         NOT CHANGED
+```
+
+The existing `clinical_data_viewer/codegen/sas/filter_renderer.py` may be referenced
+for a future adapter design, but `clinical_data_viewer/codegen/sas/ae_table_generator.py`
+and generated SAS output must remain unchanged in this phase. There is no
+implementation-time decision gate for enabling SAS rendering.
 
 ## 6. UI behavior
 
@@ -297,20 +378,21 @@ must not silently fall back to an unfiltered query.
 
 ### SAS boundary
 
-* `clinical_data_viewer/codegen/sas/filter_renderer.py` — reuse or extend only if
-  the shared condition AST needs a SAS rendering adapter.
-* `clinical_data_viewer/codegen/sas/ae_table_generator.py` — only if the approved
-  implementation phase connects the new renderer to AE SAS generation; preserve
-  existing output contract otherwise.
+* `clinical_data_viewer/codegen/sas/filter_renderer.py` — reference only for a
+  future adapter design; no Phase 1 implementation change.
+* `clinical_data_viewer/codegen/sas/ae_table_generator.py` — explicitly unchanged
+  in Phase 1; its persisted JSON contract and generated SAS output are regression
+  boundaries.
 
 ### Tests
 
-* `tests/test_ae_table.py` — SQL/display parity, denominator, missing-value and
-  row-scope regressions.
-* `tests/test_analysis_controller.py` — Query Tab receives the renderer output.
-* New `tests/test_ae_drilldown_conditions.py` — condition-tree and renderer unit
-  tests, if the new module warrants isolated coverage.
-* `tests/test_ae_table_sas_codegen.py` — only if SAS rendering changes.
+* `tests/test_ae_table.py` — SQL/display, denominator, missing-value, and row-scope
+  regressions.
+* `tests/test_analysis_controller.py` — one-build-per-click and Query Tab display.
+* New `tests/test_ae_drilldown_conditions.py` — condition-tree, renderer, and
+  Worst Grade scope resolver unit tests.
+* Existing AE SAS codegen tests — regression only; no new SAS renderer tests in
+  Phase 1 because SAS integration is out of scope.
 
 ### Documentation
 
@@ -321,53 +403,67 @@ must not silently fall back to an unfiltered query.
 
 ## 10. Testing strategy
 
-### Unit tests
+Tests must not use one renderer as the oracle for another. Expected semantic trees,
+SQL/parameters, displayed text, and row/subject sets must be independently defined.
 
-Test that one condition AST renders consistently to:
+### A. Condition-builder unit tests
 
-1. SQLite SQL and parameters;
-2. readable WHERE text;
-3. SAS expression, when that renderer is enabled.
+Assert the complete `AeDrilldownCondition`:
 
-Required cases include:
+```text
+AeDrilldownCondition
+├── expected row_predicate
+└── expected derived_subject_scope (optional)
+```
 
-* Any AE, SOC, PT, treatment-specific and Total cells;
-* numerator versus Same-universe denominator;
-* Population N with a different ADSL Treatment variable;
-* Dataset Filter and Population Filter independence;
-* `exclude` and `uncoded` policies;
-* quoted, Unicode and numeric values;
-* subject non-missing behavior;
-* no SOC/PT added to denominator conditions;
-* Worst Grade derived scope metadata.
+Cover Any AE, SOC, PT, treatment-specific and Total cells; numerator,
+same-universe denominator, and Population denominator; Dataset/Population filters;
+empty filters; `exclude` and `uncoded`; mixed missing policy; numeric, quoted and
+Unicode values; `USUBJID` non-missing; and Worst Grade hierarchy eligibility plus
+derived scope.
 
-### Integration tests
+### B. SQLite renderer tests
 
-Using synthetic ADAE/ADSL SQLite fixtures:
+Test explicitly constructed row-predicate trees independently for SQL and parameters,
+then execute them against synthetic ADAE/ADSL SQLite fixtures. Compare returned rows
+and subjects against independently authored expected sets. Population fixtures must
+omit SOC/PT columns. Verify all user values remain bound parameters.
 
-* execute the rendered SQL through the existing query builder;
-* compare returned rows/subjects with the pre-refactor expected result;
-* verify the displayed WHERE is generated from the same condition object;
-* verify the result remains a temporary Query Tab and source data is unchanged.
+### C. Display renderer and Worst Grade resolver tests
 
-### Regression tests
+Display tests receive a complete `AeDrilldownCondition` directly and assert the real
+row WHERE plus the derived-scope description, especially `Uncoded`, Population
+denominator, and Worst Grade. Resolver tests receive a directly constructed
+`DerivedWorstGradeSubjectScope`, not an original cell, and assert expected
+`eligible_subjects` from synthetic `ae_worst_grade_subject_scope` data.
 
-Keep all existing AE Table, Worst Grade, Configuration JSON, SAS codegen and
-Controller tests. Add a regression test that fails if a future change modifies the
-SQL renderer without changing the display renderer contract (or vice versa).
+### D. Controller and pre-refactor regression tests
+
+Controller integration tests prove one condition object per drill-down action, that
+the same object feeds SQLite, Display, and the runtime scope resolver, and that
+`set_where_display()` remains read-only. Preserve async worker, stale-tab,
+cancellation, query failure, zero-result, and temporary cleanup behavior. Keep
+existing AE, Worst Grade, Configuration JSON, SAS codegen, and Controller tests, and
+compare representative pre-refactor row/subject expectations for both standard AE
+and Worst Grade drill-downs.
 
 ## 11. Validation strategy
 
 The implementation phase must run, in order:
 
-1. focused condition and AE Drill-down tests;
-2. AE Table, Worst Grade, Controller, and SAS codegen tests;
-3. `ruff check`, `ruff format --check`, and `compileall` for changed files;
-4. the full Viewer unittest suite;
-5. a Qt offscreen synthetic UI flow covering numerator and Population denominator
-   Drill-down;
-6. if SAS rendering changes, generated-code inspection and real SAS validation in
-   the approved Windows environment.
+1. condition-builder, SQLite renderer, Display renderer, and Worst Grade resolver
+   tests;
+2. AE Drill-down, Worst Grade, and Controller tests;
+3. Configuration JSON and existing SAS codegen regression tests;
+4. `ruff check`, `ruff format --check`, and `compileall` for changed files;
+5. the full Viewer unittest suite;
+6. a Qt offscreen synthetic flow covering standard numerator, numerator subjects,
+   same-universe denominator, Population denominator, and Worst Grade derived scope.
+
+No new real SAS execution is required by this phase because SAS Generator
+integration is explicitly not implemented. Existing SAS codegen regression must
+remain passing. Windows manual acceptance is `NOT RUN` unless it is actually
+executed on Windows 11.
 
 The following evidence categories must remain separate:
 
@@ -392,34 +488,54 @@ The following evidence categories must remain separate:
 
 | Risk | Mitigation |
 | --- | --- |
-| SQL and display semantics still diverge | Both compatibility functions delegate to one condition builder; parity tests compare all renderers. |
-| Existing Filter AST cannot represent a new node | Keep user Filter AST separate from AE semantic nodes and add explicit renderer adapters. |
-| Worst Grade records are incorrectly reduced to grade-matching rows | Use a semantic derived-subject-scope node and preserve the current eligible-subject resolver. |
+| SQL and display semantics still diverge | One `AeDrilldownCondition` contains `row_predicate`; SQLite and Display consume that same object. |
+| Existing Filter AST cannot represent a new node | Keep `SourceFilter(original_text, compiled_filter)` opaque and separate from AE semantic nodes. |
+| Worst Grade records are incorrectly reduced to grade-matching rows | Keep `derived_subject_scope` parallel to the row predicate and let the resolver consume that specification. |
+| Worst Grade resolver reconstructs scope from the cell | Pass only `condition.derived_subject_scope` to the resolver in the new Controller path; test resolver input directly. |
+| Patient-level identifiers leak into the AST | Restrict the scope object to stable semantic fields; resolve `eligible_subjects` only at runtime. |
 | Population denominator accidentally receives SOC/PT | Build denominator context explicitly and test against an ADSL schema without SOC/PT. |
 | Query Tab tries to reapply source predicates | Keep `set_where_display()` read-only and test the result-tab lifecycle. |
-| Codegen output changes unexpectedly | Keep SAS renderer behind an explicit phase gate and compare generated programs before enabling it. |
+| Codegen output changes unexpectedly | Keep SAS Generator and persisted Configuration JSON explicitly unchanged; run existing codegen regressions. |
 | Large conditions or repeated rendering affect responsiveness | Construct once, render cheaply, and keep background query execution unchanged. |
 
 ## 14. Implementation order
 
 1. Confirm this plan and the `docs/decisions.md` entry.
-2. Add the internal condition model and explicit semantic node contract.
-3. Implement the SQLite renderer and migrate `build_cell_filter()` to delegate to it.
-4. Implement the Display renderer and migrate `build_cell_where_text()` to delegate to it.
-5. Integrate standard AE Controller Drill-down and preserve Query Tab behavior.
-6. Integrate Worst Grade derived-scope semantics without changing subject selection.
-7. Add focused parity, edge-case, integration, and Controller regression tests.
-8. Decide whether the SAS renderer is enabled in this phase; if yes, integrate it
-   through the existing SAS filter renderer and extend codegen tests.
-9. Run targeted and full regression checks.
-10. Perform synthetic UI acceptance and, only if applicable, Windows/real-SAS validation.
-11. Update README, `docs/decisions.md`, and `docs/updates.md` with actual results,
-    deviations, and remaining validation.
+2. Add the immutable `VariableRef`, row-predicate nodes, `DerivedWorstGradeSubjectScope`,
+   and top-level `AeDrilldownCondition` contract.
+3. Implement the builder so it composes existing `CompiledFilter` leaves and all
+   current hierarchy eligibility clauses without changing business rules.
+4. Implement the SQLite renderer for `condition.row_predicate` only, preserving the
+   `(sql, parameters)` contract.
+5. Implement the Display renderer for the complete condition and its optional scope
+   description; migrate compatibility wrappers to delegate to the shared builder.
+6. Integrate the Controller so one action builds one condition, then passes its row
+   predicate to SQLite, the complete object to Display, and its derived scope to the
+   Worst Grade resolver.
+7. Update the resolver to consume `DerivedWorstGradeSubjectScope` directly, without
+   reconstructing semantics from the original cell.
+8. Add the layered builder, renderer, resolver, Controller, and regression tests.
+9. Run targeted checks, affected-module checks, lint/format/compileall, full tests,
+   and the Qt offscreen synthetic flow.
+10. Update README, `docs/decisions.md`, and `docs/updates.md` with actual results,
+    deviations, and remaining validation. Do not change SAS Generator integration.
 
 ## 15. Acceptance criteria
 
-* [ ] `build_cell_filter()` and `build_cell_where_text()` delegate to one shared
-  AE Drill-down condition builder.
+* [ ] `AeDrilldownCondition` explicitly separates `row_predicate` and optional
+  `derived_subject_scope`.
+* [ ] Row-predicate nodes carry sufficient `VariableRef` identifier/type metadata
+  for renderer semantics.
+* [ ] The Controller builds exactly one `AeDrilldownCondition` per action.
+* [ ] SQLite consumes only `condition.row_predicate` and returns only SQL plus
+  bound parameters.
+* [ ] Display consumes the same complete condition object.
+* [ ] Worst Grade resolver consumes `condition.derived_subject_scope` and does not
+  independently reconstruct scope semantics from the original cell.
+* [ ] Actual contributing subject IDs remain runtime artifacts and are never stored
+  in the condition AST.
+* [ ] `build_cell_filter()` and `build_cell_where_text()` remain compatibility
+  wrappers that delegate to one shared builder.
 * [ ] Numerator and denominator conditions preserve current row-level semantics.
 * [ ] Population N conditions use Population Filter/Treatment and never add SOC/PT.
 * [ ] `Uncoded`, Unicode, quoted, numeric, missing-subject and empty-filter cases
@@ -427,13 +543,17 @@ The following evidence categories must remain separate:
 * [ ] Standard AE Drill-down rows are unchanged before and after the refactor.
 * [ ] Worst Grade derived-subject behavior remains unchanged and is represented
   explicitly rather than flattened into an incorrect row predicate.
+* [ ] Existing Worst Grade hierarchy eligibility clauses remain part of the row
+  predicate.
+* [ ] `SourceFilter` reuses `CompiledFilter` plus original text; no duplicate
+  FilterEngine or WHERE compiler is introduced.
 * [ ] Query Tab WHERE text is rendered from the same condition object as the query.
-* [ ] SAS rendering, if enabled, consumes the same condition source and has
-  dedicated codegen tests.
 * [ ] Source SAS7BDAT/XPT files remain read-only and temporary result lifecycle is unchanged.
+* [ ] Persisted Configuration JSON v1 remains unchanged.
+* [ ] SAS Generator remains unchanged in Phase 1.
 * [ ] Targeted tests, affected-module tests, and full regression tests pass.
 * [ ] Synthetic UI acceptance confirms rows and displayed WHERE conditions match.
-* [ ] No real SAS or Windows acceptance is claimed without executing those checks.
+* [ ] Windows validation is not claimed unless actually executed on Windows 11.
 * [ ] `docs/decisions.md` explains implementation decisions and `docs/updates.md`
   records what was actually implemented and validated.
 
@@ -443,173 +563,10 @@ The following evidence categories must remain separate:
 `build_cell_where_text()`, Controller flow, query builders, Filter AST, SAS Filter
 renderer, and related tests were inspected directly.
 
-**Open implementation detail:** the exact internal representation for Worst Grade's
-derived subject scope must be finalized before coding, because record-level output
-is intentionally broader than a simple grade predicate. This plan requires that
-semantic distinction to remain explicit and testable.
+**Implementation contract finalized:** the top-level condition separates row
+predicate from optional derived subject scope; `VariableRef` carries identifier and
+type semantics; and the Worst Grade resolver consumes the scope from the same
+condition object. The implementation may choose equivalent frozen dataclasses, but
+must not reopen these boundaries without a new decision.
 
 This document is a plan only. No production code is changed by this planning update.
-
-## Implementation guardrails amendment — 2026-12-12
-
-This amendment is the current implementation contract for the next phase. It
-clarifies the approved plan without starting implementation. If an earlier section
-conflicts with this amendment, this amendment takes precedence.
-
-### 1. SourceFilter boundary
-
-Phase 1 must not redesign the global FilterEngine, the global WHERE parser, or the
-existing Filter AST compiler. The runtime `AeTableConfig` currently carries:
-
-* `dataset_filter: CompiledFilter` and `dataset_filter_text`;
-* `population_filter: CompiledFilter` and `population_filter_text`.
-
-`SourceFilter` therefore remains an opaque semantic leaf containing the existing
-compiled filter and its original text:
-
-```text
-SourceFilter(original_text, compiled_filter)
-```
-
-The condition builder decides whether the Dataset or Population filter applies.
-The SQLite renderer reuses `CompiledFilter.sql` and its bound parameters. The
-Display renderer uses `original_text`. No renderer-generated SQL may be parsed back
-into a second AST, and no duplicate global filter compiler may be introduced.
-
-### 2. Condition model and one-build-per-click
-
-The focused AE module must expose an immutable semantic condition model containing,
-at minimum:
-
-```text
-And
-Or
-SourceFilter
-NotMissing
-Missing
-Equals
-DerivedWorstGradeSubjectScope
-```
-
-`Missing` is required to express the existing `Uncoded` missing-or-literal rule.
-Ordinary nodes describe business semantics, not renderer-specific SQL strings.
-
-For every Controller drill-down action, the main path must be:
-
-```text
-condition = build_ae_drilldown_condition(...)
-where_sql, parameters = render_sqlite(condition)
-where_text = render_display(condition)
-```
-
-The Controller must not call two compatibility wrappers that each build a new
-condition. `build_cell_filter()` and `build_cell_where_text()` may remain for old
-callers and tests, but both must delegate to the shared builder.
-
-### 3. Preserved ordinary AE semantics
-
-The implementation must preserve existing results for:
-
-* Dataset and Population filters;
-* `USUBJID` non-missing;
-* treatment conditions;
-* SOC/PT conditions;
-* `Uncoded` missing-or-literal behavior;
-* numerator, same-universe denominator, and Population denominator scope;
-* Total and Any AE behavior.
-
-Numerator conditions may include Dataset Filter, subject non-missing, Treatment,
-SOC and PT. Same-universe denominator conditions use the AE Dataset Filter and AE
-Treatment variable, subject non-missing, and never add SOC/PT. Population
-denominator conditions use the Population Filter and Population Treatment variable,
-subject non-missing, and never access SOC/PT. Population fixtures must include a
-schema without SOC/PT to prove this boundary.
-
-### 4. Uncoded and renderer contracts
-
-When a SOC or PT missing policy is `uncoded` and the selected level is `Uncoded`,
-the semantic tree must express:
-
-```text
-Missing(variable) OR Equals(variable, "Uncoded")
-```
-
-The SQLite renderer must use `quote_identifier()` and bound parameters. The Display
-renderer must express the same meaning without reverse-engineering generated SQL or
-re-reading cell labels. It must remain presentation-only, and the Query Tab must
-remain read-only provenance display.
-
-### 5. Worst Grade scope boundary
-
-Worst Grade must preserve both layers of the current behavior:
-
-```text
-source row predicate
-        +
-derived contributing-subject scope
-```
-
-The semantic tree must include a resolver specification such as:
-
-```text
-DerivedWorstGradeSubjectScope(
-    scope_type, rule_type, rule_rank, treatment, soc, pt
-)
-```
-
-It must not contain a `frozenset` or any other patient-level subject identifiers.
-The runtime resolver continues to produce `eligible_subjects` from the existing
-result data. The condition must also include all current hierarchy eligibility
-clauses from `_eligible_hierarchy_clauses()`, including SOC/PT non-missing rules
-selected by `rule_type`, `scope_type`, and `row_type`.
-
-The SQLite renderer may omit the semantic derived node from the row predicate while
-returning its resolver specification to the existing runtime resolver. The Display
-renderer may show the real source predicate plus a clearly labelled derived-scope
-description. It must not present the derived scope as an equivalent single
-executable `GRADE = ...` WHERE clause.
-
-### 6. SAS boundary
-
-SAS Generator integration is explicitly out of scope for Phase 1. The persisted
-Configuration JSON contract and `clinical_data_viewer/codegen/sas/ae_table_generator.py`
-must remain unchanged. A future SAS renderer interface may be documented or
-designed, and the existing `sas/filter_renderer.py` may be referenced, but no SAS
-code-generation behavior is to be enabled by this phase.
-
-### 7. Test and validation contract
-
-Tests must be layered and must not use one renderer as the oracle for another:
-
-1. Condition-builder tests assert the expected semantic tree for Any AE, SOC, PT,
-   treatment, Total, numerator, both denominator types, filters, missing policies,
-   numeric/quoted/Unicode values, subject non-missing, and Worst Grade scope.
-2. SQLite-renderer tests assert SQL and parameters independently, execute them
-   against synthetic ADAE/ADSL fixtures, and compare to independently defined
-   expected rows/subjects.
-3. Display-renderer tests assert human-readable text independently, especially
-   Uncoded, Population denominator, and derived Worst Grade scope descriptions.
-4. Pre-refactor regression tests prove standard AE and Worst Grade rows/subjects
-   are unchanged.
-5. Controller integration tests prove one condition build per action, both
-   renderers consume that object, `set_where_display()` remains read-only, and
-   async, stale-tab, cancellation, failure, zero-result, and temporary cleanup
-   behavior remain intact.
-
-Validation order is focused condition tests, AE/Worst Grade tests, Controller tests,
-AE/configuration/SAS-codegen regression tests, Ruff/format/compileall, full Viewer
-tests, and a Qt offscreen synthetic flow covering standard numerator, numerator
-subjects, same-universe denominator, Population denominator, and Worst Grade.
-Windows acceptance remains `NOT RUN` unless it is actually executed on Windows 11.
-
-### 8. Implementation scope and final report
-
-Do not redesign the AE Table Builder, change statistical definitions, change the
-configuration schema, replace the global WHERE parser, persist patient IDs in the
-AST, rewrite Worst Grade statistical logic, or silently alter UI behavior.
-
-After implementation, the report must identify changed files, final condition model,
-SourceFilter reuse, Controller one-build behavior, Worst Grade resolver separation,
-renderer consistency, unchanged SAS Generator status, tests and results, Qt/Windows
-validation status, deviations, and remaining limitations. This amendment itself is
-planning-only; no production code or tests are changed by this update.

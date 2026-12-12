@@ -49,3 +49,25 @@
 * 本次仅更新计划和决定记录。
 * 未修改 AE Drill-down、Worst Grade、Controller、FilterEngine、SAS Generator 或测试代码。
 * 未执行实现测试；待用户确认后再开始代码施工。
+
+## [2026-12-12 luna5.6 high] AE Drill-down AST implementation contract finalized
+
+### Updated
+
+* 将 `docs/plans/ae-drilldown-condition-ast-plan.md` 的最终 contract 合并回主章节，
+  删除旧正文与 amendment 之间的重复和冲突描述。
+* 明确 `AeDrilldownCondition` 由 `row_predicate` 和可选
+  `derived_subject_scope` 组成；引入 `VariableRef(name, kind)` 作为 renderer
+  所需的变量语义载体。
+* 明确 SQLite 只渲染 `row_predicate` 并返回 `(sql, parameters)`；Display 使用
+  完整 condition；Worst Grade resolver 直接消费同一 condition 的 scope。
+* 明确 `SourceFilter(original_text, compiled_filter)`、无患者 ID AST、Worst Grade
+  hierarchy eligibility、Phase 1 不接入 SAS Generator 和不变更 JSON v1。
+* 同步修正 `docs/decisions.md` 中现有 AE Drill-down decision，避免新增重复 decision
+  section。
+
+### Status
+
+* 本次仅完成计划和决定文档整理。
+* 未修改生产 Python、测试代码、FilterEngine、SAS Generator 或 persisted JSON。
+* 未执行功能测试；实现尚未开始。

@@ -9,24 +9,37 @@
 
 ### Decision
 
-AE Table Drill-down 后续统一使用一个条件 AST/表达式树作为唯一业务条件来源，并由不同 renderer 分别生成：
+AE Table Drill-down 后续统一使用一个顶层 `AeDrilldownCondition` 作为唯一业务
+条件来源。它明确分离真实行条件和 Worst Grade 派生 subject scope：
 
 ```text
 AE Cell / Drilldown Context
         ↓
-统一 Condition AST
-        ├── SQLite Renderer → SQL + parameters
-        ├── Display Renderer → 用户可读 WHERE
-        └── SAS Renderer → SAS WHERE / SAS 条件表达式
+AeDrilldownCondition
+        ├── row_predicate → SQLite Renderer → SQL + parameters
+        ├── whole condition → Display Renderer → 用户可读 WHERE + scope description
+        └── derived_subject_scope → Worst Grade Resolver → eligible_subjects
 ```
 
-`build_cell_filter()` 和 `build_cell_where_text()` 保留为兼容入口，但不再分别维护业务条件；两者都必须委托给同一个 condition builder。
+`row_predicate` 是唯一可渲染为 SQLite Boolean 条件的树，节点使用带名称和
+类型的 immutable `VariableRef`。最低节点为 `And`、`Or`、`SourceFilter`、
+`Missing`、`NotMissing` 和 `Equals`。
+
+`SourceFilter(original_text, compiled_filter)` 复用现有
+`CompiledFilter(sql, parameters)` 和原始文本，不重写 FilterEngine、WHERE
+parser 或 global Filter AST compiler。`build_cell_filter()` 和
+`build_cell_where_text()` 保留为兼容入口，但都委托同一个 condition builder。
+
+Controller 每次 drill-down 只构造一个 condition；SQLite 只消费
+`condition.row_predicate`，Display 消费完整 condition，Worst Grade resolver
+消费同一 condition 的 `derived_subject_scope`。
 
 ### Why
 
 当前实际查询使用 `build_cell_filter()`，Query Tab 的 WHERE 展示使用 `build_cell_where_text()`。两者现在逻辑一致，但属于并行实现。后续只修改其中一套时，可能出现实际筛选条件已经改变，而界面显示或未来 SAS 代码没有同步的风险。
 
-统一条件来源可以让 Python 查询、用户可读 WHERE、未来 SAS code generation 使用相同的业务语义，并让测试直接验证多个 renderer 的一致性。
+统一条件来源可以让实际查询、用户可读 WHERE 和 Worst Grade subject resolution
+使用相同的业务语义，同时避免引入第二套全局 WHERE compiler。
 
 ### Required semantic coverage
 
@@ -38,11 +51,17 @@ AE Cell / Drilldown Context
 * SOC/PT 条件；
 * `Uncoded` 的 missing-or-literal 逻辑；
 * denominator 与 numerator 的不同条件范围；
-* Worst Grade 的派生 subject-scope 条件。
+* Worst Grade 的 row-level hierarchy eligibility；
+* `DerivedWorstGradeSubjectScope` 的 resolver specification。
 
 ### Boundary
 
-本决定只批准下一阶段的设计和实施方向。本次不修改 AE Engine、Drill-down、Controller、SAS Generator 或 JSON contract。实现必须先遵守对应施工计划，并在 `docs/updates.md` 中记录实际完成状态。
+本决定只批准下一阶段的设计和实施方向。本次不修改 AE Engine、Drill-down、
+Controller、SAS Generator 或 JSON contract。Phase 1 实现 SQLite renderer、
+Display renderer 和 Worst Grade resolver integration；SAS Generator integration
+不实现，persisted Configuration JSON v1 不变。AST 不得保存患者级 subject IDs，
+resolver 必须直接消费 `condition.derived_subject_scope`，不得从原始 cell 重新推导。
+实现必须先遵守对应施工计划，并在 `docs/updates.md` 中记录实际完成状态。
 
 ## Documentation decision log policy
 
@@ -76,29 +95,3 @@ repository or Git configuration problem.
 
 The remote URL, TLS/security checks, and repository history must not be weakened or
 changed merely to work around the network boundary.
-
-## AE Drill-down implementation boundary amendment
-
-**Date:** 2026-12-12
-**Status:** Approved for planning; implementation not started.
-
-### Decision
-
-The next AE Drill-down phase is a targeted semantic de-duplication refactor. It
-must reuse the existing compiled `FilterEngine` results as opaque `SourceFilter`
-leaves, build one immutable condition object per Controller action, and render that
-object to SQLite and Display outputs. Phase 1 must not change the global filter
-engine, persisted configuration contract, or SAS Generator.
-
-Worst Grade derived subject selection remains a runtime resolver concern. The AST
-may contain only a resolver specification and hierarchy eligibility semantics, never
-patient-level subject identifiers.
-
-### Why
-
-The risk being addressed is semantic drift between actual query filtering and
-displayed WHERE provenance. Reusing the existing compiled filters avoids creating a
-second global WHERE implementation, while the one-build-per-click rule guarantees
-that SQLite execution and display rendering share the same AE business composition.
-Keeping SAS and persisted JSON outside Phase 1 limits the change to the approved
-runtime drill-down boundary and protects existing code generation behavior.
