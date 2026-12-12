@@ -196,3 +196,23 @@ PROC MEANS 只拥有自己的小型 predicate model，不直接 import
 `ae_table.conditions`，不移动 AE primitive，不建立 global shared AST。Phase A
 仍只做 semantic de-duplication；Phase B 才冻结 effective values 并验证普通与
 Vertical（source/population 分离）的 reproducibility。
+
+### Query Tab materialization and snapshot ownership refinement — 2026-12-12
+
+The current PROC MEANS Query Tab contract is executable: `MainWindow` compiles the
+displayed WHERE through `FilterEngine` and applies it to the materialized Query
+result. Therefore Phase B must materialize effective values for variables covered by
+the result-owned overlay before that WHERE is applied. Non-overridden columns remain
+raw; the source SAS file and raw SQLite cache remain unchanged. This keeps statistics
+values, selected source rows, materialized Query values, and executable WHERE
+semantics aligned.
+
+`ExecutionSnapshot` belongs to the completed `ProcMeansResultContext`, not to an
+individual `ProcMeansDrilldownCondition`. All cells from one result share that
+snapshot. The Vertical result context owns isolated source and optional population
+snapshots, and a dataset-identity mismatch must fail explicitly.
+
+The snapshot is created before result completion, retained on success, and cleaned
+on failure, cancellation, stale/discarded result generation, and result close. It is
+runtime-only and never persisted in PROC MEANS JSON; raw source/cache values are
+never rewritten and no full source dataset is copied merely for the overlay.

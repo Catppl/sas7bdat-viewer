@@ -157,3 +157,32 @@
   SAS/R generator 或 source lifecycle。
 * reload 结论来自代码路径核对；旧 result reload 的自动化 regression 仍待后续
   implementation phase 执行。
+
+## [2026-12-12 luna5.6 high] PROC MEANS Query Tab materialization contract finalized
+
+### Updated
+
+* 将当前 `MainWindow.show_proc_means_query_result()` 的实际行为写入最终计划：
+  Query Tab 会通过 `FilterEngine.compile(where_text)` 并调用 `apply_filter()`，
+  因此 PROC MEANS WHERE 不是 display-only 文本。
+* 冻结 Phase B 的 Query result materialization contract：选中的 source rows 和
+  临时 Query result 中 active override variables 都使用同一个 result-owned
+  effective-value execution snapshot；未覆盖变量保留 raw cached value，source
+  SAS 文件和 raw SQLite cache 不变。
+* 将 `ExecutionSnapshot` ownership 明确放在 completed result context，而不是
+  `ProcMeansDrilldownCondition`；Vertical 继续隔离 source 与 population snapshot。
+* 增加 executable-WHERE regression、mixed-column materialization、post-run
+  mutation/source-reload 和 snapshot success/failure/cancel/stale/close cleanup
+  验收要求，并补充 SQLite streaming/chunked copying 的性能边界。
+* 清理计划中与上述 contract 冲突的旧描述：Query Tab display-only、condition
+  持有 snapshot、旧的 snapshot 字段命名，以及只选择 effective rows 但复制 raw
+  values 的不完整流程。
+
+### Status
+
+* 本次只更新 `docs/plans/proc-means-drilldown-condition-consistency-plan.md`、
+  `docs/decisions.md` 和 `docs/updates.md`。
+* `production implementation: NOT STARTED`。
+* `new implementation tests: NOT RUN`。
+* 未修改 production Python、tests、MainWindow、DatasetTab、ProcMeansQueryBuilder、
+  DataStore、statistics、JSON、SAS/R generator、Vertical logic 或 AE code。

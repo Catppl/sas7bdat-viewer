@@ -160,15 +160,16 @@ AE abstraction:
 ProcMeansDrilldownContext
         ↓
 ProcMeansDrilldownCondition
-        ├── row_predicate
-        │       ├── SourceFilter
-        │       ├── And / Or
-        │       ├── Missing / NotMissing
-        │       └── Equals
-        └── execution_snapshot
-                ├── source identity / DatasetHandle snapshot
-                ├── effective-value overlay (runtime-only)
-                └── encoding metadata
+        └── row_predicate
+                ├── SourceFilter
+                ├── And / Or
+                ├── Missing / NotMissing
+                └── Equals
+
+Completed ProcMeansResultContext
+        ├── source snapshot
+        ├── config
+        └── execution_snapshot (runtime-only)
 ```
 
 `row_predicate` is the only Boolean condition rendered to SQLite. It must cover the
@@ -209,10 +210,12 @@ result cell + run-time context
         ↓
 build_proc_means_drilldown_condition(...)
         ↓
-ProcMeansDrilldownCondition
+ProcMeansDrilldownCondition(row_predicate only)
         ├── render_sqlite(condition.row_predicate)
-        ├── render_display(condition)
-        └── render raw SQL, apply result-owned effective-value snapshot, execute query
+        ├── apply result-context execution_snapshot
+        ├── select source rows
+        ├── materialize Query result using the same execution_snapshot
+        └── render_display(condition) as executable WHERE text
 ```
 
 Vertical must first call one `_drilldown_context()` equivalent, then pass that
@@ -224,7 +227,8 @@ Display conditions independently.
 
 Display encoding overlays are not business Boolean predicates and must not be
 stuffed into `Equals` or serialized into the condition tree. They are an execution
-adapter/effective-value snapshot used by the run and the Drill-down query.
+adapter/effective-value snapshot owned by the completed result context and shared
+by every Drill-down cell from that result.
 
 The run must freeze exact effective values when it starts, not merely store selected
 encoding names. The result context must retain a result-owned runtime overlay keyed
@@ -239,8 +243,8 @@ The implementation must define and test:
 * how `SourceFilter` is adapted without recompiling the global WHERE language;
 * whether group values are compared as effective display values (required for
   reproducibility) while source rows remain raw and read-only;
-* how Query Tab WHERE text presents effective values without implying that raw
-  storage has been changed;
+* how the QueryBuilder materializes effective values in the temporary Query result
+  so that Query Tab's executable WHERE remains valid after it is applied;
 * how analysis/group variables and population/treatment variables in Vertical use
   the same snapshot.
 
@@ -249,7 +253,43 @@ must not change that result's Drill-down behavior. A source reload replaces only
 live Tab handle; the existing result continues to use its retained source handle and
 result-owned effective overlay until the result is closed.
 
-### 5.3 Vertical effective-value boundary
+### 5.3 Query Tab materialization contract
+
+`MainWindow.show_proc_means_query_result()` currently creates a new DatasetTab and
+calls `query_tab.apply_filter(FilterEngine(...).compile(where_text), where_text,
+add_history=False)`. The PROC MEANS Query Tab therefore treats the displayed WHERE
+as executable input, not as display-only provenance. Phase B must preserve this
+contract.
+
+After the result-owned execution snapshot selects contributing source rows, the
+future `ProcMeansQueryBuilder` must materialize the selected rows using that same
+snapshot:
+
+```text
+raw source cache
+    ↓ select rows with effective execution semantics
+selected rows
+    ↓ materialize using the same execution_snapshot
+temporary Query result
+    ↓ apply executable WHERE through FilterEngine
+Query Tab
+```
+
+For variables covered by an active frozen overlay, the temporary Query result stores
+the effective decoded value. Variables without an active override retain their raw
+cached value. The source SAS file and raw SQLite cache are never changed. The
+materialization must preserve row order, schema, variable names/kinds, and the
+existing temporary-result lifecycle, and must copy only selected rows rather than
+the complete source or population dataset.
+
+This prevents the Phase B failure mode in which effective rows are selected but raw
+values are copied, after which `apply_filter(where_text)` filters the rows away.
+The effective-value materialization keeps statistics semantics, source-row
+selection, Query Tab values, and executable WHERE semantics aligned. Do not replace
+`apply_filter()` with AE-style display-only `set_where_display()` unless future
+implementation evidence proves the current contract cannot be preserved.
+
+### 5.4 Vertical effective-value boundary
 
 Vertical's source dataset, row groups, column groups, treatment, dataset filter,
 population dataset, population filter, and population treatment must each have an
@@ -270,10 +310,11 @@ source-tab snapshot must not be applied to a different population dataset.
   global filter architecture).
 * Make the controller build one condition and pass the same object to SQLite and
   Display renderers.
-* Extend the query execution boundary so the condition's effective-value snapshot
-  is honored when copying rows; raw source SQLite columns remain unchanged.
+* Extend the query execution boundary so the result context's execution snapshot is
+  honored both when selecting rows and when materializing temporary Query result
+  columns; raw source SQLite columns remain unchanged.
 * Capture the result-owned effective-value overlay and source identity in
-  `ProcMeansResultContext`.
+  `ProcMeansResultContext`; the condition itself contains only row semantics.
 * Keep `ProcMeansQueryBuilder` lifecycle, temporary result cleanup, cancellation,
   stale-tab handling, and read-only source behavior unchanged.
 
@@ -321,21 +362,27 @@ Runtime-only additions are expected:
 ProcMeansResultContext
     source
     config
-    display_encoding_snapshot
+    execution_snapshot
 
 ProcMeansVerticalResultContext
     source
     population
     config
-    source_display_encoding_snapshot
-    population_display_encoding_snapshot (optional)
+    source_execution_snapshot
+    population_execution_snapshot (optional)
 ```
 
-The effective overlay must be immutable, normalized, and tied to the exact completed
+`ProcMeansDrilldownCondition` is not included in this ownership structure: it contains
+only `row_predicate`. The effective overlay must be immutable, normalized, and tied to the exact completed
 run and DatasetHandle/source cache. It may contain only required `_source_row`,
 variable, and effective decoded value entries. It must not contain full patient rows,
 resolved subject sets, or USUBJID lists. Persisted PROC MEANS JSON contracts remain
 unchanged.
+
+The execution snapshot lifecycle is explicit: create it before the run can complete;
+retain it on successful result creation; remove it on failure, cancellation, stale or
+discarded result generation, and result close. No orphan overlay database or
+temporary snapshot directory may remain.
 
 ## 9. Error and edge cases
 
@@ -431,6 +478,25 @@ context resolution is called exactly once and that the same object reaches SQLit
 and Display paths. Retain async worker, cancellation, stale-tab, zero-result,
 query-error, and temporary-cleanup coverage.
 
+### Query Tab materialization and executable-WHERE tests
+
+The Query Tab regression must execute the same path as production: render a WHERE
+from the condition, select rows with the frozen execution snapshot, materialize the
+temporary Query result, compile the WHERE through `FilterEngine`, and apply it to that
+materialized result. The expected rows must be authored independently of both
+renderers. At minimum cover:
+
+* raw `PARAMCD=ALB` with frozen effective `PARAMCD=日本語`: the materialized Query
+  result contains `日本語`, and applying the executable WHERE retains the rows;
+* no active override: materialization is byte/behavior-compatible with current raw
+  copying;
+* mixed columns: overridden character values are effective while unoverridden
+  character and numeric columns remain raw;
+* post-run override change/clear and source reload: old-result Query values still
+  come from the retained source and frozen execution snapshot;
+* failure, cancellation, stale/discarded result, and result-close cleanup leave no
+  snapshot artifacts.
+
 ### Encoding regression tests
 
 Use a controlled synthetic dataset where raw character values are incorrectly
@@ -486,6 +552,9 @@ claimed unless actually executed.
 
 * Continue using SQLite predicates and bound parameters; do not load complete
   datasets into Python merely to build a condition.
+* Effective-value materialization must use SQLite streaming/chunked copying and
+  indexed lookup of only selected rows and active override columns. Measure the
+  no-override path, mixed-column path, and large Drill-down row counts.
 * Reuse the existing correlated display-overlay expression or replace it only with
   an equivalent measured adapter backed by the result-owned overlay. Check query
   plans and large-dataset behavior.
@@ -515,11 +584,11 @@ claimed unless actually executed.
 2. Add/confirm the small immutable predicate primitives and PROC MEANS-specific
    builder without changing global FilterEngine behavior.
 3. Implement ordinary SQLite and Display renderers from one condition object.
-4. Define and capture the result-owned effective-value overlay together with the
-   source DatasetHandle snapshot.
-5. Change the ordinary controller to one-build-per-click and apply the result-owned
-   overlay before query execution; add ordinary
-   regression tests.
+4. Define and capture the result-owned execution snapshot together with the source
+   DatasetHandle snapshot; specify success/failure/cancel/stale/close cleanup.
+5. Change the ordinary controller to one-build-per-click, apply the result-owned
+   snapshot before query execution, and materialize effective Query values with the
+   same snapshot; add executable-WHERE regression tests.
 6. Resolve Vertical context once, consume the same condition, and add Vertical
    source/population snapshot propagation.
 7. Update Vertical engine/query paths for effective-value overlays and add layout,
@@ -540,6 +609,12 @@ claimed unless actually executed.
 - [ ] `VariableRef` carries identifier and type semantics required by both renderers.
 - [ ] Results retain immutable effective-value overlays tied to the exact source
       DatasetHandle; encoding-name mappings alone are not treated as snapshots.
+- [ ] `ProcMeansDrilldownCondition` contains semantic row predicates only; it does
+      not own the run execution snapshot.
+- [ ] `ProcMeansResultContext` owns the execution snapshot shared by every
+      Drill-down from that result.
+- [ ] Vertical result context owns isolated source and optional population execution
+      snapshots.
 - [ ] Ordinary statistics and Drill-down use the same effective display values.
 - [ ] Vertical source, group, treatment, population, and Drill-down paths have an
       explicit and tested effective-value contract.
@@ -548,6 +623,16 @@ claimed unless actually executed.
 - [ ] Raw source/cache values remain read-only; runtime overlays contain only required
       row identity/effective values and are not stored in the condition model or
       persisted configuration.
+- [ ] Selected source rows are materialized into the temporary Query result using the
+      same frozen execution snapshot: active override variables use effective values,
+      and other variables retain raw values.
+- [ ] Query Tab executable WHERE remains valid FilterEngine input against the
+      materialized effective-value Query result; effective Drill-down rows do not
+      disappear during `apply_filter()`.
+- [ ] No full source or population dataset copy is introduced merely to support the
+      overlay.
+- [ ] Failed, cancelled, stale/discarded, and closed results clean execution
+      snapshot artifacts.
 - [ ] Existing N/NMISS/SUBJECT_N/statistics, grouping, Total, Population N,
       precision, rounding, and ordering results are unchanged.
 - [ ] Persisted PROC MEANS configuration JSON contracts remain unchanged.
@@ -576,7 +661,8 @@ claimed unless actually executed.
   than silently using mutable current-tab encodings.
 * The exact user-facing encoding provenance label remains to be selected, but it
   must be separate from the executable WHERE text because Query Tab recompiles that
-  text through FilterEngine.
+  text through FilterEngine. The Query result itself must already contain the
+  effective values before this WHERE is applied.
 
 ## 18. Plan confidence
 
@@ -694,15 +780,23 @@ read-only provenance. It does not freeze execution state, read current mutable
 source-tab encodings, or reverse-engineer generated SQL.
 
 Because `MainWindow.show_proc_means_query_result()` currently compiles the displayed
-WHERE text through `FilterEngine` before showing the Query Tab, the executable WHERE
-text must remain valid SAS-like filter text. Do not append a non-filter annotation
-such as `[using run-time display encoding snapshot]` to that string. If the UI needs
-to disclose effective encoding provenance, pass it as separate read-only metadata or
-an adjacent label/status field that is not recompiled as a WHERE expression.
+WHERE text through `FilterEngine` and calls `apply_filter()` before showing the Query
+Tab, the executable WHERE text must remain valid filter text. Do not append a
+non-filter annotation such as `[using run-time display encoding snapshot]` to that
+string. If the UI needs to disclose effective encoding provenance, pass it as
+separate read-only metadata or an adjacent label/status field that is not recompiled
+as a WHERE expression.
 
 The display value should be the effective value used by the result (for example,
 `PARAMCD = "日本語"`) while clearly preserving the existing read-only/source-file
 boundary. The renderer must never imply that the raw source file was modified.
+
+Phase B must also make the temporary Query result agree with that executable WHERE.
+`ProcMeansQueryBuilder` selects source rows with the result-owned execution snapshot
+and materializes effective values for active override variables before
+`show_proc_means_query_result()` applies the WHERE. Non-overridden variables retain
+their raw cached values. This is an executable provenance contract, not an AE-style
+display-only contract.
 
 ### 19.4 Verified source reload lifecycle
 
@@ -747,7 +841,9 @@ ExecutionSnapshot
 ```
 
 Ordinary `ProcMeansResultContext` must retain the source execution snapshot and its
-effective overlay. Vertical must retain two independent snapshots when applicable:
+effective overlay. Every Drill-down condition from that result refers to the same
+snapshot; the condition does not contain a snapshot field. Vertical must retain two
+independent snapshots when applicable:
 
 ```text
 ProcMeansVerticalResultContext
@@ -758,6 +854,31 @@ ProcMeansVerticalResultContext
 The source snapshot must never be applied to the population DatasetHandle. A
 dataset-identity mismatch must fail explicitly rather than silently falling back to
 raw or unfiltered execution.
+
+The completed-result flow is therefore:
+
+```text
+ResultContext(source snapshot, config, execution_snapshot)
+        ↓ selected cell
+ProcMeansDrilldownCondition(row_predicate only)
+        ↓
+render_sqlite(row_predicate) → raw CompiledFilter
+        ↓ ResultContext.execution_snapshot
+execution adapter → effective CompiledFilter
+        ↓
+select source rows
+        ↓ same execution_snapshot
+materialize effective Query values
+        ↓
+render_display(condition) → executable WHERE text
+        ↓
+Query Tab apply_filter()
+```
+
+The snapshot is created before a run can complete, retained only when the result is
+accepted, and cleaned on failure, cancellation, stale/discarded result generation,
+or result close. Cleanup must release any overlay SQLite file/directory and must not
+leave an orphan temporary snapshot.
 
 ### 19.6 PROC MEANS ownership of predicate types
 
@@ -799,6 +920,11 @@ must add independent regression cases for:
 * snapshot storage with active overrides only, including row-key lookup and cleanup;
 * `render_sqlite()` unit tests that know nothing about encoding storage, paired with
   separate adapter tests that know nothing about Display renderer output.
+* effective Query materialization tests proving that the existing
+  `FilterEngine.compile(where_text)` plus `apply_filter()` path retains the rows
+  selected under the frozen effective values;
+* no-override and mixed-column materialization tests, where only active override
+  variables change and all other values remain raw.
 
 ### 19.9 Final acceptance additions
 
@@ -815,6 +941,13 @@ must add independent regression cases for:
 - [ ] PROC MEANS does not import predicate primitives from `ae_table.conditions`.
 - [ ] No AE refactor or global predicate framework is introduced.
 - [ ] Query Tab WHERE text remains valid FilterEngine input; any encoding provenance is separate UI metadata.
+- [ ] Query result materialization uses the same result-owned execution snapshot as
+      source-row selection; active override variables contain effective values before
+      Query Tab `apply_filter()` runs.
+- [ ] Non-overridden Query result columns retain raw cached values and selected-row
+      order/schema remain unchanged.
+- [ ] Failed, cancelled, stale/discarded, and closed results clean snapshot
+      artifacts without changing source files or raw caches.
 
 ### 19.10 Review-only status
 
