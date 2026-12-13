@@ -1408,3 +1408,15 @@ configuration, artifact, and generator tests; the full Viewer unittest suite;
 Ruff, format, compileall, and `git diff --check`. Windows packaging, Windows
 11 acceptance, real clinical-data validation, and large-dataset performance
 validation were not run. No additional Builder migration was started.
+
+### Stale non-applicable snapshot cleanup — 2026-12-13 luna5.6 high
+
+The shared bundle commit now retires only the matching stale snapshot sibling
+for Builders whose snapshot contract is not applicable: PROC MEANS and Shift
+Table. Retirement is part of the existing transactional commit. A failed
+replacement restores the stale file through rollback, while required-snapshot
+Builders and unrelated files remain unchanged.
+
+Focused artifact tests and the full Viewer suite pass after this hardening;
+Windows packaging, Windows 11 acceptance, real clinical-data validation, and
+large-dataset performance validation remain unrun.

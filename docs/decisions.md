@@ -524,3 +524,13 @@ Builder-specific assembly restores the exact legacy runtime mapping expected by
 existing SAS/R generators and consumers; persistence-only manifest fields do
 not leak into that mapping. The implementation does not change calculation,
 denominator, filter, drill-down, GUI, or generated-code semantics.
+
+### Non-applicable snapshot cleanup — 2026-12-13 luna5.6 high
+
+PROC MEANS and Shift Table have no snapshot contract. Their bundle commit now
+retires only the matching stale `*_snapshot.json` sibling inside the same
+transaction as config/input replacement. If the commit fails, the stale file
+is restored through the existing rollback path; required-snapshot Builders are
+not affected and unrelated directory files are untouched. This prevents a
+reused result directory from combining a valid new no-snapshot bundle with an
+old snapshot that would make loading fail.

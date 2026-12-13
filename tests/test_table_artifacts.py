@@ -145,6 +145,81 @@ class TableArtifactTests(unittest.TestCase):
             )
             self.assertEqual(load_runtime_configuration(path), original)
 
+    def test_stale_proc_means_snapshot_is_removed_after_successful_write(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "proc_means_config.json"
+            stale = root / "proc_means_snapshot.json"
+            stale.write_text("stale", encoding="utf-8")
+            unrelated = root / "keep.txt"
+            unrelated.write_text("keep", encoding="utf-8")
+
+            write_artifact_bundle(_minimal_configuration("proc_means"), path)
+
+            self.assertFalse(stale.exists())
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+            self.assertFalse(load_artifact_bundle(path).snapshot_present)
+
+    def test_stale_shift_snapshot_is_removed_after_successful_write(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "shift_table_config.json"
+            stale = root / "shift_table_snapshot.json"
+            stale.write_text("stale", encoding="utf-8")
+            unrelated = root / "keep.txt"
+            unrelated.write_text("keep", encoding="utf-8")
+            configuration = _minimal_configuration("shift_table")
+            configuration["variable_metadata"] = configuration.pop("variables")
+
+            write_artifact_bundle(configuration, path)
+
+            self.assertFalse(stale.exists())
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+            self.assertFalse(load_artifact_bundle(path).snapshot_present)
+
+    def test_required_snapshot_is_not_removed_by_non_applicable_cleanup(self) -> None:
+        original = _configuration(levels=[], hierarchy=[])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "ae_table_config.json"
+            stale = root / "ae_table_snapshot.json"
+            stale.write_text("unrelated stale content", encoding="utf-8")
+
+            write_artifact_bundle(original, path)
+
+            self.assertTrue(stale.exists())
+            self.assertNotEqual(
+                stale.read_text(encoding="utf-8"), "unrelated stale content"
+            )
+            self.assertTrue(load_artifact_bundle(path).snapshot_present)
+
+    def test_stale_snapshot_is_restored_when_replacement_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "proc_means_config.json"
+            write_artifact_bundle(_minimal_configuration("proc_means"), path)
+            stale = root / "proc_means_snapshot.json"
+            stale.write_text("stale", encoding="utf-8")
+            real_replace = Path.replace
+
+            def fail_input_commit(source, target):
+                if (
+                    source.name.endswith(".stage")
+                    and target.name == "proc_means_input.json"
+                ):
+                    raise OSError("injected input commit failure")
+                return real_replace(source, target)
+
+            with (
+                patch.object(
+                    Path, "replace", autospec=True, side_effect=fail_input_commit
+                ),
+                self.assertRaisesRegex(OSError, "input commit failure"),
+            ):
+                write_artifact_bundle(_minimal_configuration("proc_means"), path)
+
+            self.assertEqual(stale.read_text(encoding="utf-8"), "stale")
+
     def test_missing_required_snapshot_is_not_treated_as_empty(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "ae_table_config.json"

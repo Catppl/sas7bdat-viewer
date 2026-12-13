@@ -589,6 +589,37 @@
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
 
+## [2026-12-13 luna5.6 high] Removed stale non-applicable Table Builder snapshots
+
+### Updated
+
+* Extended the shared bundle commit helper so PROC MEANS and Shift Table
+  retire only their matching stale `*_snapshot.json` sibling after a
+  successful config/input commit.
+* Kept stale-snapshot retirement inside the existing backup/rollback
+  transaction, so a failed replacement restores the stale file rather than
+  deleting recoverable state.
+* Added regression tests for PROC MEANS cleanup, Shift cleanup, required
+  snapshot preservation, unrelated-file preservation, and failed replacement
+  restoration.
+
+### Why
+
+* Reusing a result directory could otherwise leave a stale non-applicable
+  snapshot beside a valid no-snapshot bundle, causing the loader to reject the
+  result. The cleanup is Builder-specific and does not alter required snapshot
+  semantics or unrelated files.
+
+### Status
+
+* Production implementation: **complete for this cleanup**.
+* Focused artifact tests: **20 passed**.
+* Full Viewer unittest suite: **612 passed, 6 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+* Windows packaging, Windows 11 acceptance, real clinical-data validation, and
+  large-dataset performance validation: **not run**.
+
 ## [2026-12-13 luna5.6 high] Implemented remaining Table Builder artifact migrations
 
 ### Updated

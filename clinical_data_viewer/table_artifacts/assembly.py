@@ -103,12 +103,21 @@ def _remove_file(path: Path) -> None:
 
 def _commit_staged_files(
     staged_files: list[tuple[Path, Path]],
+    *,
+    remove_files: tuple[Path, ...] = (),
 ) -> None:
     """Commit a sibling bundle while preserving any previous bundle."""
 
     backups: dict[Path, Path] = {}
     committed: list[Path] = []
+    staged_finals = {final for _staged, final in staged_files}
+    retire_files = tuple(path for path in remove_files if path not in staged_finals)
     try:
+        for final in retire_files:
+            if final.exists():
+                backup = final.with_name(f".{final.name}.{uuid.uuid4().hex}.bak")
+                final.replace(backup)
+                backups[final] = backup
         for staged, final in staged_files:
             if final.exists():
                 backup = final.with_name(f".{final.name}.{uuid.uuid4().hex}.bak")
@@ -494,7 +503,8 @@ def write_artifact_bundle(
             staged = final.with_name(f".{final.name}.{uuid.uuid4().hex}.stage")
             _write_json_atomic(staged, envelope)
             staged_files.append((staged, final))
-        _commit_staged_files(staged_files)
+        remove_files = (snapshot_path,) if builder in _SNAPSHOT_NOT_APPLICABLE else ()
+        _commit_staged_files(staged_files, remove_files=remove_files)
     except BaseException:
         for staged, _final in staged_files:
             _remove_file(staged)
