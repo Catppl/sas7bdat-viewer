@@ -589,6 +589,36 @@
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
 
+## [2026-12-13 luna5.6 high] Planned remaining Table Builder persistence migration
+
+### Updated
+
+* Added a staged implementation plan for ordinary PROC MEANS, Baseline
+  Characteristics, and Shift Table artifact persistence.
+* Classified each Builder's reusable config, concrete source/population input,
+  and runtime-derived snapshot ownership.
+* Defined PROC MEANS and Shift as no-snapshot contracts under the inspected
+  behavior, and Baseline as a required `runtime_header_n` snapshot contract.
+* Defined narrow Builder-specific adapters, legacy mixed-v1 assembly, generator
+  parity, lifecycle, and independent ownership tests.
+
+### Why
+
+* The remaining Builders still persist mixed JSON responsibilities, but their
+  input shapes and runtime state differ from the already migrated first batch.
+  Explicit per-Builder ownership prevents a structural split from moving
+  configured ordering or statistical policy into snapshots.
+* Keeping Python Engines on typed Config + DatasetHandle execution preserves the
+  approved computation boundary while allowing persisted generators and
+  replay/validation consumers to use one assembled runtime contract.
+
+### Status
+
+* Documentation/plan changes only: **complete**.
+* Production implementation: **not started**.
+* New migration tests: **not written or run**.
+* `git diff --check`: **passed**.
+
 ## [2026-12-13 luna5.6 high] Table Builder rollback restoration hardening
 
 ### Updated

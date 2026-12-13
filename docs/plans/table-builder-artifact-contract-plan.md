@@ -933,3 +933,390 @@ successful rollback restores the previous finals and safely removes consumed
 backups. If a previous artifact cannot be restored, its `.bak` file is kept as
 recovery material, the affected artifact is named in the raised contract
 error, and unrelated directory files remain untouched.
+
+## Remaining Table Builder Persistence Migration Plan — 2026-12-13 luna5.6 high
+
+**Status:** Planning only; production implementation has not started.
+
+### 1. Goal and boundary
+
+Continue the approved config/input/snapshot persistence migration for the
+remaining production Builders, in three independently reviewable phases:
+
+1. ordinary PROC MEANS;
+2. Baseline Characteristics;
+3. Shift Table.
+
+The existing `TableArtifactBundle`, envelope/versioning, `contract_id`,
+`run_id`, explicit source/population roles, transactional writer, rollback,
+duplicate-key rejection, compatibility assembly, and
+`DatasetHandle.configuration_path` remain frozen. This work changes only
+persistence ownership and persisted-artifact assembly. It does not change
+calculation, statistics, denominators, filters, drill-down behavior, GUI
+behavior, or generated SAS/R semantics.
+
+`PROC MEANS` in this plan means the ordinary `clinical_data_viewer/proc_means`
+Builder. `proc_means_vertical` is not migrated in this batch and remains
+outside scope.
+
+### 2. Current architecture findings
+
+The three remaining configuration writers still emit one mixed JSON mapping:
+
+```text
+typed Config + DatasetHandle(s)
+        ↓
+Python Engine calculates directly against SQLite
+        ↓
+configuration writer emits one mixed *_config.json
+        ↓
+DatasetHandle.configuration_path points to that file
+```
+
+The Python Engines already consume typed Config objects and DatasetHandles
+directly. They must continue to do so. The shared artifact loader is only for
+persisted-artifact consumers and replay/validation paths:
+
+```text
+config + input + optional/required snapshot
+        ↓
+shared loader + Builder-specific adapter
+        ↓
+complete legacy-compatible runtime mapping
+        ↓
+SAS/R generator, replay, validation, or artifact reader
+```
+
+The current contracts were inspected in:
+
+* `proc_means/configuration.py`, `proc_means/engine.py`, and
+  `proc_means/result_store.py`;
+* `baseline_characteristics/configuration.py`, `baseline_characteristics/engine.py`,
+  and `baseline_characteristics/result_store.py`;
+* `shift_table/configuration.py`, `shift_table/engine.py`, and
+  `shift_table/result_store.py`;
+* the three analysis Controllers and their SAS/R generator entry points;
+* the existing configuration, Engine, lifecycle, and code-generation tests.
+
+### 3. Shared implementation approach
+
+Extend the frozen shared layer only with narrow Builder registration and
+Builder-specific persistence adapters. The shared package may own:
+
+* stable Builder identifier, contract ID, and filename prefix;
+* snapshot applicability (`required`, `omitted/not applicable`);
+* common envelope, run/contract linkage, role validation, staging, rollback,
+  JSON decoding, and sibling discovery;
+* common source/population manifest mechanics.
+
+It must not own table statistics or business calculations. Each Builder's
+configuration module should map its current complete v1 runtime mapping into:
+
+```text
+module adapter
+    ├── reusable config payload
+    ├── source/population input manifests
+    └── runtime snapshot payload, when applicable
+```
+
+The adapter must also assemble the same legacy complete mapping for existing
+generators. Engines do not call the assembler before calculation and no
+generator independently opens the three sibling files.
+
+The implementation should preserve the existing first-batch adapters for AE,
+AE Worst Grade, Rule-Based, and Categorical. New registrations must not alter
+their artifact shape or snapshot requirements.
+
+### 4. Exact ownership contract
+
+#### 4.1 Ordinary PROC MEANS
+
+`proc_means_config.json` contains reusable business semantics:
+
+* `type` and module business `version`;
+* filter text and serialized Filter AST;
+* analysis, BY, and CLASS variables;
+* selected statistics;
+* confidence and alpha/statistical calculation policy;
+* missing BY/CLASS behavior, N/NMISS/subject-count semantics;
+* decimal-group selection and decimal offsets;
+* decimal inference policy, including its runtime-from-filtered-input method;
+* rounding/display/output layout;
+* reusable SAS/R target semantics except concrete source member identity.
+
+`proc_means_input.json` contains only the concrete source manifest:
+
+* source kind, format, dataset/member identity, source path/directory when
+  retained by the existing contract;
+* complete source variable metadata (type, label, length, format);
+* concrete SAS source member identity.
+
+No `proc_means_snapshot.json` is created. The current PROC MEANS JSON contract
+persists decimal inference policy, not resolved decimal values; the actual
+decimal bases are written to the result SQLite rows. The runtime-only
+`execution_snapshot.sqlite` used for display-encoding reproducibility is a
+different result artifact and is not a Table Builder snapshot JSON.
+
+The assembler restores the existing `input` and `variables` mapping and the
+SAS source member so current `SasProcMeansGenerator`, `RProcMeansGenerator`,
+replay, and validation consumers receive the same complete runtime mapping.
+
+#### 4.2 Baseline Characteristics
+
+`baseline_characteristics_config.json` retains reusable semantics:
+
+* item definitions, item roles, labels, units, configured categorical levels
+  and labels, missing-level policy, percent digits, and continuous statistics;
+* dataset and population filters plus serialized Filter ASTs;
+* subject/treatment/population-treatment variables and Total policy;
+* denominator/header-N semantics and duplicate/missing-subject policy;
+* calculation, sorting, display, drill-down, output, and SAS target policy;
+* concrete source/population member names are removed from targets and moved to
+  input manifests.
+
+`baseline_characteristics_input.json` contains separate explicit `source` and
+`population` manifests when a population DatasetHandle is used. Each manifest
+contains only kind, format, dataset/member identity, path/directory, and full
+variable metadata. The population manifest is never merged into source
+metadata.
+
+`baseline_characteristics_snapshot.json` is required for a completed run and
+contains only the runtime-derived header value:
+
+```json
+{
+  "runtime_header_n": 3
+}
+```
+
+`analysis_universe.runtime_header_n` is removed from the persisted config
+payload and restored there by the Baseline adapter during assembly. A valid
+zero header value is still a present snapshot; a missing required snapshot is
+an error. The snapshot never contains result rows, subject IDs, statistics, or
+SQLite contents.
+
+#### 4.3 Shift Table
+
+`shift_table_config.json` retains all reusable analysis choices:
+
+* layout mode and variable roles;
+* explicitly configured parameter, visit, treatment, and grade levels and
+  their labels/order;
+* one-way/two-way flag variables and configured values;
+* filters and serialized Filter ASTs;
+* duplicate confirmation policy, denominator/direction/Total semantics;
+* percent/display/layout/drill-down policy and SAS target semantics.
+
+The `ordering.parameters`, `ordering.visits`, `ordering.treatments`, and
+`ordering.grade_levels` arrays are configured analysis rules, not snapshots.
+They remain in config even though they contain ordered levels.
+
+`shift_table_input.json` contains separate explicit `source` and `population`
+manifests with concrete dataset identity, member/path information, and full
+variable metadata. The current Builder uses the source as the effective
+population when no separate population is selected; the input adapter must
+preserve that existing behavior while still marking the manifest role
+explicitly.
+
+No `shift_table_snapshot.json` is created unless direct implementation
+inspection finds a genuinely runtime-resolved persisted value. Resolved result
+rows, counts, subjects, and SQLite contents remain in the existing result
+store, not in JSON.
+
+### 5. Runtime and compatibility flow
+
+For each migrated Builder:
+
+```text
+Builder selection
+    ↓
+typed Config + DatasetHandle(s)
+    ↓
+Python Engine calculation and runtime resolution
+    ↓
+module adapter splits the complete mapping
+    ↓
+shared TableArtifactBundle writer
+    ↓
+config + input + optional/required snapshot
+```
+
+For persisted consumers:
+
+```text
+configuration_path
+    ↓
+shared envelope loader
+    ↓
+Builder adapter validates roles, IDs, and snapshot applicability
+    ↓
+complete legacy-compatible runtime mapping
+    ↓
+unchanged SAS/R generator, replay, or validation
+```
+
+`DatasetHandle.configuration_path` continues to point to the config sibling.
+New readers must use the shared loader/adapter rather than treating the config
+envelope as the complete mapping. Existing mixed v1 files remain read-only and
+loadable:
+
+* PROC MEANS extracts `input`/`variables`; no snapshot is required;
+* Baseline extracts source/population metadata and moves the old
+  `analysis_universe.runtime_header_n` into an in-memory snapshot before
+  restoring the legacy mapping;
+* Shift extracts source/population metadata; all configured ordering remains
+  config and no snapshot is synthesized.
+
+Missing required Baseline snapshots, mismatched run/contract IDs, malformed
+JSON, role swaps, or builder/contract mismatches must fail clearly. A valid
+omitted snapshot for PROC MEANS or Shift must not be treated as an error.
+
+### 6. Phase and commit order
+
+#### Phase 1 — ordinary PROC MEANS
+
+* Register the current `proc_means` Builder identifier and no-snapshot policy.
+* Add the narrow PROC MEANS split/assembly adapter.
+* Change only the PROC MEANS persistence writer to emit config/input siblings.
+* Preserve the ordinary Python Engine, execution overlay, result SQLite, and
+  `configuration_path` behavior.
+* Add ownership, no-snapshot, legacy-compatibility, runtime-equivalence, and
+  SAS/R generator parity tests.
+
+Suggested commit: `migrate PROC MEANS artifact persistence`.
+
+#### Phase 2 — Baseline Characteristics
+
+* Register Baseline with a required completed-run snapshot.
+* Move only `runtime_header_n` to the snapshot adapter payload.
+* Split source/population `variable_metadata` manifests without changing
+  denominator/header calculation.
+* Add Baseline assembly, ownership, required-empty/missing-snapshot, lifecycle,
+  and SAS generator parity tests.
+
+Suggested commit: `migrate Baseline Characteristics artifact persistence`.
+
+#### Phase 3 — Shift Table
+
+* Register Shift with no snapshot unless implementation evidence proves an
+  existing runtime-derived persisted field.
+* Split source/population metadata and concrete members while keeping all
+  configured ordering and two-way fields in config.
+* Add one-way/two-way ownership, no-snapshot, compatibility, lifecycle, and
+  SAS generator parity tests.
+
+Suggested commit: `migrate Shift Table artifact persistence`.
+
+#### Phase 4 — cross-Builder verification and documentation
+
+* Run shared artifact, all three Builder, generator, lifecycle, and full Viewer
+  regressions.
+* Inspect real synthetic result directories and reopen every produced artifact.
+* Remove only obsolete single-file writer paths after all in-repository
+  consumers use the assembler.
+* Update implementation records with exact snapshot applicability and test
+  evidence. Do not migrate PROC MEANS Vertical, Baseline extensions, Shift
+  variants outside the current Builder, or unrelated Builders.
+
+### 7. Tests and independent oracles
+
+Add focused real-Builder tests; changing only a Builder type on an AE-shaped
+fixture is not sufficient.
+
+#### Shared and ownership tests
+
+For every migrated Builder assert independently that:
+
+* config has no physical dataset paths, source/population variable metadata,
+  or runtime-derived values;
+* input contains only concrete identity/metadata and explicit roles;
+* snapshot is absent for PROC MEANS and Shift, and required/present for a
+  completed Baseline run even when `runtime_header_n == 0`;
+* serialized filters/ASTs and business fields are unchanged;
+* source and population metadata cannot be swapped silently;
+* old mixed v1 JSON assembles to the same complete runtime mapping.
+
+#### PROC MEANS tests
+
+* real config/input round-trip with no snapshot file;
+* decimal inference policy remains config and resolved row decimal bases remain
+  in SQLite only;
+* SAS and R output from the assembled new bundle equals output from the legacy
+  complete mapping (byte-identical for deterministic fixtures);
+* result `configuration_path` points to `proc_means_config.json` and sibling
+  discovery works after reopen.
+
+#### Baseline tests
+
+* real categorical and continuous item ownership round-trip;
+* source/population manifest isolation;
+* `runtime_header_n` exists only in snapshot on disk and is restored in memory;
+* zero header N is a valid present snapshot, while a missing snapshot fails;
+* denominator/header-N and result SQLite behavior remain unchanged;
+* assembled SAS output equals the legacy mapping output.
+
+#### Shift tests
+
+* real one-way and two-way contracts round-trip;
+* parameters, visits, treatments, and grades remain config;
+* source/population roles and fallback population behavior remain isolated;
+* no meaningless snapshot file is produced;
+* duplicate/Total/direction semantics and result SQLite behavior remain
+  unchanged;
+* assembled SAS output equals the legacy mapping output.
+
+#### Lifecycle and compatibility tests
+
+* Engine failure, cancellation, stale-result discard, and result close clean
+  sibling artifacts through the existing TempManager lifecycle;
+* old mixed single-file fixtures remain readable without rewriting;
+* new artifacts reopen after the result directory is retained;
+* no Engine opens split files before calculation and no Generator opens them
+  independently.
+
+### 8. Validation and acceptance criteria
+
+Run after each phase, then again at Phase 4:
+
+1. shared `tests/test_table_artifacts.py`;
+2. the Builder configuration, Engine, lifecycle, and generator tests;
+3. `ruff check clinical_data_viewer tests run.py`;
+4. changed-file `ruff format --check`;
+5. `python -m compileall -q clinical_data_viewer tests run.py`;
+6. `python -m unittest discover -s tests -v`;
+7. `git diff --check`;
+8. synthetic result-directory reopen and assembled-runtime comparison.
+
+Acceptance requires:
+
+* PROC MEANS writes config/input only and no snapshot JSON;
+* Baseline writes config/input plus a required runtime-header snapshot;
+* Shift writes config/input only unless an existing runtime state is proven;
+* all config/input/snapshot envelopes share valid Builder, contract, and run
+  IDs and explicit source/population roles;
+* assembled mappings preserve current generator inputs and output semantics;
+* existing mixed v1 files remain readable;
+* Engines continue to use typed Config + DatasetHandle directly;
+* no statistics, denominator, filter, drill-down, GUI, or SAS/R behavior
+  changes;
+* no additional Builder is migrated in these phases;
+* Windows packaging and real clinical-data acceptance are reported separately
+  and claimed only if actually executed.
+
+### 9. Risks, blockers, and claim boundary
+
+The main implementation risk is that the current shared assembler assumes the
+first-batch `variables` key and denominator-nested population layout, while
+Baseline and Shift use `variable_metadata` and top-level population blocks.
+This is not a reason to redesign the shared persistence architecture; it is a
+reason to add narrow Builder adapters and test their exact legacy mappings.
+
+The current code inspection found no calculation blocker. Before implementation
+starts, verify whether any external workflow reads these three config paths as
+raw JSON instead of using an in-repository generator/adapter. If one exists,
+provide an explicit assembled-runtime export or migration note rather than
+silently breaking it.
+
+This plan does not claim implementation, test passage, Windows packaging,
+real-data validation, or generator equivalence until those checks are executed
+in the corresponding phase.

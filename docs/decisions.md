@@ -467,3 +467,19 @@ artifact. Successful restoration consumes the backup; a failed restoration
 retains the affected `.bak` recovery file and raises a clear artifact error
 with the original commit failure chained as context. Cleanup remains limited
 to files created by the bundle attempt.
+
+### Remaining Table Builder artifact migration boundary — 2026-12-13 luna5.6 high
+
+The remaining persistence migration is split into three independent phases:
+ordinary PROC MEANS, Baseline Characteristics, and Shift Table. The frozen
+shared artifact layer remains responsible for envelopes, linkage, roles,
+transactional writes, and assembly mechanics; Builder-specific adapters own
+the differences between their existing mixed v1 mappings.
+
+Snapshot applicability is semantic rather than structural: ordinary PROC MEANS
+and Shift have no persisted runtime-derived JSON state under the inspected
+contracts, while a completed Baseline run persists `runtime_header_n` in a
+required snapshot. Configured decimal inference and Shift ordering remain
+config; concrete source/population metadata remains input. Python Engines stay
+on typed Config + DatasetHandle execution, and persisted consumers receive the
+same complete legacy-compatible mapping after assembly.
