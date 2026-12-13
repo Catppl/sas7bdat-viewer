@@ -886,3 +886,42 @@ config artifact locator and sibling files are resolved by the shared loader.
 
 Windows packaging, Windows 11 acceptance, real clinical-data validation, and
 large-dataset performance validation were not run in this environment.
+
+### Persistence correctness follow-up — 2026-12-13 luna5.6 high
+
+The shared writer now stages the complete sibling bundle before committing
+final paths. If serialization, staging, or final replacement fails, staged
+files are removed and any previous config/input/snapshot bundle is restored;
+unrelated directory files are untouched. Individual JSON writes remain atomic.
+
+Input manifests now carry explicit `role` values (`source` and `population`).
+The loader and assembler validate these roles and reject source/population
+swaps or population metadata attached to a non-population denominator. Legacy
+mixed-v1 files continue to load through the compatibility splitter, which adds
+the new role metadata only in memory.
+
+Generator round-trip coverage now proves deterministic equivalence for AE Table,
+AE Worst Grade, Rule-Based, and Categorical SAS generators. The shared
+builder-name test is explicitly limited to filename/mechanics coverage rather
+than being treated as proof of each Builder schema. The artifact reader also
+rejects duplicate JSON object keys instead of accepting the last value.
+
+### Persistence correctness validation — 2026-12-13 luna5.6 high
+
+* Shared artifact and affected Builder/configuration/SAS codegen tests:
+  **95 passed**.
+* Full Viewer unittest suite: **602 passed, 6 skipped**.
+* Failure-injection coverage includes input staging, snapshot staging, commit
+  replacement rollback, unrelated-file preservation, and previous-bundle
+  restoration.
+* Source/population role validation, swap rejection, legacy compatibility,
+  required empty snapshot, missing snapshot, run-ID mismatch, and duplicate
+  JSON-key tests pass.
+* `ruff check clinical_data_viewer tests run.py`: **passed**.
+* Changed-file `ruff format --check`: **passed**.
+* `python -m compileall -q clinical_data_viewer tests run.py`: **passed**.
+* `git diff --check`: **passed**.
+
+No calculation, generator template, persisted business contract, GUI, or
+deferred Builder migration was changed. Windows packaging and real clinical
+data acceptance remain unverified.

@@ -444,3 +444,18 @@ by collection length. A required snapshot is written even when its resolved
 collection is empty; omission is allowed only when no runtime-derived snapshot
 contract applies. The loader distinguishes valid empty, optional omitted,
 missing required, and malformed/mismatched snapshot states.
+
+### Table Builder artifact persistence correctness follow-up — 2026-12-13 luna5.6 high
+
+Bundle writes use sibling staging plus rollback so a failed input/snapshot
+write or final replacement cannot publish a partial bundle or destroy a
+previous valid bundle. Input manifests explicitly bind `source` and
+`population` roles; the compatibility loader adds those roles only for new
+in-memory bundles derived from legacy v1 files. Source-only denominator modes
+remain valid without a population manifest.
+
+The shared artifact reader rejects duplicate JSON object keys. SAS generator
+round-trip equivalence is covered for AE, AE Worst Grade, Rule-Based, and
+Categorical. These changes are persistence and validation safeguards only; the
+approved config/input/snapshot ownership and all calculation/code-generation
+semantics remain unchanged.

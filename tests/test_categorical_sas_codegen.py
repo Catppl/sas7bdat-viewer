@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 
 from clinical_data_viewer.codegen.sas import SasCategoricalGenerator
+from clinical_data_viewer.table_artifacts import (
+    load_runtime_configuration,
+    write_artifact_bundle,
+)
 
 
 def _filter(ast=None, text=""):
@@ -246,6 +250,16 @@ class CategoricalSasGeneratorTests(unittest.TestCase):
         count_lines = [line for line in code.splitlines() if "count(distinct" in line]
         self.assertTrue(count_lines)
         self.assertTrue(all("case when" in line for line in count_lines))
+
+    def test_split_artifacts_preserve_generator_contract(self) -> None:
+        legacy = configuration(denominator="population")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "categorical_config.json"
+            write_artifact_bundle(legacy, path, run_id="categorical-generator-run")
+            assembled = load_runtime_configuration(path)
+        self.assertEqual(
+            self.generator.generate(assembled), self.generator.generate(legacy)
+        )
 
     def test_custom_template_can_be_loaded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

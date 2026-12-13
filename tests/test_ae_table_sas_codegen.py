@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 
 from clinical_data_viewer.codegen.sas import SasAeTableGenerator
+from clinical_data_viewer.table_artifacts import (
+    load_runtime_configuration,
+    write_artifact_bundle,
+)
 
 
 def configuration(
@@ -159,6 +163,15 @@ class AeSasGeneratorTests(unittest.TestCase):
         self.assertIn("count(distinct a._subjid)", code)
         self.assertNotIn("vvalue(", code)
         self.assertIn("select cats('\"'", code)
+
+    def test_split_artifacts_preserve_generator_contract(self):
+        legacy = configuration(denominator="population")
+        generator = SasAeTableGenerator()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ae_table_config.json"
+            write_artifact_bundle(legacy, path, run_id="ae-generator-run")
+            assembled = load_runtime_configuration(path)
+        self.assertEqual(generator.generate(assembled), generator.generate(legacy))
 
     def test_population_filter_is_independent(self):
         code = SasAeTableGenerator().generate(configuration(denominator="population"))

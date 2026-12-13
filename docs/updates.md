@@ -550,3 +550,41 @@
   `ae_table/worst_grade_engine.py`.
 * Windows 11 packaging/acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
+
+## [2026-12-13 luna5.6 high] Table Builder artifact persistence correctness follow-up
+
+### Updated
+
+* Made sibling artifact writes bundle-transactional: all files are staged first,
+  then committed together with rollback to any previous valid bundle on commit
+  failure.
+* Added explicit `source` / `population` role fields to input manifests and
+  rejected role mismatches and source/population swaps during loading.
+* Added failure-injection tests for input/snapshot staging failures, commit
+  rollback, unrelated-file preservation, and previous-bundle restoration.
+* Added assembled SAS generator equivalence tests for AE Table, AE Worst Grade,
+  Rule-Based, and Categorical.
+* Renamed the shared artifact filename test to make its mechanics-only scope
+  explicit.
+* Added duplicate JSON object-key rejection to the shared reader.
+
+### Why
+
+* A multi-file artifact contract must never expose a new partial bundle or
+  destroy a previously valid bundle when one sibling write fails.
+* Explicit role metadata prevents a structurally valid source/population swap
+  from being silently assembled under the wrong dataset semantics.
+* Per-Builder generator round-trips prove that persistence separation preserves
+  the complete legacy runtime contract without changing SAS templates or output.
+* Duplicate-key rejection prevents malformed envelopes from silently changing
+  meaning through last-key-wins JSON parsing.
+
+### Status
+
+* Production implementation: **complete for this follow-up**.
+* Focused shared/configuration/codegen tests: **95 passed**.
+* Full Viewer unittest suite: **602 passed, 6 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+* Windows packaging, Windows 11 acceptance, real clinical-data validation, and
+  large-dataset performance validation: **not run**.

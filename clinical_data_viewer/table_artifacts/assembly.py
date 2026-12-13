@@ -76,6 +76,70 @@ def _write_json_atomic(path: Path, value: Mapping[str, Any]) -> None:
         raise
 
 
+def _remove_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _commit_staged_files(
+    staged_files: list[tuple[Path, Path]],
+) -> None:
+    """Commit a sibling bundle while preserving any previous bundle."""
+
+    backups: dict[Path, Path] = {}
+    committed: list[Path] = []
+    try:
+        for staged, final in staged_files:
+            if final.exists():
+                backup = final.with_name(f".{final.name}.{uuid.uuid4().hex}.bak")
+                final.replace(backup)
+                backups[final] = backup
+            staged.replace(final)
+            committed.append(final)
+    except BaseException:
+        for final in committed:
+            _remove_file(final)
+        for final, backup in backups.items():
+            if backup.exists():
+                try:
+                    backup.replace(final)
+                except OSError:
+                    pass
+        for staged, _final in staged_files:
+            _remove_file(staged)
+        for backup in backups.values():
+            _remove_file(backup)
+        raise
+    else:
+        for backup in backups.values():
+            _remove_file(backup)
+
+
+def _manifest_role(manifest: Any, expected_role: str) -> Mapping[str, Any]:
+    if not isinstance(manifest, Mapping):
+        raise ArtifactContractError(
+            f"The {expected_role} input manifest must be an object."
+        )
+    if manifest.get("role") != expected_role:
+        raise ArtifactContractError(f"Input manifest role must be {expected_role!r}.")
+    if "input" not in manifest or "variables" not in manifest:
+        raise ArtifactContractError(
+            f"The {expected_role} input metadata is incomplete."
+        )
+    return manifest
+
+
+def _validate_input_payload(input_payload: Any) -> None:
+    if not isinstance(input_payload, Mapping):
+        raise ArtifactContractError("Input artifact payload must be an object.")
+    _manifest_role(input_payload.get("source"), "source")
+    population = input_payload.get("population")
+    if population is not None:
+        _manifest_role(population, "population")
+
+
 def _validate_envelope(
     value: Any,
     *,
@@ -156,6 +220,7 @@ def split_legacy_configuration(
             "Legacy configuration is missing source input metadata."
         )
     source_manifest: dict[str, Any] = {
+        "role": "source",
         "input": source_input,
         "variables": source_variables,
     }
@@ -175,6 +240,7 @@ def split_legacy_configuration(
         if population_input is None or population_variables is None:
             raise ArtifactContractError("Population input metadata is incomplete.")
         population_manifest: dict[str, Any] = {
+            "role": "population",
             "input": population_input,
             "variables": population_variables,
         }
@@ -209,14 +275,9 @@ def assemble_runtime_configuration(bundle: TableArtifactBundle) -> dict[str, Any
         raise ArtifactContractError("Bundle contract ID is not valid for its builder.")
     if bundle.snapshot_required and not bundle.snapshot_present:
         raise ArtifactContractError("Required runtime snapshot artifact is missing.")
+    _validate_input_payload(bundle.input)
     configuration = _copy_json(bundle.config)
-    source = bundle.input.get("source")
-    if (
-        not isinstance(source, Mapping)
-        or "input" not in source
-        or "variables" not in source
-    ):
-        raise ArtifactContractError("Source input metadata is incomplete.")
+    source = _manifest_role(bundle.input.get("source"), "source")
     configuration["input"] = _copy_json(source["input"])
     configuration["variables"] = _copy_json(source["variables"])
     targets = configuration.setdefault("targets", {})
@@ -226,13 +287,19 @@ def assemble_runtime_configuration(bundle: TableArtifactBundle) -> dict[str, Any
 
     population = bundle.input.get("population")
     denominator = configuration.get("denominator")
+    denominator_type = (
+        denominator.get("type") if isinstance(denominator, Mapping) else None
+    )
+    if population is not None and denominator_type != "population":
+        raise ArtifactContractError(
+            "Population input metadata is only valid for a population denominator."
+        )
+    if denominator_type == "population" and population is None:
+        raise ArtifactContractError(
+            "Population denominator requires population input metadata."
+        )
     if population is not None:
-        if (
-            not isinstance(population, Mapping)
-            or "input" not in population
-            or "variables" not in population
-        ):
-            raise ArtifactContractError("Population input metadata is incomplete.")
+        population = _manifest_role(population, "population")
         if not isinstance(denominator, dict):
             raise ArtifactContractError("Population metadata has no denominator block.")
         population_block = denominator.setdefault("population", {})
@@ -277,44 +344,70 @@ def write_artifact_bundle(
         )
     input_path = configuration_path.parent / f"{prefix}_input.json"
     snapshot_path = configuration_path.parent / f"{prefix}_snapshot.json"
-    _write_json_atomic(
-        configuration_path,
-        _envelope(
-            "table_builder_config",
-            bundle.builder,
-            bundle.contract_id,
-            bundle.run_id,
-            bundle.config,
-        ),
-    )
-    _write_json_atomic(
-        input_path,
-        _envelope(
-            "table_builder_input",
-            bundle.builder,
-            bundle.contract_id,
-            bundle.run_id,
-            bundle.input,
-        ),
-    )
-    if bundle.snapshot_required:
-        _write_json_atomic(
-            snapshot_path,
+    envelopes: list[tuple[Path, Mapping[str, Any]]] = [
+        (
+            configuration_path,
             _envelope(
-                "table_builder_snapshot",
+                "table_builder_config",
                 bundle.builder,
                 bundle.contract_id,
                 bundle.run_id,
-                bundle.snapshot or {},
+                bundle.config,
             ),
+        ),
+        (
+            input_path,
+            _envelope(
+                "table_builder_input",
+                bundle.builder,
+                bundle.contract_id,
+                bundle.run_id,
+                bundle.input,
+            ),
+        ),
+    ]
+    if bundle.snapshot_required:
+        envelopes.append(
+            (
+                snapshot_path,
+                _envelope(
+                    "table_builder_snapshot",
+                    bundle.builder,
+                    bundle.contract_id,
+                    bundle.run_id,
+                    bundle.snapshot or {},
+                ),
+            )
         )
+    staged_files: list[tuple[Path, Path]] = []
+    try:
+        for final, envelope in envelopes:
+            staged = final.with_name(f".{final.name}.{uuid.uuid4().hex}.stage")
+            _write_json_atomic(staged, envelope)
+            staged_files.append((staged, final))
+        _commit_staged_files(staged_files)
+    except BaseException:
+        for staged, _final in staged_files:
+            _remove_file(staged)
+        raise
     return bundle
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"Duplicate JSON object key: {key!r}.")
+        value[key] = item
+    return value
 
 
 def _read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        return json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys
+        )
+    except (OSError, json.JSONDecodeError, ValueError) as error:
         raise ArtifactContractError(
             f"Unable to read artifact {path.name!r}."
         ) from error
@@ -344,6 +437,7 @@ def load_artifact_bundle(configuration_path: Path) -> TableArtifactBundle:
         run_id=run_id,
     )
     del input_builder, input_contract, input_run
+    _validate_input_payload(input_payload)
     snapshot_path = configuration_path.parent / f"{prefix}_snapshot.json"
     snapshot_required = builder in _SNAPSHOT_REQUIRED
     if snapshot_path.is_file():

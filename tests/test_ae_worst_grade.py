@@ -24,7 +24,10 @@ from clinical_data_viewer.ae_table.worst_grade_drilldown import (
 )
 from clinical_data_viewer.codegen.sas import SasAeWorstGradeGenerator
 from clinical_data_viewer.domain import VariableMetadata
-from clinical_data_viewer.table_artifacts import load_runtime_configuration
+from clinical_data_viewer.table_artifacts import (
+    load_runtime_configuration,
+    write_artifact_bundle,
+)
 from clinical_data_viewer.temp_manager import TempManager
 from tests.test_ae_table import handle
 
@@ -195,6 +198,18 @@ class AeWorstGradeTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertEqual(SasAeWorstGradeGenerator().generate(configuration), expected)
+
+    def test_split_artifacts_preserve_generator_contract(self):
+        fixture = Path("tests/fixtures/sas_codegen/ae_worst_grade")
+        legacy = json.loads(
+            (fixture / "ae_worst_grade_config.json").read_text(encoding="utf-8")
+        )
+        generator = SasAeWorstGradeGenerator()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ae_worst_grade_config.json"
+            write_artifact_bundle(legacy, path, run_id="ae-worst-generator-run")
+            assembled = load_runtime_configuration(path)
+        self.assertEqual(generator.generate(assembled), generator.generate(legacy))
 
 
 if __name__ == "__main__":
