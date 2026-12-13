@@ -925,3 +925,11 @@ rejects duplicate JSON object keys instead of accepting the last value.
 No calculation, generator template, persisted business contract, GUI, or
 deferred Builder migration was changed. Windows packaging and real clinical
 data acceptance remain unverified.
+
+### Rollback restoration hardening — 2026-12-13 luna5.6 high
+
+Rollback now reports restoration failures instead of swallowing them. A
+successful rollback restores the previous finals and safely removes consumed
+backups. If a previous artifact cannot be restored, its `.bak` file is kept as
+recovery material, the affected artifact is named in the raised contract
+error, and unrelated directory files remain untouched.

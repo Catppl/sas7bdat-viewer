@@ -98,19 +98,32 @@ def _commit_staged_files(
                 backups[final] = backup
             staged.replace(final)
             committed.append(final)
-    except BaseException:
+    except BaseException as commit_error:
         for final in committed:
             _remove_file(final)
+        restore_errors: list[tuple[Path, Path, BaseException]] = []
         for final, backup in backups.items():
             if backup.exists():
                 try:
                     backup.replace(final)
-                except OSError:
-                    pass
+                except OSError as error:
+                    restore_errors.append((final, backup, error))
         for staged, _final in staged_files:
             _remove_file(staged)
+        retained_backups = {backup for _final, backup, _error in restore_errors}
         for backup in backups.values():
-            _remove_file(backup)
+            if backup not in retained_backups:
+                _remove_file(backup)
+        if restore_errors:
+            details = ", ".join(
+                f"{final.name} (backup retained at {backup.name}; restore error: {error})"
+                for final, backup, error in restore_errors
+            )
+            raise ArtifactContractError(
+                "Bundle commit failed and rollback restoration failed for: "
+                f"{details}. Original commit error: {commit_error}. "
+                "Recovery backups were preserved."
+            ) from commit_error
         raise
     else:
         for backup in backups.values():

@@ -459,3 +459,11 @@ round-trip equivalence is covered for AE, AE Worst Grade, Rule-Based, and
 Categorical. These changes are persistence and validation safeguards only; the
 approved config/input/snapshot ownership and all calculation/code-generation
 semantics remain unchanged.
+
+### Table Builder rollback restoration hardening — 2026-12-13 luna5.6 high
+
+Bundle rollback must not sacrifice the only remaining copy of a previous
+artifact. Successful restoration consumes the backup; a failed restoration
+retains the affected `.bak` recovery file and raises a clear artifact error
+with the original commit failure chained as context. Cleanup remains limited
+to files created by the bundle attempt.

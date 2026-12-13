@@ -588,3 +588,30 @@
   **passed**.
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
+
+## [2026-12-13 luna5.6 high] Table Builder rollback restoration hardening
+
+### Updated
+
+* Preserved failed rollback backups when restoring a previous artifact fails.
+* Raised a clear `ArtifactContractError` naming the affected artifact instead
+  of silently swallowing the restoration failure.
+* Kept staged-file cleanup and unrelated directory files unchanged.
+* Added commit-failure/restore-failure regression coverage.
+
+### Why
+
+* Recovery material must remain available when a previous valid bundle cannot
+  be restored automatically; deleting the backup could destroy the only
+  recoverable copy.
+
+### Status
+
+* Production implementation: **complete for this follow-up**.
+* Focused Table Builder artifact tests: **16 passed**.
+* Affected configuration/codegen regression tests: **79 passed**.
+* Full Viewer unittest suite: **603 passed, 6 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+* Windows packaging, Windows 11 acceptance, real clinical-data validation, and
+  large-dataset performance validation: **not run**.

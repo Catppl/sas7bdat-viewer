@@ -327,6 +327,55 @@ class TableArtifactTests(unittest.TestCase):
                 previous,
             )
 
+    def test_commit_failure_with_restore_failure_preserves_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "ae_table_config.json"
+            unrelated = root / "keep.txt"
+            unrelated.write_text("keep", encoding="utf-8")
+            write_artifact_bundle(_configuration(levels=[{"value": "A"}]), path)
+            real_replace = Path.replace
+            commit_failed = False
+
+            def fail_commit_and_restore(source, target):
+                nonlocal commit_failed
+                if (
+                    source.name.endswith(".stage")
+                    and target.name == "ae_table_input.json"
+                ):
+                    commit_failed = True
+                    raise OSError("injected commit failure")
+                if (
+                    commit_failed
+                    and source.name.endswith(".bak")
+                    and target.name == "ae_table_config.json"
+                ):
+                    raise OSError("injected restore failure")
+                return real_replace(source, target)
+
+            with (
+                patch.object(
+                    Path,
+                    "replace",
+                    autospec=True,
+                    side_effect=fail_commit_and_restore,
+                ),
+                self.assertRaisesRegex(
+                    ArtifactContractError, "rollback restoration failed"
+                ) as caught,
+            ):
+                write_artifact_bundle(_configuration(levels=[{"value": "B"}]), path)
+
+            backups = list(root.glob(".ae_table_config.json.*.bak"))
+            self.assertEqual(len(backups), 1)
+            self.assertIn("backup retained", str(caught.exception))
+            self.assertIn("ae_table_config.json", str(caught.exception))
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+            self.assertFalse(path.exists())
+            self.assertTrue((root / "ae_table_input.json").exists())
+            self.assertTrue((root / "ae_table_snapshot.json").exists())
+            self.assertEqual(list(root.glob(".ae_table_input.json.*.bak")), [])
+
     def test_duplicate_json_key_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "ae_table_config.json"
