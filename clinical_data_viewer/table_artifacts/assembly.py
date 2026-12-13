@@ -19,11 +19,25 @@ _BUILDERS: dict[str, str] = {
     "ae_soc_pt_worst_grade_table": "ae_worst_grade",
     "rule_based_table": "rule_based",
     "categorical_table": "categorical",
+    "proc_means": "proc_means",
+    "baseline_characteristics": "baseline_characteristics",
+    "shift_table": "shift_table",
 }
 _CONTRACT_IDS = {
     builder: f"{builder}/business-v1" for builder in set(_BUILDERS.values())
 }
-_SNAPSHOT_REQUIRED = frozenset(_BUILDERS.values())
+_SNAPSHOT_REQUIRED = frozenset(_BUILDERS.values()) - {
+    "proc_means",
+    "shift_table",
+}
+_SNAPSHOT_NOT_APPLICABLE = frozenset({"proc_means", "shift_table"})
+_TREATMENT_SNAPSHOT_BUILDERS = frozenset(
+    {"ae_table", "ae_worst_grade", "rule_based", "categorical"}
+)
+_LEGACY_VARIABLE_KEYS = {
+    "baseline_characteristics": "variable_metadata",
+    "shift_table": "variable_metadata",
+}
 
 
 def _builder_for_configuration(configuration: Mapping[str, Any]) -> str:
@@ -44,6 +58,10 @@ def _prefix_for_builder(builder: str) -> str:
 
 def _copy_json(value: Any) -> Any:
     return copy.deepcopy(value)
+
+
+def _legacy_variable_key(builder: str) -> str:
+    return _LEGACY_VARIABLE_KEYS.get(builder, "variables")
 
 
 def _envelope(
@@ -153,6 +171,19 @@ def _validate_input_payload(input_payload: Any) -> None:
         _manifest_role(population, "population")
 
 
+def _validate_snapshot_payload(builder: str, snapshot: Any) -> None:
+    if builder != "baseline_characteristics":
+        return
+    if not isinstance(snapshot, Mapping):
+        raise ArtifactContractError("Baseline snapshot payload must be an object.")
+    runtime_header_n = snapshot.get("runtime_header_n")
+    if isinstance(runtime_header_n, bool) or not isinstance(runtime_header_n, int):
+        raise ArtifactContractError(
+            "Completed Baseline result requires an integer runtime_header_n "
+            "in its snapshot."
+        )
+
+
 def _validate_envelope(
     value: Any,
     *,
@@ -224,10 +255,17 @@ def split_legacy_configuration(
         raise ArtifactContractError(f"Unsupported Table Builder: {resolved_builder!r}.")
     config = _copy_json(legacy)
     input_payload: dict[str, Any] = {}
-    snapshot: dict[str, Any] = {"treatment": {"resolved_levels": []}}
+    snapshot: dict[str, Any] | None = (
+        {"treatment": {"resolved_levels": []}}
+        if resolved_builder in _SNAPSHOT_REQUIRED
+        else None
+    )
+    if resolved_builder not in _TREATMENT_SNAPSHOT_BUILDERS and snapshot is not None:
+        snapshot = {}
 
+    variable_key = _legacy_variable_key(resolved_builder)
     source_input = config.pop("input", None)
-    source_variables = config.pop("variables", None)
+    source_variables = config.pop(variable_key, None)
     if source_input is None or source_variables is None:
         raise ArtifactContractError(
             "Legacy configuration is missing source input metadata."
@@ -243,13 +281,16 @@ def split_legacy_configuration(
         source_manifest["source_member"] = sas_targets.pop("source_member")
     input_payload["source"] = source_manifest
 
-    denominator = config.get("denominator")
-    population = (
-        denominator.get("population") if isinstance(denominator, Mapping) else None
-    )
+    if resolved_builder in {"baseline_characteristics", "shift_table"}:
+        population = config.get("population")
+    else:
+        denominator = config.get("denominator")
+        population = (
+            denominator.get("population") if isinstance(denominator, Mapping) else None
+        )
     if isinstance(population, dict):
         population_input = population.pop("input", None)
-        population_variables = population.pop("variables", None)
+        population_variables = population.pop(variable_key, None)
         if population_input is None or population_variables is None:
             raise ArtifactContractError("Population input metadata is incomplete.")
         population_manifest: dict[str, Any] = {
@@ -261,10 +302,21 @@ def split_legacy_configuration(
             population_manifest["source_member"] = sas_targets.pop("population_member")
         input_payload["population"] = population_manifest
 
+    if resolved_builder == "baseline_characteristics":
+        analysis_universe = config.get("analysis_universe")
+        if isinstance(analysis_universe, dict) and snapshot is not None:
+            snapshot["runtime_header_n"] = analysis_universe.pop(
+                "runtime_header_n", None
+            )
+
     treatment = config.get("treatment")
-    if isinstance(treatment, dict):
+    if isinstance(treatment, dict) and snapshot is not None:
         snapshot["treatment"]["resolved_levels"] = treatment.pop("resolved_levels", [])
     if "resolved_hierarchy" in config:
+        if snapshot is None:
+            raise ArtifactContractError(
+                f"Builder {resolved_builder!r} does not support a runtime snapshot."
+            )
         snapshot["resolved_hierarchy"] = config.pop("resolved_hierarchy")
 
     return TableArtifactBundle(
@@ -275,7 +327,7 @@ def split_legacy_configuration(
         input=input_payload,
         snapshot=snapshot,
         snapshot_required=resolved_builder in _SNAPSHOT_REQUIRED,
-        snapshot_present=True,
+        snapshot_present=snapshot is not None,
     )
 
 
@@ -292,36 +344,78 @@ def assemble_runtime_configuration(bundle: TableArtifactBundle) -> dict[str, Any
     configuration = _copy_json(bundle.config)
     source = _manifest_role(bundle.input.get("source"), "source")
     configuration["input"] = _copy_json(source["input"])
-    configuration["variables"] = _copy_json(source["variables"])
+    configuration[_legacy_variable_key(bundle.builder)] = _copy_json(
+        source["variables"]
+    )
     targets = configuration.setdefault("targets", {})
     sas_targets = targets.setdefault("sas", {})
     if "source_member" in source:
         sas_targets["source_member"] = _copy_json(source["source_member"])
 
     population = bundle.input.get("population")
-    denominator = configuration.get("denominator")
-    denominator_type = (
-        denominator.get("type") if isinstance(denominator, Mapping) else None
-    )
-    if population is not None and denominator_type != "population":
-        raise ArtifactContractError(
-            "Population input metadata is only valid for a population denominator."
+    if bundle.builder in {"baseline_characteristics", "shift_table"}:
+        if bundle.builder == "shift_table" and population is None:
+            raise ArtifactContractError(
+                "Shift Table configuration requires population input metadata."
+            )
+        if population is not None:
+            population = _manifest_role(population, "population")
+            population_block = configuration.setdefault("population", {})
+            if not isinstance(population_block, dict):
+                raise ArtifactContractError(
+                    "Population metadata has no population configuration block."
+                )
+            population_block["input"] = _copy_json(population["input"])
+            population_block[_legacy_variable_key(bundle.builder)] = _copy_json(
+                population["variables"]
+            )
+            if "source_member" in population:
+                sas_targets["population_member"] = _copy_json(
+                    population["source_member"]
+                )
+    else:
+        denominator = configuration.get("denominator")
+        denominator_type = (
+            denominator.get("type") if isinstance(denominator, Mapping) else None
         )
-    if denominator_type == "population" and population is None:
-        raise ArtifactContractError(
-            "Population denominator requires population input metadata."
-        )
-    if population is not None:
-        population = _manifest_role(population, "population")
-        if not isinstance(denominator, dict):
-            raise ArtifactContractError("Population metadata has no denominator block.")
-        population_block = denominator.setdefault("population", {})
-        population_block["input"] = _copy_json(population["input"])
-        population_block["variables"] = _copy_json(population["variables"])
-        if "source_member" in population:
-            sas_targets["population_member"] = _copy_json(population["source_member"])
+        if population is not None and denominator_type != "population":
+            raise ArtifactContractError(
+                "Population input metadata is only valid for a population denominator."
+            )
+        if denominator_type == "population" and population is None:
+            raise ArtifactContractError(
+                "Population denominator requires population input metadata."
+            )
+        if population is not None:
+            population = _manifest_role(population, "population")
+            if not isinstance(denominator, dict):
+                raise ArtifactContractError(
+                    "Population metadata has no denominator block."
+                )
+            population_block = denominator.setdefault("population", {})
+            population_block["input"] = _copy_json(population["input"])
+            population_block["variables"] = _copy_json(population["variables"])
+            if "source_member" in population:
+                sas_targets["population_member"] = _copy_json(
+                    population["source_member"]
+                )
 
     snapshot = bundle.snapshot or {}
+    if bundle.builder == "baseline_characteristics":
+        runtime_header_n = snapshot.get("runtime_header_n")
+        if bundle.run_id != "legacy-v1" and (
+            isinstance(runtime_header_n, bool) or not isinstance(runtime_header_n, int)
+        ):
+            raise ArtifactContractError(
+                "Completed Baseline result requires an integer runtime_header_n "
+                "in its snapshot."
+            )
+        analysis_universe = configuration.get("analysis_universe")
+        if not isinstance(analysis_universe, dict):
+            raise ArtifactContractError(
+                "Baseline configuration has no analysis_universe block."
+            )
+        analysis_universe["runtime_header_n"] = runtime_header_n
     treatment_snapshot = snapshot.get("treatment")
     if not isinstance(treatment_snapshot, Mapping):
         treatment_snapshot = {}
@@ -349,6 +443,8 @@ def write_artifact_bundle(
         builder=builder,
         run_id=run_id or uuid.uuid4().hex,
     )
+    if bundle.snapshot_required:
+        _validate_snapshot_payload(bundle.builder, bundle.snapshot)
     prefix = _prefix_for_builder(builder)
     expected_config = configuration_path.parent / f"{prefix}_config.json"
     if configuration_path != expected_config:
@@ -454,6 +550,10 @@ def load_artifact_bundle(configuration_path: Path) -> TableArtifactBundle:
     snapshot_path = configuration_path.parent / f"{prefix}_snapshot.json"
     snapshot_required = builder in _SNAPSHOT_REQUIRED
     if snapshot_path.is_file():
+        if builder in _SNAPSHOT_NOT_APPLICABLE:
+            raise ArtifactContractError(
+                f"Snapshot artifact is not applicable to {builder!r}."
+            )
         snapshot_builder, snapshot_contract, snapshot_run, snapshot_payload = (
             _validate_envelope(
                 _read_json(snapshot_path),
@@ -464,6 +564,7 @@ def load_artifact_bundle(configuration_path: Path) -> TableArtifactBundle:
             )
         )
         del snapshot_builder, snapshot_contract, snapshot_run
+        _validate_snapshot_payload(builder, snapshot_payload)
         snapshot_present = True
     elif snapshot_required:
         raise ArtifactContractError("Required runtime snapshot artifact is missing.")

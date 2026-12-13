@@ -32,7 +32,12 @@ from clinical_data_viewer.proc_means.conditions import (
     NotMissing,
     SourceFilter,
 )
+from clinical_data_viewer.proc_means.configuration import (
+    build_proc_means_configuration,
+    write_proc_means_configuration,
+)
 from clinical_data_viewer.proc_means.execution import load_execution_snapshot
+from clinical_data_viewer.table_artifacts import load_runtime_configuration
 from clinical_data_viewer.temp_manager import TempManager
 
 VARIABLES = (
@@ -229,8 +234,15 @@ class ProcMeansBuilderTests(unittest.TestCase):
             )
             self.assertEqual(alt_csv["MEAN"], "10.1230")
 
-            configuration = json.loads(
+            raw_configuration = json.loads(
                 result.configuration_path.read_text(encoding="utf-8")
+            )
+            configuration = load_runtime_configuration(result.configuration_path)
+            self.assertEqual(raw_configuration["artifact_type"], "table_builder_config")
+            self.assertNotIn("input", raw_configuration["payload"])
+            self.assertNotIn("variables", raw_configuration["payload"])
+            self.assertFalse(
+                (result.configuration_path.parent / "proc_means_snapshot.json").exists()
             )
             self.assertEqual(configuration["type"], "proc_means")
             self.assertEqual(configuration["version"], 3)
@@ -281,6 +293,56 @@ class ProcMeansBuilderTests(unittest.TestCase):
                 "proc_means_result",
             )
             manager.cleanup()
+
+    def test_proc_means_artifact_round_trip_preserves_generators_and_legacy_mapping(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = make_source(root)
+            config = ProcMeansConfig(
+                ("AVAL",),
+                ("PARAMCD",),
+                statistics=("n", "mean"),
+                filter_text='ANL01FL = "Y"',
+                compiled_filter=FilterEngine(VARIABLES).compile('ANL01FL = "Y"'),
+            )
+            legacy = build_proc_means_configuration(source, config)
+            path = root / "proc_means_config.json"
+            written = write_proc_means_configuration(path, source, config)
+            assembled = load_runtime_configuration(path)
+            self.assertEqual(written, legacy)
+            self.assertEqual(assembled, legacy)
+            self.assertTrue((root / "proc_means_input.json").is_file())
+            self.assertFalse((root / "proc_means_snapshot.json").exists())
+            self.assertEqual(
+                assembled["input"],
+                {
+                    "format": "sas7bdat",
+                    "dataset": "ADLB",
+                    "source_path": str(source.source_path),
+                    "source_directory": str(source.source_path.parent),
+                },
+            )
+
+            from clinical_data_viewer.codegen.r import RProcMeansGenerator
+            from clinical_data_viewer.codegen.sas import SasProcMeansGenerator
+
+            self.assertEqual(
+                SasProcMeansGenerator().generate(assembled),
+                SasProcMeansGenerator().generate(legacy),
+            )
+            self.assertEqual(
+                RProcMeansGenerator().generate(assembled),
+                RProcMeansGenerator().generate(legacy),
+            )
+
+            legacy_path = root / "legacy_proc_means_config.json"
+            legacy_path.write_text(
+                json.dumps(legacy, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(load_runtime_configuration(legacy_path), legacy)
 
     def test_decimal_group_must_be_a_by_or_class_variable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

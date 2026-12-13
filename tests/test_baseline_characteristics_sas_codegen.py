@@ -14,10 +14,14 @@ from clinical_data_viewer.baseline_characteristics import (
 from clinical_data_viewer.codegen.sas import SasBaselineCharacteristicsGenerator
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.table_artifacts import (
+    load_runtime_configuration,
+    write_artifact_bundle,
+)
 
 
 class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
-    def configuration(self):
+    def configuration(self, *, runtime_header_n: int | None = None):
         variables = (
             VariableMetadata("USUBJID", "Subject"),
             VariableMetadata("SAFFL", "Safety flag"),
@@ -42,7 +46,9 @@ class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
             FilterEngine(variables).compile(filter_text),
             filter_text,
         )
-        return build_baseline_characteristics_configuration(handle, config)
+        return build_baseline_characteristics_configuration(
+            handle, config, runtime_header_n=runtime_header_n
+        )
 
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -76,7 +82,9 @@ class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
         self.assertNotIn("vvalue(", folded)
         self.assertNotIn("putn(", folded)
         self.assertIn("put(raw_value_1,8.&mean_decimals.)", folded)
-        self.assertIn("select usubjid into :duplicate_subject_ids separated by ', '", folded)
+        self.assertIn(
+            "select usubjid into :duplicate_subject_ids separated by ', '", folded
+        )
         self.assertIn("duplicate usubjid values: &duplicate_subject_ids.", folded)
         self.assertIn("missing usubjid at source observation", folded)
         for legacy_length in ("$12", "$16", "$32", "$80", "$256", "$320", "$400"):
@@ -102,6 +110,16 @@ class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
             "set\n    adsl_item_1\n    adsl_item_2",
             folded,
         )
+
+    def test_split_artifacts_preserve_baseline_generator_input(self) -> None:
+        legacy = self.configuration(runtime_header_n=0)
+        generator = SasBaselineCharacteristicsGenerator()
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "baseline_characteristics_config.json"
+            write_artifact_bundle(legacy, path, run_id="baseline-codegen")
+            assembled = load_runtime_configuration(path)
+            self.assertEqual(assembled, legacy)
+            self.assertEqual(generator.generate(assembled), generator.generate(legacy))
 
     def test_rejects_merge_and_character_continuous_item(self) -> None:
         configuration = self.configuration()
@@ -189,7 +207,9 @@ class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
             "set &work_prefix._cont_&order.;\n  if _n_=1 then do;",
             folded,
         )
-        self.assertIn("select usubjid into :duplicate_subject_ids separated by ', '", folded)
+        self.assertIn(
+            "select usubjid into :duplicate_subject_ids separated by ', '", folded
+        )
         self.assertIn("duplicate usubjid values: &duplicate_subject_ids.", folded)
         for legacy_length in ("$12", "$16", "$32", "$80", "$256", "$320", "$400"):
             self.assertNotIn(legacy_length, folded)
@@ -363,7 +383,7 @@ class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
         self.assertIn("if level_value='F' then display_level='Female';", code)
         self.assertIn("if level_value='M' then display_level='Male';", code)
         self.assertIn(
-            'if level_value="Missing" then display_level=\'Missing\';',
+            "if level_value=\"Missing\" then display_level='Missing';",
             code,
         )
 

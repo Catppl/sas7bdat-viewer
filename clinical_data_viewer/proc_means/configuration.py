@@ -6,6 +6,7 @@ from pathlib import Path
 from ..domain import DatasetHandle
 from ..filter_ast import serialize_filter_ast
 from ..filter_engine import FilterEngine
+from ..table_artifacts import write_artifact_bundle
 from .models import STATISTIC_COLUMN_NAMES, ProcMeansConfig
 
 
@@ -121,8 +122,5 @@ def write_proc_means_configuration(
     path: Path, source: DatasetHandle, config: ProcMeansConfig
 ) -> dict[str, object]:
     configuration = build_proc_means_configuration(source, config)
-    path.write_text(
-        proc_means_configuration_json(configuration),
-        encoding="utf-8",
-    )
+    write_artifact_bundle(configuration, path)
     return configuration

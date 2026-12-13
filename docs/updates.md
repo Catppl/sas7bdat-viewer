@@ -589,6 +589,50 @@
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
 
+## [2026-12-13 luna5.6 high] Implemented remaining Table Builder artifact migrations
+
+### Updated
+
+* Migrated ordinary PROC MEANS persistence to `proc_means_config.json` plus
+  `proc_means_input.json`; no PROC MEANS snapshot is produced.
+* Migrated Baseline Characteristics persistence to config/input artifacts plus
+  a required `baseline_characteristics_snapshot.json` containing completed
+  `runtime_header_n`.
+* Migrated Shift Table persistence to config/input artifacts with no snapshot;
+  source and population roles remain explicit even when both identify the same
+  fallback dataset.
+* Extended the shared loader/assembler with narrow Builder-specific mappings
+  for `variable_metadata`, top-level population blocks, Baseline snapshot
+  validation, and exact legacy runtime reconstruction.
+* Added independent round-trip and generator-parity coverage for PROC MEANS
+  (SAS and R), Baseline Characteristics (SAS), and Shift Table (SAS), plus
+  Baseline `None`/`0`/missing snapshot and Shift same-dataset role tests.
+
+### Why
+
+* The remaining Builders used mixed single-file contracts with different input
+  shapes and snapshot applicability. Narrow adapters separate persistence
+  ownership without moving Python Engine execution into the artifact loader or
+  changing business/statistical semantics.
+* Explicit Baseline completion semantics prevent a missing runtime header from
+  being confused with a valid zero, while the no-snapshot contracts avoid
+  meaningless structural artifacts for PROC MEANS and Shift.
+* Preserving the assembled legacy mapping protects existing generators and
+  replay/validation consumers while allowing source/population role validation
+  at the persistence boundary.
+
+### Status
+
+* Production implementation: **complete for PROC MEANS, Baseline
+  Characteristics, and Shift Table migration**.
+* Focused Table Builder/configuration/codegen tests: **at least 43 tests in the
+  final migration/codegen run; all passed**.
+* Full Viewer unittest suite: **608 passed, 6 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+* Windows packaging, Windows 11 acceptance, real clinical-data validation, and
+  large-dataset performance validation: **not run**.
+
 ## [2026-12-13 luna5.6 high] Planned remaining Table Builder persistence migration
 
 ### Updated

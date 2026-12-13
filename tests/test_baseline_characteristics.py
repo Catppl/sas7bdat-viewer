@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sqlite3
 import tempfile
 import unittest
@@ -14,6 +13,7 @@ from clinical_data_viewer.baseline_characteristics import (
     BaselineCharacteristicsLongResultBuilder,
     BaselineContinuousItem,
     build_baseline_characteristics_configuration,
+    write_baseline_characteristics_configuration,
 )
 from clinical_data_viewer.baseline_characteristics.drilldown import (
     build_cell_filter,
@@ -22,6 +22,11 @@ from clinical_data_viewer.baseline_characteristics.drilldown import (
 )
 from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.table_artifacts import (
+    ArtifactContractError,
+    load_artifact_bundle,
+    load_runtime_configuration,
+)
 from clinical_data_viewer.temp_manager import TempManager
 
 VARIABLES = (
@@ -123,7 +128,34 @@ def make_config(source: DatasetHandle) -> BaselineCharacteristicsConfig:
 
 
 class BaselineCharacteristicsTests(unittest.TestCase):
-    def test_population_dataset_drives_header_n_and_is_saved_in_configuration(self) -> None:
+    def test_completed_baseline_snapshot_distinguishes_none_zero_and_missing(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_handle(root, (("S1", "Y", "F", 1, 34, 60),))
+            config = make_config(source)
+            path = root / "baseline_characteristics_config.json"
+
+            with self.assertRaises(ArtifactContractError):
+                write_baseline_characteristics_configuration(
+                    path, source, config, runtime_header_n=None
+                )
+
+            write_baseline_characteristics_configuration(
+                path, source, config, runtime_header_n=0
+            )
+            snapshot_path = root / "baseline_characteristics_snapshot.json"
+            bundle = load_artifact_bundle(path)
+            self.assertEqual(bundle.snapshot, {"runtime_header_n": 0})
+            self.assertTrue(snapshot_path.is_file())
+            snapshot_path.unlink()
+            with self.assertRaisesRegex(ArtifactContractError, "snapshot"):
+                load_artifact_bundle(path)
+
+    def test_population_dataset_drives_header_n_and_is_saved_in_configuration(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = make_handle(
@@ -157,11 +189,10 @@ class BaselineCharacteristicsTests(unittest.TestCase):
             )
             self.assertEqual(result.metadata.variables[1].label, "Overall\n(N=2)")
             assert result.configuration_path is not None
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
-            )
+            configuration = load_runtime_configuration(result.configuration_path)
             self.assertEqual(configuration["population"]["input"]["dataset"], "ADSL")
             self.assertEqual(configuration["population"]["filter"]["text"], filter_text)
+
     def test_custom_level_labels_include_explicit_missing_level(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -194,7 +225,11 @@ class BaselineCharacteristicsTests(unittest.TestCase):
                 ).fetchall()
             self.assertEqual(
                 [row[0] for row in labels[1:]],
-                ["\u00a0" * 4 + "Female", "\u00a0" * 4 + "Male", "\u00a0" * 4 + "Missing"],
+                [
+                    "\u00a0" * 4 + "Female",
+                    "\u00a0" * 4 + "Male",
+                    "\u00a0" * 4 + "Missing",
+                ],
             )
 
     def test_selected_statistics_are_rendered_without_auto_decimals(self) -> None:
@@ -328,9 +363,7 @@ class BaselineCharacteristicsTests(unittest.TestCase):
             )
             self.assertEqual(result.metadata.variables[-1].label, "Total\n(N=3)")
             assert result.configuration_path is not None
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
-            )
+            configuration = load_runtime_configuration(result.configuration_path)
             self.assertTrue(configuration["analysis_universe"]["include_total"])
             with closing(sqlite3.connect(result.database_path)) as connection:
                 female = connection.execute(
@@ -391,9 +424,7 @@ class BaselineCharacteristicsTests(unittest.TestCase):
             self.assertEqual(rows[group_start + 1][0], "\u00a0" * 4 + "2")
             self.assertEqual(rows[group_start + 2][0], "\u00a0" * 4 + "1")
             assert result.configuration_path is not None
-            configuration = json.loads(
-                result.configuration_path.read_text(encoding="utf-8")
-            )
+            configuration = load_runtime_configuration(result.configuration_path)
             self.assertEqual(configuration["type"], "baseline_characteristics")
             self.assertEqual(configuration["analysis_universe"]["runtime_header_n"], 3)
             self.assertFalse(configuration["display"]["footnote"])

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from ..domain import DatasetHandle
 from ..filter_ast import serialize_filter_ast
 from ..filter_engine import FilterEngine
+from ..table_artifacts import write_artifact_bundle
 from .models import (
     BaselineCategoricalItem,
     BaselineCharacteristicsConfig,
@@ -145,7 +145,9 @@ def build_baseline_characteristics_configuration(
             "continuous_statistics": "fixed_shell_order",
         },
         "display": {
-            "layout": "treatment_columns" if config.treatment_variable else "single_summary_column",
+            "layout": "treatment_columns"
+            if config.treatment_variable
+            else "single_summary_column",
             "header_label": config.header_label,
             "rounding": "half_up",
             "maximum_decimals": 4,
@@ -194,10 +196,7 @@ def write_baseline_characteristics_configuration(
         population=population,
         runtime_header_n=runtime_header_n,
     )
-    path.write_text(
-        json.dumps(configuration, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    write_artifact_bundle(configuration, path)
     return configuration
 
 

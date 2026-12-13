@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sqlite3
 import tempfile
 import unittest
@@ -25,6 +24,10 @@ from clinical_data_viewer.shift_table.drilldown import (
     build_header_filter,
     lookup_cell,
     lookup_header,
+)
+from clinical_data_viewer.table_artifacts import (
+    load_artifact_bundle,
+    load_runtime_configuration,
 )
 from clinical_data_viewer.temp_manager import TempManager
 
@@ -206,6 +209,36 @@ def make_two_way_config(
 
 
 class ShiftTableTests(unittest.TestCase):
+    def test_population_fallback_keeps_source_and_population_roles_for_same_dataset(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_two_way_analysis(
+                root,
+                (("S1", "Y", "ALT", "Week 4", 0, 1, None, "Y", "Y"),),
+            )
+            config = make_two_way_config(source, source)
+            result = ShiftTableEngine(TempManager(root / "temp")).run(source, config)
+            assert result.configuration_path is not None
+            bundle = load_artifact_bundle(result.configuration_path)
+            self.assertFalse(bundle.snapshot_required)
+            self.assertFalse(bundle.snapshot_present)
+            self.assertEqual(
+                bundle.input["source"]["role"],
+                "source",
+            )
+            self.assertEqual(bundle.input["population"]["role"], "population")
+            self.assertEqual(
+                bundle.input["source"]["input"],
+                bundle.input["population"]["input"],
+            )
+            self.assertFalse(
+                (
+                    result.configuration_path.parent / "shift_table_snapshot.json"
+                ).exists()
+            )
+
     def test_two_way_overall_uses_independent_flags_blank_levels_and_row_percentages(
         self,
     ) -> None:
@@ -258,7 +291,7 @@ class ShiftTableTests(unittest.TestCase):
             self.assertIn("Maximum Grade for Increased Value", labels["INC_G2"])
             self.assertIn("(N=5)", labels["DEC_TOTAL"])
             assert result.configuration_path is not None
-            saved = json.loads(result.configuration_path.read_text(encoding="utf-8"))
+            saved = load_runtime_configuration(result.configuration_path)
             self.assertEqual(saved["version"], 2)
             self.assertEqual(saved["display"]["treatment_layout"], "overall_only")
             self.assertEqual(
@@ -410,7 +443,7 @@ class ShiftTableTests(unittest.TestCase):
             self.assertIn("Drug A\n(N=2)", labels["T1_G1"])
             self.assertIn("Total\n(N=4)", labels["TOTAL_ALL"])
             assert result.configuration_path is not None
-            saved = json.loads(result.configuration_path.read_text(encoding="utf-8"))
+            saved = load_runtime_configuration(result.configuration_path)
             self.assertEqual(saved["type"], "shift_table")
             self.assertEqual(saved["ordering"]["parameters"][0]["raw"], "AST")
 

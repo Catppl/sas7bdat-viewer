@@ -1380,3 +1380,31 @@ not a requirement that two physically different datasets exist. The adapter
 must preserve both explicit roles even when they point to the same source, and
 the migration tests must cover this fallback case rather than treating it as
 a role collision.
+
+### Implementation record — 2026-12-13 luna5.6 high
+
+The remaining migration phases are implemented for ordinary PROC MEANS,
+Baseline Characteristics, and Shift Table.
+
+* PROC MEANS now writes `proc_means_config.json` and
+  `proc_means_input.json`. Its configured decimal inference policy remains in
+  config, resolved decimal bases remain result SQLite state, and no
+  `proc_means_snapshot.json` is invented.
+* Baseline Characteristics now writes config/input plus a required
+  `baseline_characteristics_snapshot.json` for completed Engine results. The
+  snapshot stores the runtime-derived `runtime_header_n`; pre-run in-memory
+  `None` remains valid, completed `0` is valid, and completed `None` is rejected
+  at the persistence boundary.
+* Shift Table now writes config/input without a snapshot. Its source and
+  population manifests remain independently role-bound, including the existing
+  `population or source` same-dataset fallback.
+* The shared assembly layer was extended only with narrow Builder registration
+  and legacy-shape adapters. It reconstructs the exact existing runtime
+  mappings for generators and consumers; persistence-only manifest metadata is
+  not exposed in those mappings.
+
+Validation completed for this implementation includes focused migration,
+configuration, artifact, and generator tests; the full Viewer unittest suite;
+Ruff, format, compileall, and `git diff --check`. Windows packaging, Windows
+11 acceptance, real clinical-data validation, and large-dataset performance
+validation were not run. No additional Builder migration was started.

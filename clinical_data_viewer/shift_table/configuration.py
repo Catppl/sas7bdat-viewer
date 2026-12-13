@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from ..domain import DatasetHandle
 from ..filter_ast import serialize_filter_ast
 from ..filter_engine import FilterEngine
+from ..table_artifacts import write_artifact_bundle
 from .models import OrderedLevel, ShiftTableConfig
 
 
@@ -179,10 +179,7 @@ def write_shift_table_configuration(
     configuration = build_shift_table_configuration(
         source, config, population=population
     )
-    path.write_text(
-        json.dumps(configuration, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    write_artifact_bundle(configuration, path)
     return configuration
 
 

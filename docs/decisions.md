@@ -503,3 +503,24 @@ Shift retains the existing `population or source` fallback. Source and
 population remain separate business roles even when both role entries identify
 the same physical dataset; role identity is not a requirement for distinct
 files.
+
+### Remaining Table Builder artifact migration implementation — 2026-12-13 luna5.6 high
+
+The approved persistence migration is now implemented for ordinary PROC MEANS,
+Baseline Characteristics, and Shift Table. Each Builder keeps its existing
+typed Engine execution contract while its persisted result is written through
+the shared artifact bundle mechanics and reassembled for persisted consumers.
+
+PROC MEANS persists config and input artifacts only: its decimal inference
+policy remains reusable config, while resolved decimal bases remain result
+SQLite state rather than an invented snapshot. Baseline persists config and
+input plus a required snapshot containing the completed runtime `header_n`;
+pre-run in-memory `None` remains valid, completed `0` is valid, and completed
+`None` is rejected. Shift persists config and input only, while preserving
+explicit source/population roles including the supported same-dataset
+`population or source` fallback.
+
+Builder-specific assembly restores the exact legacy runtime mapping expected by
+existing SAS/R generators and consumers; persistence-only manifest fields do
+not leak into that mapping. The implementation does not change calculation,
+denominator, filter, drill-down, GUI, or generated-code semantics.

@@ -7,6 +7,10 @@ from pathlib import Path
 
 from clinical_data_viewer.codegen.sas import SasShiftTableGenerator
 from clinical_data_viewer.shift_table import build_shift_table_configuration
+from clinical_data_viewer.table_artifacts import (
+    load_runtime_configuration,
+    write_artifact_bundle,
+)
 from tests.test_shift_table import (
     make_analysis,
     make_config,
@@ -17,6 +21,24 @@ from tests.test_shift_table import (
 
 
 class ShiftTableSasCodegenTests(unittest.TestCase):
+    def test_split_artifacts_preserve_shift_generator_input(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = make_analysis(
+                root,
+                (("S1", "Y", "ALT", "Week 4", "A", 0, 1, "Y"),),
+            )
+            population = make_population(root, (("S1", "Y", "A"),))
+            legacy = build_shift_table_configuration(
+                source, make_config(source, population), population=population
+            )
+            path = root / "shift_table_config.json"
+            write_artifact_bundle(legacy, path, run_id="shift-codegen")
+            assembled = load_runtime_configuration(path)
+            generator = SasShiftTableGenerator()
+            self.assertEqual(assembled, legacy)
+            self.assertEqual(generator.generate(assembled), generator.generate(legacy))
+
     def test_two_way_overall_generator_uses_direction_flags_and_row_denominators(
         self,
     ) -> None:
