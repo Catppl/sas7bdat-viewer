@@ -483,3 +483,23 @@ required snapshot. Configured decimal inference and Shift ordering remain
 config; concrete source/population metadata remains input. Python Engines stay
 on typed Config + DatasetHandle execution, and persisted consumers receive the
 same complete legacy-compatible mapping after assembly.
+
+### Remaining migration contract refinements — 2026-12-13 luna5.6 high
+
+The Baseline configuration builder may still use `runtime_header_n=None` for a
+pre-run, in-memory generator contract. At the completed persisted-result
+boundary, `None` is invalid, while `0` is a valid resolved header value that
+must be present in the required snapshot. The shared artifact layer does not
+infer completion from nullable values; the Baseline adapter/writer enforces
+this distinction.
+
+PROC MEANS artifact manifests may be richer than the old runtime input object.
+Its adapter must strip persistence-only fields such as role or kind and
+reconstruct the exact legacy mapping expected by existing generators and
+consumers. This same persistence-versus-runtime boundary applies to the other
+remaining Builders.
+
+Shift retains the existing `population or source` fallback. Source and
+population remain separate business roles even when both role entries identify
+the same physical dataset; role identity is not a requirement for distinct
+files.

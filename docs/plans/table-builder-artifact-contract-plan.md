@@ -1320,3 +1320,63 @@ silently breaking it.
 This plan does not claim implementation, test passage, Windows packaging,
 real-data validation, or generator equivalence until those checks are executed
 in the corresponding phase.
+
+### Remaining migration contract refinements — 2026-12-13 luna5.6 high
+
+#### Baseline `runtime_header_n` lifecycle
+
+`build_baseline_characteristics_configuration(...)` remains valid as an
+in-memory generator contract before the Python Engine runs. In that path,
+`runtime_header_n=None` means that no completed runtime header exists; it is
+not an error and it must not require a persisted snapshot before direct SAS
+code generation can proceed.
+
+The Baseline persisted-result adapter/writer has a stricter boundary. After a
+successful `BaselineCharacteristicsEngine.run(...)`, the artifact bundle
+represents a completed run, so `runtime_header_n=None` is invalid and must
+raise an explicit persistence/artifact contract error. `runtime_header_n=0`
+is a valid completed value and must be persisted in the required snapshot as
+`0`; it is not equivalent to a missing value. The loader and adapter must
+continue to distinguish: pre-run in-memory `None`, a completed run with zero,
+and a completed run whose required runtime state is missing. The shared
+artifact layer must not infer Builder completion globally from nullable
+payload values.
+
+#### Exact legacy PROC MEANS runtime mapping
+
+The PROC MEANS input artifact may contain persistence-only manifest metadata,
+including an explicit role, kind, or other fields needed for artifact
+validation. The PROC MEANS adapter must remove those persistence-only fields
+when assembling the legacy runtime mapping. It must reconstruct the existing
+input shape exactly (for example `format`, `dataset`, `source_path`, and
+`source_directory`, plus only fields that already existed in the old contract)
+and preserve the existing variables, filters, targets, and business fields.
+
+The same boundary applies to Baseline and Shift: a richer persisted manifest
+may be necessary for artifact mechanics, but manifest metadata must never leak
+into a legacy runtime or generator mapping unless that field was already part
+of the consumer contract. The invariant is:
+
+```text
+legacy complete mapping
+    == new config + input[/snapshot]
+       -> adapter assembly
+       -> legacy-compatible complete mapping
+```
+
+#### Shift fallback role identity
+
+When no separate population `DatasetHandle` is selected, the existing Shift
+behavior `population_source = population or source` remains authoritative.
+Consequently, a valid new input bundle may contain both:
+
+```text
+source role      -> dataset X
+population role  -> dataset X
+```
+
+with the same concrete dataset identity. These are distinct business roles,
+not a requirement that two physically different datasets exist. The adapter
+must preserve both explicit roles even when they point to the same source, and
+the migration tests must cover this fallback case rather than treating it as
+a role collision.

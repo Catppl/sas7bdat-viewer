@@ -619,6 +619,35 @@
 * New migration tests: **not written or run**.
 * `git diff --check`: **passed**.
 
+## [2026-12-13 luna5.6 high] Refined remaining Table Builder persistence contracts
+
+### Updated
+
+* Clarified Baseline `runtime_header_n` lifecycle: pre-run in-memory `None` is
+  valid, completed-run `0` is valid and required in the snapshot, and
+  completed-run `None` is an explicit persistence error.
+* Required remaining Builder adapters to reconstruct the exact legacy PROC
+  MEANS runtime mapping without leaking persistence-only manifest metadata.
+* Documented Shift's valid same-dataset source/population role fallback and
+  added the corresponding planned regression case.
+
+### Why
+
+* A nullable Baseline value cannot by itself distinguish an in-memory generator
+  contract from a completed run, and zero must not be mistaken for missing
+  runtime state.
+* Artifact manifests need richer role and validation metadata, while existing
+  generators must retain their exact legacy input contracts.
+* Shift uses a population fallback by business role, so requiring distinct
+  physical datasets would incorrectly reject an existing supported behavior.
+
+### Status
+
+* Documentation/plan changes only: **complete**.
+* Production implementation: **not started**.
+* New migration tests: **not written or run**.
+* `git diff --check`: **passed**.
+
 ## [2026-12-13 luna5.6 high] Table Builder rollback restoration hardening
 
 ### Updated
