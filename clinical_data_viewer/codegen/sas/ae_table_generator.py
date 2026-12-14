@@ -344,7 +344,6 @@ class SasAeTableGenerator:
             "raw_soc": _raw_value(soc, variable_types[soc.casefold()]),
             "raw_pt": _raw_value(pt, variable_types[pt.casefold()]),
             "row_order_offset": 1 if bool(rows["include_any_ae"]) else 0,
-            "max_column": "&ntrt+1" if bool(total["enabled"]) else "&ntrt",
             "percent_increment": 10 ** (-digits),
             "level_source": "pop0" if population_source is not None else "ae0",
         }

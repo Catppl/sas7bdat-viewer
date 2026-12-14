@@ -651,6 +651,19 @@ leak helper columns such as `_NAME_`, `row_order`, `trt_order`, `soc`, or `pt`.
 If exact compatibility requires brittle post-processing, dynamic SQL widening
 is retained instead.
 
+## AE SOC/PT SAS clinical-style implementation — 2026-12-14 luna5.6 high
+
+The approved AE SAS generator refactor is implemented within the existing
+Jinja2 boundary. The template now uses concise clinical sections, direct Any AE
+row construction, grouped distinct-subject summaries, and `PROC TRANSPOSE`
+with an explicit final `keep item col:` public-schema gate. Canonical raw-value
+variables and runtime treatment/hierarchy resolution remain intentionally in
+place for correctness.
+
+Automated structural/regression evidence passed, but no real SAS runtime was
+available. Real SAS differential validation and statistical-equivalence claims
+remain pending and are not implied by the Python test results.
+
 ## SAS PRXMATCH validation submission encoding fix — 2026-12-14 luna5.6 high
 
 The standalone SAS validation source must remain ASCII-only so SAS Studio can

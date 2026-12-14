@@ -153,16 +153,31 @@ class AeSasGeneratorTests(unittest.TestCase):
             rendered = SasAeTableGenerator(Path(directory)).generate(configuration())
             self.assertEqual(rendered, "/* custom AE template */\n")
 
-    def test_runtime_sort_and_dynamic_columns(self):
+    def test_runtime_sort_and_transpose_columns(self):
         code = SasAeTableGenerator().generate(configuration())
         self.assertIn("proc sort data=soc_total out=soc_order", code)
         self.assertIn("descending freq soc_key soc", code)
         self.assertIn("descending p.freq, p.pt_key, p.pt", code)
-        self.assertIn("as col&_i", code)
+        self.assertIn("proc transpose data=long_sorted out=wide prefix=col;", code)
+        self.assertIn("id trt_order;", code)
+        self.assertIn("idlabel trt_label;", code)
+        self.assertIn("by row_order item trt_order;", code)
+        self.assertIn("keep item col:;", code)
+        self.assertNotIn("%macro ae_columns", code)
         self.assertNotIn("resolved_hierarchy", code)
         self.assertIn("count(distinct a._subjid)", code)
         self.assertNotIn("vvalue(", code)
-        self.assertIn("select cats('\"'", code)
+
+    def test_generated_program_uses_clinical_style_boundaries(self):
+        code = SasAeTableGenerator().generate(configuration())
+        self.assertIn("AE Summary by System Organ Class and Preferred Term", code)
+        self.assertIn("/* Prepare analysis data */", code)
+        self.assertIn("/* Denominators */", code)
+        self.assertIn("/* AE counts */", code)
+        self.assertIn("/* SOC/PT order */", code)
+        self.assertIn("/* Final table */", code)
+        self.assertNotIn("Reference engine: python_ae_soc_pt_v1", code)
+        self.assertNotIn("dictionary.tables", code)
 
     def test_split_artifacts_preserve_generator_contract(self):
         legacy = configuration(denominator="population")
@@ -238,12 +253,8 @@ class AeSasGeneratorTests(unittest.TestCase):
         self.assertIn("_trt = strip(TRTA);", code)
         self.assertIn("if missing(TRT01A) then do;", code)
         self.assertIn("_trt = strip(TRT01A);", code)
-        self.assertIn("Treatment: TRTA", code)
-        self.assertIn("Population Treatment: TRT01A", code)
-        self.assertIn(
-            "Prepare population denominator using TRT01A",
-            code,
-        )
+        self.assertIn("from pop0", code)
+        self.assertIn("from ae0", code)
 
     def test_options_and_final_columns(self):
         code = SasAeTableGenerator().generate(
@@ -271,8 +282,6 @@ class AeSasGeneratorTests(unittest.TestCase):
             "pt_policy": "exclude",
         }
         code = SasAeTableGenerator().generate(cfg)
-        self.assertIn("Missing SOC policy: uncoded", code)
-        self.assertIn("Missing PT policy: exclude", code)
         self.assertIn("if missing(AEBODSYS) then _soc = 'Uncoded';", code)
         self.assertIn("if missing(AEDECOD) then _pt = '';", code)
 
@@ -286,9 +295,17 @@ class AeSasGeneratorTests(unittest.TestCase):
 
     def test_runtime_labels_and_total_column(self):
         code = SasAeTableGenerator().generate(configuration())
-        self.assertIn("into :col_label1-", code)
-        self.assertIn("label col&_i = &&col_label&_i;", code)
-        self.assertIn("label col%eval(&ntrt + 1) = 'Total n (%)';", code)
+        self.assertIn("trt_label = cats(_trt, ' n (%)');", code)
+        self.assertIn("idlabel trt_label;", code)
+        self.assertIn("'Total n (%)' as trt_label", code)
+        self.assertIn("keep item col:;", code)
+
+    def test_final_output_does_not_leak_transpose_helpers(self):
+        code = SasAeTableGenerator().generate(configuration())
+        final = code.split("data work.ae_soc_pt;", 1)[1]
+        self.assertIn("keep item col:;", final)
+        for helper in ("row_order", "trt_order", "row_type", "soc", "pt", "indent"):
+            self.assertNotIn(helper, final)
 
     def test_codegen_path_does_not_resolve_python_treatment_levels(self):
         controller = (

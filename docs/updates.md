@@ -946,3 +946,36 @@
 * Real SAS differential validation: **pending until a SAS runtime executes the
   synthetic fixture**.
 * `git diff --check`: **passed**.
+
+## [2026-12-14 luna5.6 high] AE SOC/PT SAS codegen clinical-style implementation
+
+### Updated
+
+* Implemented the approved AE SOC/PT SAS template simplification.
+* Replaced the verbose generated header with a concise clinical summary header.
+* Consolidated AE count SQL, removed the `dictionary.tables` Any-AE trick, and
+  removed the `long1` pass-through dataset.
+* Replaced dynamic CASE-column and label macros with `PROC TRANSPOSE` and an
+  exact `item` plus `col1...colN` public-schema projection.
+* Added focused structural tests for style boundaries, transpose usage,
+  treatment labels, and helper-column exclusion.
+
+### Why
+
+* The generated SAS needed to expose Any AE/SOC/PT and denominator logic in a
+  conventional clinical-programming shape without changing the frozen AE
+  statistical contract.
+* The final projection prevents PROC TRANSPOSE implementation columns from
+  changing the Viewer result schema.
+
+### Status
+
+* Production implementation: **complete for the approved template scope**.
+* Focused AE codegen tests: **16 passed**.
+* AE/AE Worst Grade regression set: **46 passed**.
+* Full Viewer unittest suite: **616 passed, 6 skipped**.
+* Ruff, format, compileall, and `git diff --check`: **passed**.
+* Automated generator regression: **passed**.
+* Real SAS differential validation: **pending; no SAS runtime available**.
+* Python Engine, AE drill-down, artifact persistence, and other Builders:
+  **unchanged**.

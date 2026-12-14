@@ -3,6 +3,10 @@
 **Status:** Awaiting approval. This document is a plan only; production code and
 tests are not changed by this plan.
 
+**Execution note:** The plan was subsequently approved and implemented as
+described in the implementation record at the end of this document. The
+original status is retained as the pre-implementation record.
+
 **Scope:** Standard AE Table SOC/PT SAS generation only. This plan does not
 redesign the AE Table Builder, Python reference engine, persisted artifacts,
 drill-down conditions, or any other Table Builder.
@@ -540,3 +544,80 @@ population denominators, and explicit Total recomputation.
 
 This note prevents a shorter generated program from being mistaken for a more
 correct one.
+
+## 14. Implementation record — 2026-12-14 luna5.6 high
+
+### Implemented
+
+* Reworked `clinical_data_viewer/codegen/sas/templates/ae_table.sas.j2` into a
+  concise clinical-style program with meaningful analysis boundaries.
+* Removed the generated configuration dump and internal reference-engine
+  comment.
+* Consolidated the Any AE, SOC, and PT frequency creation into one readable
+  AE-count SQL phase while preserving distinct-subject aggregation.
+* Replaced the `dictionary.tables` Any-AE one-row trick with an explicit
+  `any_item` DATA step that is emitted only when Any AE is enabled.
+* Removed the pass-through `long1` dataset and materialized indentation before
+  the final widening step.
+* Replaced dynamic SQL CASE-column generation and label macros with
+  `PROC TRANSPOSE`, `ID`, `IDLABEL`, and `PREFIX=col`, followed by
+  `keep item col:` so helper columns cannot enter the public result.
+* Preserved runtime treatment discovery, treatment labels, Total-last order,
+  raw canonical values, AST filter rendering, denominator separation, missing
+  policies, hierarchy sorting, percentage rounding, and zero-denominator text.
+* Removed the now-unused `max_column` template context value.
+* Added structural regression tests for the clinical-style boundaries,
+  Any-AE construction, transpose contract, public-schema helper-column
+  exclusion, and treatment labels.
+
+### Removed complexity
+
+* Verbose generated configuration and reference-engine comments.
+* `dictionary.tables` metadata lookup used only to create one Any AE row.
+* The `long1` pass-through DATA step.
+* Dynamic `%macro ae_columns` SQL CASE generation and the separate treatment
+  label macro.
+
+### Complexity intentionally retained
+
+* `_trt`, `_trt_key`, `_soc`, `_soc_key`, `_pt`, `_pt_key`, and `_subjid` remain
+  because they preserve raw numeric/character treatment behavior, missing
+  mapping, Unicode/quoted values, and case-insensitive hierarchy tie keys.
+* Runtime treatment discovery remains data-driven from the denominator universe;
+  Python `resolved_levels` and `resolved_hierarchy` remain non-authoritative.
+* Separate denominator, Total, SOC/PT frequency, and hierarchy-order members
+  remain where they expose independent clinical semantics.
+
+### Tests executed
+
+* Focused AE SAS codegen tests: **16 passed**.
+* AE/AE Worst Grade focused regression set: **46 passed**.
+* Full Viewer unittest suite: **616 passed, 6 skipped**.
+* Ruff check, changed-file format check, compileall, and `git diff --check`:
+  **passed**.
+
+### Validation performed
+
+* Generated output was inspected structurally for both Any AE/Total enabled and
+  disabled configurations.
+* The final DATA step keeps only `item` and `col:` columns, protecting the
+  public schema from transpose helper columns.
+
+### Not validated / blocked
+
+* No real SAS runtime is available in this environment. Therefore the status is
+  explicitly:
+
+  ```text
+  Automated generator regression: passed
+  Real SAS differential validation: pending
+  ```
+
+* No statistical-equivalence, real SAS execution, Windows acceptance, or
+  clinical-data validation claim is made.
+
+### Remaining work
+
+* Run the synthetic Python-vs-SAS differential fixture in a Base SAS
+  environment and record SAS version, maintenance level, fixture identity, and
+  output comparison evidence before claiming final SAS acceptance.
