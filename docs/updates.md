@@ -979,3 +979,39 @@
 * Real SAS differential validation: **pending; no SAS runtime available**.
 * Python Engine, AE drill-down, artifact persistence, and other Builders:
   **unchanged**.
+
+## [2026-12-14 luna5.6 high] AE SAS differential harness and label-spacing fix
+
+### Updated
+
+* Added `scripts/prepare_ae_sas_differential.py` to generate synthetic ADAE/ADSL
+  XPT inputs, Python reference outputs, generated SAS programs, and column-label
+  expectations for Same-universe N and Population N.
+* Added `scripts/compare_ae_sas_differential.py` to compare SAS output values,
+  row/column order, public schema, and treatment labels.
+* Changed generated treatment labels to `CATX(' ', _trt, 'n (%)')` so SAS
+  trimming cannot collapse the separator in labels such as `Drug A n (%)`.
+* Documented the Base SAS execution and comparison steps in
+  `docs/validation/README.md`.
+
+### Why
+
+* Structural generator tests cannot establish statistical equivalence with a
+  SAS runtime; the plan needs a reproducible hand-off fixture and comparator.
+* Explicit CATX spacing protects the existing public treatment-label contract.
+
+### Status
+
+* Local fixture preparation and comparator self-check: **passed**.
+* Focused AE codegen tests: **pending rerun after this follow-up**.
+* Real SAS differential validation: **pending; no SAS runtime available**.
+
+### Verification correction — 2026-12-14 luna5.6 high
+
+The post-fix verification is now complete: focused AE codegen tests **16
+passed**, AE/AE Worst Grade regression tests **46 passed**, and the full Viewer
+suite **616 passed, 6 skipped**. Ruff, changed-file format checks, compileall,
+and `git diff --check` also passed. Both generated fixture scenarios passed the
+comparator self-check with identical expected/actual CSVs. Real SAS execution
+and differential validation remain pending because no SAS runtime is available
+in this environment.

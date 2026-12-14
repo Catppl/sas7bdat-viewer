@@ -34,3 +34,35 @@ output must come from the standalone program.
 The committed fixture files under `fixtures/` are generated from the same
 synthetic shape for local reader tests.  Their provenance is recorded in
 `fixtures/MANIFEST.txt`; they are not real clinical data.
+
+## AE SOC/PT SAS differential validation
+
+`scripts/prepare_ae_sas_differential.py` prepares a fully synthetic AE
+validation directory. It uses the Python AE Engine to write independent
+expected CSVs, writes ADAE/ADSL XPT inputs, and renders the current Jinja2 SAS
+program for both Same-universe N and Population N. The fixture includes
+duplicate records, subjects contributing to multiple PTs, independent filters,
+missing/Uncoded SOC and PT values, tied hierarchy frequencies, and a
+zero-denominator treatment level.
+
+```text
+python scripts/prepare_ae_sas_differential.py --output-dir /path/to/ae-diff
+```
+
+Run the generated `same_universe.sas` and `population.sas` in Base SAS. The
+programs export both the public result and column metadata. Compare each run
+with the independent Python reference using:
+
+```text
+python scripts/compare_ae_sas_differential.py \
+  --expected /path/to/ae-diff/same_universe_expected.csv \
+  --sas /path/to/ae-diff/same_universe_sas.csv \
+  --expected-columns /path/to/ae-diff/same_universe_expected_columns.csv \
+  --sas-columns /path/to/ae-diff/same_universe_sas_columns.csv \
+  --failures /path/to/ae-diff/same_universe-failures.csv
+```
+
+The helper prepares and compares artifacts but does not execute SAS. Until
+the generated programs are run in Base SAS, the acceptance status remains
+`Automated generator regression: passed` and `Real SAS differential
+validation: pending`.

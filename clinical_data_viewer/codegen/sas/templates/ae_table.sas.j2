@@ -68,7 +68,7 @@ data trt;
     set trt;
     length trt_label $208;
     trt_order + 1;
-    trt_label = cats(_trt, ' n (%)');
+    trt_label = catx(' ', _trt, 'n (%)');
 run;
 
 proc sql noprint;

@@ -664,6 +664,13 @@ Automated structural/regression evidence passed, but no real SAS runtime was
 available. Real SAS differential validation and statistical-equivalence claims
 remain pending and are not implied by the Python test results.
 
+The validation-only AE differential harness now prepares XPT inputs, Python
+reference outputs, generated SAS programs, and a result/column-label comparator
+for Same-universe N and Population N. It remains an evidence-generation tool,
+not a production execution path; real SAS output is still required before
+statistical equivalence is claimed. Treatment labels use explicit CATX spacing
+to preserve the existing `Treatment n (%)` contract under SAS trimming rules.
+
 ## SAS PRXMATCH validation submission encoding fix — 2026-12-14 luna5.6 high
 
 The standalone SAS validation source must remain ASCII-only so SAS Studio can

@@ -621,3 +621,33 @@ correct one.
 * Run the synthetic Python-vs-SAS differential fixture in a Base SAS
   environment and record SAS version, maintenance level, fixture identity, and
   output comparison evidence before claiming final SAS acceptance.
+
+## 15. Differential validation harness prepared — 2026-12-14 luna5.6 high
+
+The implementation now includes two validation-only helpers:
+
+* `scripts/prepare_ae_sas_differential.py` creates XPT inputs, independent
+  Python reference CSVs, column-label expectations, and generated SAS programs
+  for Same-universe N and Population N.
+* `scripts/compare_ae_sas_differential.py` compares SAS result rows, public
+  column order, treatment labels, and values, writing independent mismatch
+  details.
+
+The synthetic data covers duplicate records, multiple PTs per subject,
+independent AE/Population filters, missing and `Uncoded` hierarchy values,
+Total, hierarchy ties, and a treatment with a zero denominator. The helper was
+executed locally to generate the fixture and the comparator was self-checked
+with identical expected/actual CSVs; no SAS runtime was available, so real SAS
+differential validation remains pending.
+
+The treatment-column label expression was also changed to explicit
+`CATX(' ', _trt, 'n (%)')` so SAS does not remove the separator while trimming
+arguments. This preserves the existing `Treatment n (%)` public label contract.
+
+### Verification correction — 2026-12-14 luna5.6 high
+
+After the label-spacing fix, the focused AE codegen suite passed **16 tests**,
+the AE/AE Worst Grade regression set passed **46 tests**, and the full Viewer
+suite passed **616 tests with 6 skipped**. Ruff, format, compileall, and
+`git diff --check` passed. The two generated fixture scenarios also passed the
+comparator self-check; actual Base SAS execution remains pending.

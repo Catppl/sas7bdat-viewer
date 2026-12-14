@@ -295,7 +295,7 @@ class AeSasGeneratorTests(unittest.TestCase):
 
     def test_runtime_labels_and_total_column(self):
         code = SasAeTableGenerator().generate(configuration())
-        self.assertIn("trt_label = cats(_trt, ' n (%)');", code)
+        self.assertIn("trt_label = catx(' ', _trt, 'n (%)');", code)
         self.assertIn("idlabel trt_label;", code)
         self.assertIn("'Total n (%)' as trt_label", code)
         self.assertIn("keep item col:;", code)
