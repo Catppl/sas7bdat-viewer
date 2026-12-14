@@ -696,6 +696,42 @@
 * Production WHERE Engine/Parser/Table Builder execution logic: **not changed**.
 * `git diff --check`: **passed**.
 
+## [2026-12-14 luna5.6 high] AE SOC/PT SAS clinical-style refactor plan
+
+### Updated
+
+* Added `docs/plans/ae-soc-pt-sas-codegen-clinical-style-plan.md`.
+* Recorded the current AE template structure and the narrow target: improve
+  generated SAS readability while preserving the existing AE calculation,
+  denominator, Total, missing-policy, sorting, filter, artifact, and output
+  contracts.
+* Defined staged review gates for concise headers/comments, explicit Any
+  AE/SOC/PT distinct-subject summaries, removal of the `dictionary.tables`
+  Any-AE trick, long-to-wide simplification, and a proof-based `PROC
+  TRANSPOSE` decision.
+* Added independent structural regression expectations and a required
+  implementation note separating removed complexity from complexity retained
+  for correctness.
+
+### Why
+
+* The current generated SAS is functionally strong but exposes several generic
+  code-generation artifacts that make standard AE clinical logic harder to
+  review, including a configuration-dump header, metadata-table row creation,
+  dynamic column macros, and pass-through intermediate members.
+* A focused plan keeps the readability work inside the Jinja2 generator and
+  prevents style cleanup from changing the frozen Python reference semantics or
+  the Table Builder persistence architecture.
+
+### Status
+
+* Plan/documentation only: **complete**.
+* Production generator/template implementation: **not started**.
+* New style-regression tests: **not written or run**.
+* Real SAS execution, Windows acceptance, and clinical-data validation:
+  **not run**.
+* `git diff --check`: **passed**.
+
 ## [2026-12-13 luna5.6 high] Removed stale non-applicable Table Builder snapshots
 
 ### Updated

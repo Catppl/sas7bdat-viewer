@@ -614,3 +614,23 @@ SAS differential evaluation. The planned query contract uses a query-local
 monotonic deadline, per-match timeout bounded by remaining budget, a
 cancellation event, and a secondary SQLite progress handler; this is a Phase 0
 design decision, not production implementation.
+
+## AE SOC/PT SAS code-generation clinical-style refactor plan — 2026-12-14 luna5.6 high
+
+The approved planning boundary is a narrow Jinja2 SAS-generator refactor for
+the standard AE SOC/PT Table. The Python AE calculation contract, persisted
+configuration/artifacts, AST filter rendering, runtime treatment discovery,
+distinct-subject denominators, Total recomputation, hierarchy sorting, missing
+policies, and output column contract remain authoritative.
+
+The generated program should become easier for a clinical SAS programmer to
+review: concise header, meaningful section comments, explicit Any AE/SOC/PT
+`COUNT(DISTINCT ...)` summaries, direct Any-AE row construction without
+`dictionary.tables`, and fewer pass-through members where equivalence is
+proven. `PROC TRANSPOSE` is a feasibility-gated option, not an unconditional
+semantic change; dynamic treatment columns must be retained if it is the only
+way to preserve the current `col1...colN` contract.
+
+This decision does not authorize implementation. It deliberately excludes the
+Python Engine, AE drill-down, Table Artifact persistence, AE Worst Grade, and
+other Builder generators until a separate approval is given.
