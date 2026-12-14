@@ -534,3 +534,38 @@ is restored through the existing rollback path; required-snapshot Builders are
 not affected and unrelated directory files are untouched. This prevents a
 reused result directory from combining a valid new no-snapshot bundle with an
 old snapshot that would make loading fail.
+
+## SAS-compatible regex WHERE V1 planning — 2026-12-14 luna5.6 high
+
+**Status:** Plan only; implementation not started.
+
+### Decision
+
+Treat SAS `PRXMATCH` as the semantic baseline and make Viewer `RE`/`NOT RE`
+syntax sugar for one canonical PRXMATCH representation. The plan introduces a
+small PRX compatibility boundary rather than a second regex executor. It must
+preserve pattern backslashes, validate a SAS-compatible whitelist, return
+SAS-style numeric match positions, and reject dynamic PRX functions or
+unverified Python-specific syntax.
+
+The planned SQLite execution uses one registered UDF with bound pattern
+parameters. Registration must cover every connection that executes a
+`CompiledFilter`; display-encoding overlays and existing analysis execution
+snapshots remain the effective-value source. SAS rendering emits canonical
+`PRXMATCH()` and never the Viewer-only `RE` spelling. R generation must support
+the node through a separately verified contract or reject it explicitly.
+
+Copy SAS WHERE and Copy Viewer WHERE are separate planned UI actions. The SAS
+copy is generated from the successfully applied canonical AST, while the
+Viewer copy preserves applied source text. Materialized provenance remains
+read-only and is not recompiled against result rows.
+
+### Why
+
+The current lexer consumes backslashes, the parser has no PRX literal model, and
+the runtime's SQLite connections are distributed across DataStore, exports,
+statistics, Builders, and Drill-downs. Implementing RE as a separate Python
+regex path would create incompatible execution and code-generation semantics.
+The compatibility profile, independent SAS differential program, and explicit
+fixed-width/encoding gates prevent a locally passing regex from being presented
+as SAS-compatible without evidence.

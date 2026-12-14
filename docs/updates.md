@@ -551,6 +551,43 @@
 * Windows 11 packaging/acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
 
+## [2026-12-14 luna5.6 high] SAS-compatible regex WHERE V1 implementation plan
+
+### Updated
+
+* Added `docs/plans/sas-compatible-regex-where.md` after a read-only review of
+  the WHERE lexer/parser, Filter AST, FilterEngine, SQLite access paths,
+  display-encoding overlay, SAS/R renderers, DatasetTab/MainWindow behavior,
+  exports, statistics, Builder/Drill-down consumers, and existing tests.
+* Defined the canonical `RE`/`NOT RE` to literal `PRXMATCH` mapping, numeric
+  position semantics, SAS PRX compatibility whitelist, raw backslash handling,
+  SQLite UDF registration boundary, SAS renderer contract, R boundary, Copy
+  SAS WHERE design, performance/error handling, and staged implementation.
+* Recorded fixed-width character, missing-value, Unicode/encoding, and real-SAS
+  differential-validation gates instead of treating Python regex behavior as
+  proof of SAS compatibility.
+
+### Why
+
+* The existing lexer drops regex backslashes, and `PRXMATCH` is not currently
+  represented in the parser or Filter AST.
+* SQLite execution is distributed across multiple read-only connections, so a
+  single UDF registration and consumer audit are required to avoid route-specific
+  failures.
+* Viewer display-encoding overrides and analysis execution snapshots must remain
+  part of effective-value semantics; a separate raw-column regex path would
+  create calculation, export, and Drill-down inconsistencies.
+
+### Status
+
+* Documentation/plan only: **complete**.
+* Production implementation: **not started**.
+* New implementation tests: **not written or run**.
+* Read-only source review and official SAS PRX documentation lookup: **completed**.
+* `git diff --check`: **passed**.
+* No dependency installation or release performed for this plan. The
+  documentation changes are now being committed and pushed as requested.
+
 ## [2026-12-13 luna5.6 high] Table Builder artifact persistence correctness follow-up
 
 ### Updated
