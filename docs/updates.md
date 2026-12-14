@@ -664,6 +664,38 @@
 * No dependency installation, SAS execution, or release performed.
 * `git diff --check`: **passed**.
 
+## [2026-12-14 luna5.6 high] Phase 0 SAS PRXMATCH validation artifacts
+
+### Updated
+
+* Added the standalone Base SAS validation program
+  `docs/validation/sas-prxmatch-v1-validation.sas`.
+* Added non-clinical SAS7BDAT/XPT reader fixtures, provenance manifest, and
+  `tests/test_prx_reader_fixtures.py` covering local missing, leading/trailing,
+  backslash, and encoding observations.
+* Added `scripts/compare_sas_prxmatch_validation.py` for stable-key SAS/Viewer
+  CSV comparison and independent mismatch reporting.
+* Updated the Phase 0 Decision Table with observed local reader behavior while
+  keeping SAS padding, missingness, Unicode, and position policy Pending.
+* Recorded `regex` as the priority execution-engine candidate and documented
+  the query-local deadline/per-match timeout/cancellation design.
+
+### Why
+
+* Phase 0 needs reproducible synthetic artifacts and an independent comparison
+  path before any formal WHERE Engine implementation is authorized.
+* Local reader behavior is useful evidence for fixture design but cannot replace
+  the target SAS version/session-encoding differential run.
+
+### Status
+
+* Phase 0 artifact preparation: **complete**.
+* Local reader fixture tests: **2 passed**; existing SAS reader regression suite:
+  **16 passed**.
+* SAS differential validation: **NOT RUN** (requires a Base SAS environment).
+* Production WHERE Engine/Parser/Table Builder execution logic: **not changed**.
+* `git diff --check`: **passed**.
+
 ## [2026-12-13 luna5.6 high] Removed stale non-applicable Table Builder snapshots
 
 ### Updated

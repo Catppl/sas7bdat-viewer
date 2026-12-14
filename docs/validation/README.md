@@ -1,0 +1,33 @@
+# SAS PRXMATCH V1 validation artifacts
+
+`sas-prxmatch-v1-validation.sas` is a standalone Base SAS program. Copy it
+to a SAS environment, set `output_dir` near the top (or leave it at `WORK` for
+a disposable run), and execute it without project macros or clinical data.
+
+It writes:
+
+* `sas_prxmatch_results.csv` — structured valid and unsupported-case results;
+* `sas_prxmatch_environment.csv` — SAS version, maintenance level, session
+  encoding, host, and output directory;
+* `sas_prxmatch_fixture.sas7bdat` and `sas_prxmatch_fixture.xpt` — the same
+  synthetic fixed-width source rows in both formats.
+
+The results CSV is the authoritative input for the independent comparison
+tool:
+
+```text
+python scripts/compare_sas_prxmatch_validation.py \
+  --sas /path/to/sas_prxmatch_results.csv \
+  --viewer /path/to/viewer_prxmatch_results.csv \
+  --failures /path/to/prxmatch-differences.csv
+```
+
+The stable comparison key is `(case_id, source_row_id, profile_version)`.
+The comparator checks pattern metadata, declared length, source hex/byte and
+character lengths, PRXMATCH position, Boolean results, status, and error class.
+It does not treat a locally generated Viewer result as SAS evidence; real SAS
+output must come from the standalone program.
+
+The committed fixture files under `fixtures/` are generated from the same
+synthetic shape for local reader tests.  Their provenance is recorded in
+`fixtures/MANIFEST.txt`; they are not real clinical data.

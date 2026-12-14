@@ -590,3 +590,27 @@ Copy SAS Expression/Statement is generated from committed manual AST plus a
 structured `ColumnFilterSpec` adapter, not by reparsing display text. The
 optional `WHERE ...;` wrapper is parser- and quote-aware and rejects arbitrary
 or multiple statements; Copy Viewer WHERE remains presentation/history text.
+
+## SAS-compatible regex WHERE V1 Phase 0 artifacts — 2026-12-14 luna5.6 high
+
+Phase 0 now has a standalone Base SAS validation program at
+`docs/validation/sas-prxmatch-v1-validation.sas`. It creates synthetic
+SAS7BDAT/XPT fixtures, records SAS version/maintenance/session encoding, and
+writes stable structured result and environment CSVs. The Python comparator at
+`scripts/compare_sas_prxmatch_validation.py` compares SAS and Viewer output by
+`(case_id, source_row_id, profile_version)` and writes independent mismatch
+details.
+
+Local pyreadstat/XPT fixture evidence is recorded but does not freeze SAS
+compatibility policy: trailing padding is observed as trimmed in the local
+fixtures, leading spaces/backslashes are preserved, and the XPT Latin-1 reader
+exposes UTF-8 multibyte bytes as mojibake. The SAS7BDAT/XPT fixed-width,
+missingness, Unicode, and PRXMATCH position decisions remain pending until the
+target SAS program is run.
+
+The priority execution-engine candidate is the third-party `regex` package,
+subject to pinned-dependency, Windows/PyInstaller, timeout, cancellation, and
+SAS differential evaluation. The planned query contract uses a query-local
+monotonic deadline, per-match timeout bounded by remaining budget, a
+cancellation event, and a secondary SQLite progress handler; this is a Phase 0
+design decision, not production implementation.

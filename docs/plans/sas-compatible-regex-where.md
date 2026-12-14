@@ -539,10 +539,13 @@ Evaluate three options during implementation review:
 
 The recommended implementation is a small `regex`-backed compatibility layer
 with a fixed per-match timeout, only after dependency and Windows packaging
-approval. It remains an internal execution tool; the compatibility whitelist
-and SAS differential tests define the public language. If adding this dependency
-is rejected, the implementation must stop at planning or explicitly narrow V1
-to a complexity-bounded profile; it must not claim timeout safety from stdlib
+approval. Phase 0 must evaluate the pinned version, supported Python/Windows
+wheels, PyInstaller collection/hidden-import behavior, timeout exception
+semantics, cancellation interaction, and license/distribution requirements.
+It remains an internal execution tool; the compatibility whitelist and SAS
+differential tests define the public language. If adding this dependency is
+rejected, the implementation must stop at planning or explicitly narrow V1 to
+a complexity-bounded profile; it must not claim timeout safety from stdlib
 `re` alone.
 
 Use a bounded per-connection or process-safe LRU of compiled patterns keyed by
@@ -925,6 +928,18 @@ row and must not load the complete dataset into Python.
 * Freeze `SAS_PRX_V1`, capability IDs, position-unit restrictions, complexity
   limits, query deadline/error mapping, and user-visible error messages.
 * Deliver the independent SAS validation program and structured output schema.
+* Run the committed local reader fixture tests and keep their observations
+  separate from real SAS differential evidence.
+
+Phase 0 artifacts now include:
+
+* `docs/validation/sas-prxmatch-v1-validation.sas`, which creates synthetic
+  SAS7BDAT/XPT fixtures and structured SAS result/environment CSV files;
+* `docs/validation/fixtures/`, containing non-clinical local reader smoke
+  fixtures and a provenance manifest;
+* `scripts/compare_sas_prxmatch_validation.py`, which compares SAS and Viewer
+  CSVs by `(case_id, source_row_id, profile_version)` and writes independent
+  mismatch details.
 
 Phase 0 has three separate gates:
 
@@ -944,16 +959,37 @@ Phase 0 decision table (all policies remain pending until evidence exists):
 | --- | --- | --- | --- |
 | Target SAS version | SAS runtime information | TBD | Pending |
 | Target SAS session encoding | SAS runtime information | TBD | Pending |
-| SAS7BDAT cache trailing blanks | pyreadstat reader fixture | TBD | Pending |
-| XPT cache trailing blanks | XPT reader fixture | TBD | Pending |
+| SAS7BDAT cache trailing blanks | pyreadstat reader fixture | Local fixture observed trailing blanks trimmed; source-SAS policy still TBD | Local observation; SAS Pending |
+| XPT cache trailing blanks | XPT reader fixture | Local fixture observed trailing blanks trimmed by the reader; source-SAS policy still TBD | Local observation; SAS Pending |
 | SAS character padding policy | SAS differential probe | TBD | Pending |
 | Character missing behavior | SAS differential probe | TBD | Pending |
 | PRXMATCH position unit | SAS differential probe | TBD | Pending |
 | Supported character classes | SAS differential probe | TBD | Pending |
 | Supported modifiers | SAS differential probe | TBD | Pending |
-| Regex engine | compatibility and Windows packaging evaluation | Recommended: `regex` | Pending |
-| Query deadline policy | runtime design and benchmark | TBD | Pending |
+| Regex engine | compatibility and Windows packaging evaluation | Priority candidate: third-party `regex`; dependency/packaging/compatibility evaluation required | Candidate; Pending |
+| Query deadline policy | runtime design and benchmark | Query-local monotonic deadline; per-match timeout is `min(match_timeout, remaining_budget)`; cancellation event plus SQLite progress handler | Design recorded; implementation/benchmark Pending |
 | SAS rendering context | round-trip and character semantics tests | TBD | Pending |
+
+### Phase 0 local reader evidence (2026-12-14)
+
+The independent local fixture tests pass for the committed synthetic files.
+The current observations are deliberately not promoted to SAS compatibility
+decisions:
+
+* pyreadstat decoded the SAS7BDAT fixture as UTF-8, preserved leading spaces
+  and backslashes, returned missing numeric values as `None`, and exposed
+  trailing/blank-only character values without their trailing padding;
+* `XptSequentialReader` reported three rows, preserved leading spaces and
+  backslashes, and exposed the XPORT V5 fixture's UTF-8 bytes through its
+  documented Latin-1 lossless path (therefore multibyte text appears as
+  mojibake until session-encoding evidence defines an overlay policy);
+* the fixture widths and XPORT name truncation are reader observations only;
+  the standalone SAS program remains the authority for target SAS fixed-width
+  values, session encoding, PRXMATCH positions, and supported syntax.
+
+These observations explain why the decision table records local evidence while
+keeping SAS character padding, missingness, Unicode, and position policy
+Pending.
 
 ### Phase 1 — parser, normalized AST, and local compatibility module
 
@@ -1279,8 +1315,9 @@ SAS probe is run.
 
 **Known current evidence:** parser, FilterEngine, AST serializer, DataStore
 display overlay, direct SQLite connection inventory, SAS renderer, UI read-only
-WHERE behavior, and existing tests were inspected. No production code or tests
-were changed for this plan.
+WHERE behavior, existing tests, and the committed synthetic SAS7BDAT/XPT reader
+fixtures were inspected. The Phase 0 reader fixture tests pass. No production
+WHERE Engine, Parser, or runtime execution code was changed.
 
 **Not yet validated:** actual SAS 9.4 execution, fixed-width trailing-space
 parity, Unicode/encoding match positions, regex timeout behavior under the final

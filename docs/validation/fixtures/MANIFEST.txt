@@ -1,0 +1,25 @@
+Synthetic SAS reader fixtures
+=============================
+
+Files:
+  sas_prxmatch_fixture.sas7bdat
+  sas_prxmatch_fixture.xpt
+
+The files contain three synthetic rows with leading/trailing blanks, empty and
+blank-only character values, missing values, ASCII values, escaped delimiters,
+and UTF-8 multibyte text. They contain no clinical data.
+
+The committed local fixtures were generated on 2026-12-14 with R haven 2.5.4:
+
+  haven::write_sas(data, "sas_prxmatch_fixture.sas7bdat")
+  haven::write_xpt(data, "sas_prxmatch_fixture.xpt", version = 5, name = "PRXFIX")
+
+These files are reader smoke fixtures, not SAS differential evidence. haven
+chooses storage widths from the supplied values, and XPORT V5 limits member and
+variable names and uses the reader's declared encoding. The standalone Base SAS
+program creates the authoritative fixed-width fixtures under the target SAS
+version/session encoding for Phase 0 comparison.
+
+Local fixture SHA-256:
+  sas_prxmatch_fixture.sas7bdat  8b0f5b25c095583c1b3d74375d9761b60a018cc146da8a12393e10103333ba1d
+  sas_prxmatch_fixture.xpt       67bd08e0b7ed048a720e3c32045de3c3a2b520b69a71722d09a1124b2faf9ca8
