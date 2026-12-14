@@ -634,3 +634,20 @@ way to preserve the current `col1...colN` contract.
 This decision does not authorize implementation. It deliberately excludes the
 Python Engine, AE drill-down, Table Artifact persistence, AE Worst Grade, and
 other Builder generators until a separate approval is given.
+
+## AE SAS plan refinement — real differential acceptance and public transpose schema — 2026-12-14 luna5.6 high
+
+The AE SAS readability plan has two distinct validation layers: generated-code
+structural/regression tests, and a separate real-SAS differential execution
+against the Python reference result. Generated source assertions alone must
+not be described as statistical equivalence. The differential layer uses a
+synthetic fixture covering duplicate records/subjects, independent filters,
+both denominator modes, missing/Uncoded values, Total, zero denominators, and
+SOC/PT alphabetical ties; it remains pending when no SAS runtime is available.
+
+`PROC TRANSPOSE` remains feasibility-gated. If adopted, its final configured
+output must preserve exactly `item` plus `col1...colN` (Total last) and must not
+leak helper columns such as `_NAME_`, `row_order`, `trt_order`, `soc`, or `pt`.
+If exact compatibility requires brittle post-processing, dynamic SQL widening
+is retained instead.
+

@@ -892,3 +892,33 @@
   **passed**.
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
+
+## [2026-12-14 luna5.6 high] AE SAS plan refinement — differential and transpose gates
+
+### Updated
+
+* Added a separate real-SAS differential acceptance layer to the AE SOC/PT
+  code-generation plan; structural generator tests are no longer treated as
+  proof of statistical equivalence.
+* Defined the required synthetic differential cases and comparison fields,
+  including row order, item text, treatment labels/order, `col1...colN`, Total,
+  `n (%)`, and SOC/PT tie ordering.
+* Tightened the `PROC TRANSPOSE` gate so the final configured dataset must
+  contain exactly the existing public `item` and `col1...colN` schema, with no
+  helper columns leaking from intermediate WORK members.
+
+### Why
+
+* Generated-code assertions can pass while a real SAS runtime exposes semantic
+  differences, so execution evidence must be reported separately.
+* `PROC TRANSPOSE` can introduce `_NAME_`, `_LABEL_`, order, or hierarchy helper
+  columns; exact Viewer output compatibility is required before adopting it.
+
+### Status
+
+* Documentation-only refinement: **complete**.
+* Production generator/template implementation: **not started**.
+* Production code and tests changed: **none**.
+* Real SAS differential validation: **pending until a SAS runtime executes the
+  synthetic fixture**.
+* `git diff --check`: **passed**.
