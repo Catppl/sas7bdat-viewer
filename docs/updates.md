@@ -626,6 +626,44 @@
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
 
+## [2026-12-14 luna5.6 high] SAS-compatible regex WHERE V1 plan refinement
+
+### Updated
+
+* Added the pending-versus-committed filter transaction contract, including
+  candidate count/page validation, stale-worker protection, failure recovery,
+  zero-row success, and preservation of prior state/results/history.
+* Added Phase 0 fixed-width SAS7BDAT/XPT probes, explicit missing/blank
+  distinctions, Unicode/encoding position gates, and a versioned executable
+  `SAS_PRX_V1` capability profile with one validator for RE, PRXMATCH, and SAS
+  rendering.
+* Defined structured Copy SAS Expression/Statement sources from committed
+  manual AST plus `ColumnFilterSpec` adapters; display WHERE text remains
+  presentation/history data and is not reparsed as the semantic source.
+* Defined parser-safe optional `WHERE ...;` wrapping, query-local timeout and
+  cancellation/error mapping, and the independent synthetic SAS differential
+  validation program at `docs/validation/sas-prxmatch-v1-validation.sas`.
+* Clarified that local development may record SAS differential validation as
+  **NOT RUN**, while release compatibility claims require real SAS evidence.
+
+### Why
+
+* Regex execution can otherwise replace a successful filter with an invalid or
+  timed-out candidate, leaving the UI and analysis consumers out of sync.
+* SAS fixed-width, missing-value, Unicode, and position behavior cannot be
+  inferred safely from a Python regex engine or from encoding labels alone.
+* Separating committed semantic state from display text prevents Copy SAS output
+  from drifting from the executed filter, while explicit release gates prevent
+  local tests from being mistaken for SAS compatibility validation.
+
+### Status
+
+* Documentation/plan changes only: **complete**.
+* Production implementation: **not started**.
+* New regex implementation tests: **not written or run**.
+* No dependency installation, SAS execution, or release performed.
+* `git diff --check`: **passed**.
+
 ## [2026-12-13 luna5.6 high] Removed stale non-applicable Table Builder snapshots
 
 ### Updated

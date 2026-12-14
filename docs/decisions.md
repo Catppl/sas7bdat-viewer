@@ -569,3 +569,24 @@ regex path would create incompatible execution and code-generation semantics.
 The compatibility profile, independent SAS differential program, and explicit
 fixed-width/encoding gates prevent a locally passing regex from being presented
 as SAS-compatible without evidence.
+
+## SAS-compatible regex WHERE V1 plan refinement — 2026-12-14 luna5.6 high
+
+The implementation plan now freezes the remaining correctness boundaries before
+any production work begins. DatasetTab filter changes use explicit pending and
+committed states: a candidate must pass its initial count/page query before it
+can replace the prior filter, pages, column filters, analysis results, or
+history. Later page/sort/find/export failures do not roll back committed state.
+
+The V1 compatibility contract is an executable, versioned `SAS_PRX_V1` profile
+with capability IDs and one validator shared by Viewer `RE`, native PRXMATCH,
+and SAS rendering. Fixed-width character padding, missing-value distinctions,
+Unicode/encoding behavior, and position units remain Phase 0 evidence gates;
+unverified position-sensitive contexts are rejected. Query-local deadlines,
+cancellation, typed timeout/error propagation, and a standalone synthetic SAS
+differential program are required before release claims.
+
+Copy SAS Expression/Statement is generated from committed manual AST plus a
+structured `ColumnFilterSpec` adapter, not by reparsing display text. The
+optional `WHERE ...;` wrapper is parser- and quote-aware and rejects arbitrary
+or multiple statements; Copy Viewer WHERE remains presentation/history text.

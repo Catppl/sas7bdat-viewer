@@ -25,12 +25,13 @@ representation, use one validation path, use one execution path, and select
 the same `_source_row` values in the same execution context.
 
 SAS PRXMATCH returns the first match position using 1-based positions and
-returns `0` when there is no match. V1 will implement that numeric contract,
-including position comparisons, rather than returning a Boolean disguised as a
-number. This permits `> 0`, `= 0`, `NE 0`, and position checks such as `= 3`
-to have honest semantics. A later implementation must not accept a pattern that
-can be executed in the Viewer but cannot be rendered as a reliable SAS
-PRXMATCH expression.
+returns `0` when there is no match. That is the SAS reference contract. V1 is
+designed around that numeric contract rather than returning a Boolean disguised
+as a number, but the Viewer position unit for non-ASCII effective values is a
+Phase 0 decision. The implementation must not accept position-sensitive
+comparisons until the target SAS environment and the Viewer effective-value
+representation have been shown equivalent. A pattern may be executed only
+after it can also be rendered as a reliable SAS PRXMATCH expression.
 
 The plan targets the modified Perl regular-expression behavior used by SAS,
 not the full Python `re` or `regex` language. The official SAS references
@@ -112,11 +113,20 @@ execution snapshot.
 ### 2.4 UI and copy behavior
 
 `clinical_data_viewer/ui/dataset_tab.py` has `WhereEditor`, `WhereHighlighter`,
-`apply_filter()`, `set_where_display()`, and
-`set_materialized_where_description()`. Normal applied WHERE is executable;
-materialized analysis provenance is read-only and disables Apply. The editor
-currently highlights existing keywords and string literals, but not `RE` or
-`PRXMATCH`.
+`apply_filter()`, `reapply_current_filter()`, `set_column_filter()`,
+`set_where_display()`, and `set_materialized_where_description()`. Normal
+applied WHERE is executable; materialized analysis provenance is read-only and
+disables Apply. The editor currently highlights existing keywords and string
+literals, but not `RE` or `PRXMATCH`.
+
+There is currently no pending/committed filter transaction. `apply_filter()`
+and `set_column_filter()` mutate the active compiled filter, clear/rebuild
+column filters, increment `generation`, reset `DatasetTableModel`, and emit
+`analysis_invalidated` before the first candidate query has succeeded.
+`MainWindow._load_page()` calls `DatasetTableModel.load_failed()` on a query
+error but does not restore the previous filter state. This is a correctness
+gap for regex timeouts and must be closed as part of the implementation rather
+than hidden behind a new error message.
 
 `clinical_data_viewer/ui/main_window.py::_apply_filter()` compiles text through
 `FilterEngine` and leaves the previous successful state intact on a validation
@@ -145,6 +155,54 @@ from Baseline, Efficacy modules, Listing, and related result Drill-down paths.
 The implementation phase must inventory each direct `sqlite3.connect()` that
 executes a `CompiledFilter`; result-store connections that only create/read
 result tables are not automatically in scope.
+
+### 2.6 Pending versus committed filter state
+
+The implementation must introduce a narrow module-local state contract, not a
+global transaction framework:
+
+```text
+CommittedFilterState
+├── committed manual WHERE text
+├── committed parsed/manual AST
+├── committed ColumnFilterSpec mapping
+├── combined CompiledFilter
+└── committed generation/request identity
+
+PendingFilterState
+├── candidate manual text/AST
+├── candidate ColumnFilterSpec mapping
+├── candidate combined CompiledFilter
+└── request identity and effective display-encoding snapshot
+```
+
+`DatasetTab` owns these states. Existing public fields can remain compatibility
+views, but exports, statistics, Table Builder launch, Copy SAS WHERE, Copy
+Viewer WHERE, and analysis invalidation must read the committed state only.
+The candidate state is validated and queried without destroying the committed
+state. A successful initial count/page query commits it atomically; a failed,
+cancelled, superseded, or stale request discards it and leaves the prior state
+and analysis results intact while retaining the candidate text in the editor for
+correction.
+
+The initial candidate query must happen before clearing column filters or
+resetting `DatasetTableModel`. After success, the commit path resets the model
+and installs the already-returned first page, then emits `analysis_invalidated`
+and schedules history persistence. A valid zero-row `PageResult` is a successful
+commit and is never treated as a runtime failure. `FilterHistory.add()` runs
+only after the committed first page succeeds.
+
+`generation` plus a monotonically increasing request identity must guard every
+completion. A later Apply, Clear, tab switch, reload, close, column-filter
+change, or display-encoding change supersedes the pending request; a late
+worker result cannot commit. Clear and column-filter dialog changes use the
+same candidate/commit path rather than a direct mutation shortcut.
+
+After a filter is committed, a later page/sort/find/export query failure does
+not roll back the committed filter. It leaves already loaded pages and the
+last known count visible, reports a retryable query error, and never replaces
+the result with an empty page. Only the initial candidate query controls
+whether a new filter becomes committed.
 
 ## 3. V1 syntax contract
 
@@ -217,6 +275,27 @@ The canonical function argument order follows SAS: pattern first, source
 second. `RE` is never retained in the execution AST. Original text remains
 available separately for editor/history display, but no executor or renderer
 may reconstruct semantics by string replacement.
+
+### 3.4 Expression versus complete SAS WHERE statement
+
+The canonical renderer exposes two explicit copy formats:
+
+* **SAS WHERE expression** — `PRXMATCH('/pain/', AETERM) > 0`;
+* **SAS WHERE statement** — `where PRXMATCH('/pain/', AETERM) > 0;`.
+
+The statement form is not a second semantic contract. It is the expression
+wrapped by one optional outer `WHERE` keyword and one terminal semicolon.
+`parse_where()` should accept exactly one such wrapper so a copied statement
+can be pasted back into the Viewer. Wrapper recognition must occur with token
+and quote awareness: a semicolon inside a quoted pattern is not a terminator,
+multiple statements are rejected, and `WHERE` used as a real variable (for
+example `WHERE = "Y"`) is not stripped. No arbitrary SAS code or macro text is
+accepted. If implementation review finds the wrapper unsafe in the existing
+lexer, the approved fallback is expression-only paste with an explicit UI/help
+message; the renderer and AST contract remain unchanged.
+
+Round-trip tests must cover both expression and statement forms and compare
+actual `_source_row` sets, not only text.
 
 ## 4. Canonical AST and pattern model
 
@@ -292,6 +371,40 @@ Introduce a small PRX compatibility module, preferably
 the SAS renderer, and any future renderer consume the normalized representation;
 none of them independently parse regex text.
 
+### 4.4 Structured source for committed Copy SAS WHERE
+
+`DatasetTab.current_where_text()` is a display/provenance string, not the sole
+source for executed semantics. The implementation must retain the committed
+manual parsed expression and the existing structured `ColumnFilterSpec` mapping
+as a small module-local semantic composition:
+
+```text
+Committed manual Expression | None
+        + committed ColumnFilterSpec values
+        ↓
+column-filter AST adapter
+        ↓
+combined Expression
+        ├── FilterEngine compiler
+        ├── FilterAstSerializer
+        └── SAS renderer
+```
+
+The adapter maps include/exclude, missing, between, condition, and contains
+specifications directly to existing parser node types. It must not render a
+string and immediately re-parse it. `compose_where_text()` remains the editor
+display string, and `FilterHistory` may continue storing that user-facing text,
+but Copy SAS WHERE and configuration/codegen consumers that need structured
+semantics use the committed AST. This is a narrow composition adapter, not a
+new global condition framework.
+
+`FilterEngine` may gain a compile-from-parsed-expression entry point so the
+candidate AST is validated/compiled once and retained with its state. Existing
+`CompiledFilter` SQL and parameter contracts remain compatible. The candidate
+manual AST and column specs are committed only after the initial query succeeds;
+dirty editor text and pending candidates are never eligible for copy, export,
+statistics, or Builder launch.
+
 ## 5. Lexer and pattern parsing plan
 
 The lexer change must be context-aware without changing ordinary string
@@ -325,6 +438,31 @@ LIKE ESCAPE, and doubled quotes are unchanged. No global `replace('\\', ...)`
 solution is acceptable.
 
 ## 6. SAS PRX Compatibility Profile V1
+
+The profile is a versioned executable policy, not “whatever the Python regex
+library accepts.” Define one immutable `SAS_PRX_V1` profile in the PRX
+compatibility module (Python data structures are sufficient; a universal JSON
+regex schema is not required):
+
+```text
+SAS_PRX_V1
+├── profile_version
+├── supported_modifiers
+├── supported_escapes/classes/groups/quantifiers/anchors
+├── supported_delimiters
+├── character_value_policy
+├── encoding_restrictions
+├── position_unit_policy
+├── complexity_limits
+├── capability_ids
+└── unsupported_constructs
+```
+
+Capability IDs such as `literal`, `alternation`, `start_anchor`, `end_anchor`,
+`digit_class`, `word_boundary`, `case_insensitive`, `multiline`, and `dotall`
+are consumed by validation/tests now and are reserved for the future quick
+reference/help panel. They do not themselves authorize a pattern; every example
+still passes the same validator and execution tests.
 
 The profile is a whitelist, not “whatever the Python regex library accepts.”
 Each accepted construct must have a SAS differential case before the feature is
@@ -372,12 +510,20 @@ engine compiles them.
 The execution adapter returns:
 
 * `0` for no match;
-* `1..n` for the first match position under the selected V1 character-position
-  policy;
+* `1..n` for the first match position only under the selected, evidence-backed
+  V1 position-unit policy;
 * a typed error for invalid profile syntax or timeout.
 
+Until Phase 0 confirms a non-ASCII position policy, position-sensitive
+comparisons such as `PRXMATCH(...) = 3` are rejected for unsupported encoding
+contexts rather than returning a possibly wrong position. Boolean comparisons
+(`> 0`, `= 0`) still require independent match/character-class evidence; a
+position boundary is not a substitute for matching equivalence.
+
 Errors must propagate through SQLite as a user-visible validation/execution
-error. They must not be converted into “zero rows.”
+error. They must not be converted into “zero rows.” The validator used by
+native PRXMATCH and RE is the same profile instance used by the SAS renderer;
+the renderer cannot expand or narrow the accepted language.
 
 ## 7. Regex execution engine and SQLite UDF
 
@@ -451,8 +597,11 @@ before implementation is complete.
 
 SAS character variables are fixed-width, while cached SQLite values and
 `display_encoding_overrides.value` are ordinary text. The implementation must
-first measure with synthetic fixed-width SAS/XPT fixtures whether the current
-reader preserves trailing blanks. It must then choose one explicit V1 policy:
+first measure with synthetic fixed-width SAS7BDAT and XPT fixtures whether the
+current reader preserves trailing blanks. `xpt_reader.py` explicitly scans
+trailing file padding with `block.rstrip(b" ")`; SAS7BDAT values pass through
+pyreadstat, so its behavior cannot be inferred from the XPT path. Phase 0 must
+produce evidence before choosing one explicit V1 policy:
 
 * preserve the cached/effective value exactly, with no implicit `STRIP`/`TRIMN`;
 * or apply metadata-aware SAS character semantics in the UDF/adapter when the
@@ -465,6 +614,22 @@ such as `USUBJID RE '001$'`, literal trailing spaces, and `\\s{2,}` must be in
 the differential matrix. Compare/Merge and derived datasets must keep their
 existing row/value contracts.
 
+The Phase 0 SAS probe must include different `LENGTH` values and patterns
+`/001$/`, `/001 *$/`, `/^[0-9]{3}-[0-9]{4}$/`, `/\\s$/`, `/\\s{2,}/`, `/^$/`,
+and `/^\\s*$/`, plus leading spaces, internal repeated spaces, empty-string
+assignment, character missing, tab, LF, and CRLF. It must compare raw SAS
+values, SAS7BDAT cache values, XPT cache values, and display-encoding override
+values. The probe must explicitly record that SAS fixed-width padding and user
+supplied trailing blanks may be indistinguishable; the Viewer must not promise
+to recover provenance that the source/cache no longer contains.
+
+Do not implement `value.strip()`, `value.rstrip()`, or unconditional
+`value.ljust(variable.length)`. SAS lengths may be byte-oriented while Python
+strings are Unicode code points. If padding is required, the contract must
+define encoding, byte length, effective overlay behavior, derived-dataset
+metadata, and expression result length. If those cannot be made reliable for a
+source context, Apply and SAS compatibility claims are restricted explicitly.
+
 ### 8.2 Missing values
 
 Define PRXMATCH on `NULL`, empty character, blank-only character, and numeric
@@ -472,6 +637,12 @@ NULL explicitly. A NULL source must not crash the UDF. Whether blank-only
 values are passed unchanged or normalized is part of the V1 profile and must
 match the chosen fixed-width policy. `MISSING()` remains its existing predicate;
 PRXMATCH must not silently inherit or alter `MISSING()` semantics.
+
+The compatibility record must distinguish SQLite `NULL`, empty string,
+blank-only character, SAS character missing, and numeric missing. A combined
+condition containing `MISSING()` and PRXMATCH is tested as two independent
+predicates; the regex implementation must not rewrite the existing
+`MISSING()` SQL contract.
 
 ### 8.3 Unicode and display encoding
 
@@ -483,6 +654,19 @@ the PRXMATCH SQL expression in the same way it replaces ordinary comparisons.
 For Builder engines with result-owned effective-value snapshots, the existing
 execution adapter must feed the same effective value to the UDF; regex support
 must not bypass that boundary.
+
+Phase 0 must compare source/session encoding, SQLite TEXT representation,
+display override, matching unit, and returned position using at least:
+`ABC`, `XABC`, `頭痛ABC`, `头痛ABC`, `A頭痛BC`, `ＡＢＣ`, and `éABC`, with
+`ABC`, `.`, `^.`, `.{2}`, `\\d`, `\\w`, `\\b`, `[A-Z]`, and case-insensitive
+patterns. `match.start() + 1` is an implementation candidate, not an approved
+SAS position contract; neither that formula nor a UTF-8 byte offset may be
+claimed equivalent for all encodings without differential evidence.
+
+The profile, FilterEngine validation, execution errors, SAS renderer, README,
+and differential matrix must state which encodings and position-sensitive
+comparisons are verified. Unverified non-ASCII positions are rejected rather
+than silently returned.
 
 The plan distinguishes four claims:
 
@@ -585,21 +769,30 @@ equivalent. Silent omission or an unverified `grepl` substitution is forbidden.
 
 Add explicit copy actions only after the canonical AST and renderer exist:
 
-* **Copy SAS WHERE**: renders the currently successful complete applied
-  condition, including manual WHERE and column-filter predicates, as SAS
-  PRXMATCH syntax.
-* **Copy Viewer WHERE**: copies the original applied Viewer text, including RE
-  syntax, for editing/reuse in the Viewer.
+* **Copy SAS Expression**: renders the committed complete applied condition,
+  including manual WHERE and column-filter predicates, as a SAS expression
+  with canonical PRXMATCH syntax.
+* **Copy SAS Statement**: wraps that same expression in one `where ...;`
+  statement for direct SAS use.
+* **Copy Viewer WHERE**: copies the original committed Viewer text, including
+  RE syntax, for editing/reuse in the Viewer.
 
-Normal table Ctrl+C remains ordinary cell copying. The action must use the
-current applied state, not dirty editor text. `DatasetTab.current_where_text()`
-is the starting source, but implementation must ensure the text is canonicalized
-and parsed with the same variables before rendering. Invalid or unapplied text
-must never be presented as successful SAS output. For read-only materialized
-analysis tabs whose displayed WHERE references source columns, the Copy SAS
-action is disabled or clearly marked provenance-only according to the existing
-`set_materialized_where_description()` contract; it must not turn provenance
-into a new executable filter.
+Normal table Ctrl+C remains ordinary cell copying. All copy actions must use the
+committed structured state, never dirty editor text or a
+`PendingFilterState`. Copy SAS uses the combined committed manual AST plus the
+direct `ColumnFilterSpec` AST adapter described in Section 4.4; it does not
+reparse `current_where_text()` as its semantic source. Copy Viewer may use the
+committed display text. Invalid/unapplied text has no successful SAS output.
+For read-only materialized analysis tabs whose displayed WHERE references
+source columns, the SAS actions are disabled or clearly marked provenance-only
+according to `set_materialized_where_description()`; they must not turn
+provenance into a new executable Viewer filter.
+
+The default SAS action should be the expression form; the statement form is
+explicitly labeled so users can distinguish an embeddable expression from a
+complete SAS statement. If the optional parser wrapper is not enabled, a
+copied statement is not offered as pasteable Viewer input and help text says to
+remove the outer `WHERE` and semicolon.
 
 Likely UI changes are in `ui/main_window.py` (Edit action, clipboard, enablement)
 and `ui/dataset_tab.py` (applied/dirty/read-only state). `WhereHighlighter` adds
@@ -609,24 +802,96 @@ copied SAS PRXMATCH text are distinct and correct.
 
 ## 12. Error, timeout, cancellation, and lifecycle behavior
 
-Errors must preserve the last successful filter state:
+### 12.1 Transactional filter state
+
+The current `DatasetTab.apply_filter()`, `set_column_filter()`, and
+`reapply_current_filter()` mutate state before `_load_page()` succeeds. The
+implementation must change this narrow flow to:
+
+```text
+Apply / column-filter change
+    → parse + profile-validate candidate
+    → create PendingFilterState
+    → query candidate count + initial page
+    → success (including zero rows)
+        → commit filter/column specs/AST/generation
+        → install page and filter chips
+        → emit analysis invalidation
+        → write history
+    → failure/cancel/superseded
+        → discard pending state
+        → retain committed filter, chips, pages, and analysis results
+        → retain candidate editor text for correction
+```
+
+No failed candidate may clear existing ColumnFilterSpec values, invalidate a
+successful Table Builder result, enter Filter History, or become the input to
+Export, Statistics, Builder launch, or Copy actions. A successful zero-row
+result is committed and displayed as zero rows; it is distinct from an error.
+
+The pending request carries a request identity and the effective display
+encoding snapshot used to execute it. `generation` and request identity reject
+late workers. Apply supersedes an earlier Apply; Clear, tab switch, close,
+reload, column-filter changes, and display-encoding changes cancel/supersede a
+pending request. A stale completion cannot commit or overwrite the editor.
+
+After a filter is already committed, later pagination, sort, Find, distinct,
+compare, Export, or Builder query failures do not roll back that committed
+state. They preserve loaded pages/last-known count, show a retryable error, and
+never replace an error with an empty result. Retry uses the committed condition
+and a fresh query context.
+
+### 12.2 Query context, deadlines, and SQLite error mapping
+
+Each operation that may execute a regex receives a query-local context, for
+example:
+
+```text
+RegexQueryContext
+├── operation_id
+├── started_monotonic
+├── deadline_monotonic
+├── cancellation callback/event
+├── connection-local error state
+└── counters (matches, timeouts, cancellations)
+```
+
+The context is not global and contains no patient values. Count and initial
+page in one candidate Apply share the same context and deadline. An Export or
+long Builder operation gets its own documented budget; multiple regex
+predicates in one SQL query share the remaining budget. The per-match regex
+timeout is `min(configured_match_timeout, remaining_query_budget)` and is
+checked before and after each UDF call. A no-regex path does not pay regex
+compilation or UDF overhead.
+
+The UDF cache is separate from query state. The UDF checks cancellation/deadline,
+sets a connection-local typed error code, and raises an SQLite error with a
+stable sentinel. The caller maps the sentinel/context back to distinct
+`RegexValidationError`, `RegexTimeoutError`, `RegexCancelledError`, or generic
+SQLite execution failure. This avoids exposing SQLite's generic “user-defined
+function raised exception” as the only message and prevents one worker's error
+from contaminating another. The mapping must not include source values,
+credentials, or patient identifiers.
+
+SQLite progress handlers may interrupt VM work between UDF calls, but cannot
+interrupt a Python regex call already running; they are therefore a secondary
+cancellation/deadline mechanism, not the sole timeout solution. On any failure
+the connection closes, workers terminate through the existing lifecycle, and
+partial CSV/Excel/result artifacts are removed without replacing a prior valid
+artifact.
+
+### 12.3 User-visible errors
 
 * invalid pattern/profile syntax is rejected before Apply;
 * unsupported PRX feature reports the feature and location;
 * numeric source or dynamic pattern reports a type/contract error;
 * invalid delimiter/modifier reports a syntax error;
-* UDF timeout reports “Regular expression matching timed out.”;
+* timeout reports “Regular expression matching timed out.”;
+* cancellation reports a cancellation, not zero matches;
 * UDF execution failures propagate as an Apply/export/analysis failure;
-* no failure is converted to zero matches;
 * no failed input is added to Filter History;
-* no partial export/result is published.
-
-The UDF layer must use a per-match timeout and a query-level deadline/cancellation
-check where possible. SQLite progress handlers can interrupt work between UDF
-calls but cannot reliably interrupt a Python regex call already in progress;
-therefore the regex timeout is mandatory. Worker cancellation must close/abort
-the connection in the same manner as existing query workers and clean temporary
-result files through existing lifecycle managers.
+* no partial export/result is published;
+* the last committed state remains available after failed initial Apply.
 
 ## 13. Performance and observability
 
@@ -650,12 +915,45 @@ row and must not load the complete dataset into Python.
 
 ### Phase 0 — compatibility probe and contract freeze
 
-* Confirm target SAS version/encoding and obtain a real SAS execution path.
+* Confirm target SAS version/session encoding and obtain a real SAS execution
+  path or record that differential validation is unavailable.
 * Run fixed-width, missing, modifier, delimiter, Unicode, position, and
-  unsupported-syntax probes against the current reader/cache.
-* Decide the trailing-space policy and candidate regex dependency.
-* Freeze the V1 whitelist and error messages.
-* Deliver the independent SAS validation program before claiming compatibility.
+  unsupported-syntax probes against the current SAS7BDAT/XPT reader/cache.
+* Decide the trailing-space/effective-value policy and candidate regex
+  dependency; do not start production implementation while these decisions are
+  pending.
+* Freeze `SAS_PRX_V1`, capability IDs, position-unit restrictions, complexity
+  limits, query deadline/error mapping, and user-visible error messages.
+* Deliver the independent SAS validation program and structured output schema.
+
+Phase 0 has three separate gates:
+
+1. **Development preparation:** synthetic fixtures, reader measurements, profile
+   draft, and validation program may be created.
+2. **Local implementation acceptance:** local parser/UDF/UI tests may pass while
+   `SAS differential validation: NOT RUN` and
+   `SAS compatibility release gate: NOT SATISFIED` remain explicit.
+3. **Release acceptance:** every advertised syntax, encoding, character-value
+   policy, and position-sensitive comparison has real SAS differential evidence.
+   Unverified cases are excluded from the supported profile; they cannot be
+   hidden by README wording.
+
+Phase 0 decision table (all policies remain pending until evidence exists):
+
+| Decision | Required evidence | Selected policy | Status |
+| --- | --- | --- | --- |
+| Target SAS version | SAS runtime information | TBD | Pending |
+| Target SAS session encoding | SAS runtime information | TBD | Pending |
+| SAS7BDAT cache trailing blanks | pyreadstat reader fixture | TBD | Pending |
+| XPT cache trailing blanks | XPT reader fixture | TBD | Pending |
+| SAS character padding policy | SAS differential probe | TBD | Pending |
+| Character missing behavior | SAS differential probe | TBD | Pending |
+| PRXMATCH position unit | SAS differential probe | TBD | Pending |
+| Supported character classes | SAS differential probe | TBD | Pending |
+| Supported modifiers | SAS differential probe | TBD | Pending |
+| Regex engine | compatibility and Windows packaging evaluation | Recommended: `regex` | Pending |
+| Query deadline policy | runtime design and benchmark | TBD | Pending |
+| SAS rendering context | round-trip and character semantics tests | TBD | Pending |
 
 ### Phase 1 — parser, normalized AST, and local compatibility module
 
@@ -668,8 +966,10 @@ Planned files:
 * focused `tests/test_where_filter.py` or new `tests/test_prx_where.py`.
 
 Implement RE/NOT RE and literal PRXMATCH parsing, raw backslash preservation,
-canonical `PrxPattern`, numeric position semantics, type/profile validation, and
-AST round trips without changing ordinary WHERE behavior.
+canonical `PrxPattern`, type/profile validation, statement-wrapper handling (if
+the safe optional wrapper is enabled), and AST round trips without changing
+ordinary WHERE behavior. Position-sensitive comparisons remain gated by the
+Phase 0 position policy.
 
 ### Phase 2 — SQLite UDF and execution registration
 
@@ -681,7 +981,8 @@ Planned files:
 * `clinical_data_viewer/excel_exporter.py`;
 * `clinical_data_viewer/statistics.py`;
 * each audited compiled-filter execution module, limited to connection
-  registration and existing effective-value adapter integration;
+  registration, query-context/error mapping, and existing effective-value
+  adapter integration;
 * `tests/test_sqlite_access.py` and targeted DataStore/export/analysis tests.
 
 No cache schema change, whole-dataset Python reload, or unrelated SQLite
@@ -710,7 +1011,10 @@ Planned files:
 * `README.md`, `README.en.md`, and a concise regex quick-reference document.
 
 Add highlighting, Copy SAS WHERE, Copy Viewer WHERE, enablement, and clear
-help text while preserving Apply/Clear/Ctrl+Enter/History behavior.
+help text while preserving Apply/Clear/Ctrl+Enter/History behavior. Implement
+the pending/committed filter state transition before exposing Copy actions, so
+copy/export/analysis cannot observe a candidate that has not completed its
+initial query.
 
 ### Phase 5 — integration and acceptance
 
@@ -733,6 +1037,10 @@ Cover:
 * AND/OR/NOT precedence and mixed existing predicates;
 * dynamic pattern, PRXPARSE, numeric source, unsupported function, malformed
   pattern, unsupported profile syntax, and position validation errors;
+* optional `WHERE ...;` wrapper, semicolons inside quoted patterns, a variable
+  named `WHERE`, multiple-statement rejection, and error locations;
+* position-sensitive comparisons are accepted only for verified encoding/profile
+  contexts and rejected otherwise;
 * ordinary string, LIKE ESCAPE, temporal literal, and existing function
   regressions.
 
@@ -752,7 +1060,9 @@ sets for:
 * `RE` and native PRXMATCH equivalence;
 * bound pattern parameter (no SQL injection/string interpolation);
 * UDF registration on read-only, result, and attached source/population paths;
-* cache reuse, timeout propagation, cancellation, and no silent zero-match;
+* cache reuse, per-match timeout, shared query deadline across count/page and
+  multiple regex predicates, cancellation, typed timeout-vs-cancel-vs-SQLite
+  error mapping, and no silent zero-match;
 * no-regex performance path.
 
 Expected rows are independently specified. A display renderer or SAS renderer
@@ -770,6 +1080,23 @@ Extend focused tests for:
 * Filter History and workspace restoration with backslashes;
 * display encoding overlay and clear/change behavior;
 * failure preserving previous applied state and avoiding history insertion.
+
+Add real DatasetTab/MainWindow state-transition coverage, not only message
+mocks:
+
+* a successful WHERE plus ColumnFilterSpec remains intact after a failed regex
+  Apply/timeout;
+* failed Apply does not emit analysis invalidation, add history, or change the
+  committed `_source_row` selection;
+* Copy SAS Expression/Statement and Copy Viewer WHERE never return pending
+  text;
+* a late worker result from an older request cannot commit after a newer Apply;
+* Clear, tab switch, close/reload, column-filter change, and display-encoding
+  change supersede a pending Apply;
+* a successful zero-row candidate commits, while an execution error does not;
+* after a committed filter, a later page/sort/Find/Export failure preserves the
+  committed state and loaded data and permits retry;
+* timeout cleanup leaves the next ordinary query usable.
 
 ### 15.4 Analysis and Drill-down regression
 
@@ -793,13 +1120,55 @@ delimiter escaping, quotes, Unicode, Boolean parentheses, and unsupported
 profiles. Verify existing non-regex SAS generator output remains unchanged.
 Verify R either produces a separately approved equivalent or fails explicitly.
 
+Add structured-composition cases proving that a ColumnFilterSpec containing
+quotes, backslashes, Unicode, empty/missing values, and multiple filters is
+rendered from the same AST that produced its SQL parameters. Test manual RE or
+native PRXMATCH combined with each column-filter mode, OR parentheses, dirty
+editor text, and pending Apply. Assert:
+
+```text
+executed SQL parameters
+    ≡ committed AST serialization
+    ≡ SAS expression/statement rendering
+```
+
+The expected rows are independently specified; renderer text is not the SQL
+oracle.
+
 ### 15.6 Independent SAS differential validation
 
-Add a standalone, human-runnable validation program such as
+Add a standalone, human-runnable validation program at
 `docs/validation/sas-prxmatch-v1-validation.sas` plus a documented synthetic
-fixture/data-generation recipe. It should output structured rows containing
-source row ID, source value, PRXMATCH position, Boolean result, and case/profile
-label. Run the same fixture through Viewer and compare:
+fixture/data-generation recipe. The program must use only synthetic data, Base
+SAS language, and no project-specific macro library or directory. It must:
+
+* print SAS version and session encoding;
+* create character variables with several `LENGTH` values;
+* emit stable `case_id` and `source_row_id`;
+* emit source character length and a hexadecimal representation of the stored
+  value so padding/encoding can be inspected;
+* output PRXMATCH numeric position, Boolean match, and the NOT RE equivalent;
+* isolate invalid/unsupported patterns as case rows without aborting later
+  valid cases;
+* write a structured CSV (or equivalent delimited output) directly usable by
+  Python comparison code.
+
+The validation result schema is:
+
+```text
+case_id,source_row_id,profile_version,pattern_literal,pattern_body,
+modifiers,variable_name,declared_length,source_value_hex,
+source_value_byte_length,source_value_character_length,
+prx_position,match_boolean,not_re_boolean,status,error_class,error_message
+```
+
+Missing numeric values are empty fields plus `status=missing`; character
+`NULL`/empty/blank distinctions are represented by the source hex and an
+explicit `status`/`error_class`, never by ambiguous text such as `0`.
+Python compares on `(case_id, source_row_id, profile_version)` and reports
+missing rows, position mismatches, Boolean mismatches, and status/error-class
+mismatches in a separate failure CSV. Run the same synthetic cases through the
+Viewer fixture and compare:
 
 * match rows and positions;
 * `NOT RE`/`= 0` behavior;
@@ -809,7 +1178,8 @@ label. Run the same fixture through Viewer and compare:
 
 If no licensed/local SAS runtime is available, mark SAS differential **NOT RUN**
 and deliver the program for Windows/SAS execution. Viewer round-trip tests do
-not count as real SAS validation.
+not count as real SAS validation. A development PASS with differential NOT RUN
+does not satisfy the release gate.
 
 ## 16. Documentation and user-facing changes
 
@@ -836,8 +1206,9 @@ The implementation is complete only when all applicable criteria are evidenced:
 * Literal PRXMATCH parses with the documented dynamic-pattern exclusions.
 * RE and equivalent PRXMATCH produce one canonical AST and one execution path.
 * Backslashes, quotes, delimiters, and modifiers survive the complete pipeline.
-* PRXMATCH returns SAS-style 1-based position/zero semantics, or the exact
-  approved V1 position boundary is enforced.
+* PRXMATCH returns SAS-style 1-based position/zero semantics for every
+  advertised position context, or the exact approved V1 position boundary is
+  enforced and unsupported contexts are rejected before execution.
 * Unsupported Python-specific or unverified SAS syntax is rejected before Apply.
 * All compiled-filter SQLite connections register the same UDF.
 * Patterns are bound parameters; no user regex is SQL-spliced.
@@ -849,13 +1220,26 @@ The implementation is complete only when all applicable criteria are evidenced:
   applicable Builder/Drill-down paths have regression coverage.
 * Copy SAS WHERE emits canonical PRXMATCH; Copy Viewer WHERE preserves RE/raw
   applied text; dirty/unapplied input is not treated as successful state.
+* A candidate filter is committed only after its initial count/page succeeds;
+  failed, cancelled, superseded, and stale candidates preserve the prior
+  committed filter, pages, column filters, analysis results, and history.
+* Post-commit page/sort/find/export failures do not roll back committed state,
+  and a valid zero-row candidate is distinct from an execution error.
+* Copy SAS Expression/Statement is rendered from committed manual AST plus the
+  structured ColumnFilterSpec adapter; it never reparses display text as its
+  sole semantic source.
+* `SAS_PRX_V1` is versioned with capability IDs and one validator shared by
+  RE, native PRXMATCH, and SAS rendering; unsupported or unverified syntax is
+  rejected consistently.
 * Query/provenance read-only behavior is unchanged; no displayed provenance is
   recompiled against a materialized result.
 * Existing Filter AST/configuration files and ordinary WHERE behavior remain
   backward compatible.
 * SAS renderer output is tested; R explicitly supports or rejects the node.
 * Independent SAS differential evidence is either passed or explicitly marked
-  NOT RUN; no unsupported claim is made.
+  NOT RUN; local development may remain NOT RUN, but release acceptance for
+  every advertised syntax, character policy, encoding, and position context
+  requires real SAS differential evidence.
 * 100k/1m-row benchmark, timeout, cancellation, and cleanup evidence is recorded.
 * Focused tests, full Viewer tests, Ruff, format, compileall, and
   `git diff --check` pass; Windows acceptance is claimed only if executed.
