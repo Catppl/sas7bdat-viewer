@@ -68,7 +68,9 @@ data work.prxfix;
   ascii_text = 'headache-ABC';
   escaped_text = 'a/b a\\b';
   class_text = 'A12';
-  multibyte_text = '頭痛ABC';
+  /* UTF-8 bytes for two CJK characters followed by ASCII ABC.  Hex literals
+     keep this source file ASCII-only so it can submit in a LATIN1 session. */
+  multibyte_text = 'E9A0ADE7979B414243'x;
   numeric_value = 123;
   output;
 
@@ -82,7 +84,7 @@ data work.prxfix;
   ascii_text = 'migraine';
   escaped_text = 'plain';
   class_text = 'B99';
-  multibyte_text = '日本語';
+  multibyte_text = 'E697A5E69CACE8AA9E'x;
   numeric_value = .;
   output;
 
@@ -96,7 +98,7 @@ data work.prxfix;
   ascii_text = 'Pain';
   escaped_text = 'a/b';
   class_text = 'C07';
-  multibyte_text = 'éABC';
+  multibyte_text = 'C3A9414243'x;
   numeric_value = 0;
   output;
 run;

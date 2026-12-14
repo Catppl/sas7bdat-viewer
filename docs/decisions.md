@@ -651,3 +651,12 @@ leak helper columns such as `_NAME_`, `row_order`, `trt_order`, `soc`, or `pt`.
 If exact compatibility requires brittle post-processing, dynamic SQL widening
 is retained instead.
 
+## SAS PRXMATCH validation submission encoding fix — 2026-12-14 luna5.6 high
+
+The standalone SAS validation source must remain ASCII-only so SAS Studio can
+submit it in LATIN1 sessions. Multibyte test values are now represented by
+explicit hex literals containing their UTF-8 bytes, while the program still
+records the actual SAS session encoding and emits source hex for comparison.
+This changes only validation-fixture construction; it does not decide the
+final SAS character or position compatibility policy.
+

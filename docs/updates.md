@@ -626,6 +626,30 @@
 * Windows packaging, Windows 11 acceptance, real clinical-data validation, and
   large-dataset performance validation: **not run**.
 
+## [2026-12-14 luna5.6 high] SAS validation LATIN1 submission compatibility
+
+### Updated
+
+* Removed non-ASCII source-code literals from
+  `docs/validation/sas-prxmatch-v1-validation.sas`.
+* Represented the synthetic CJK and accented values with explicit UTF-8 hex
+  literals so SAS Studio can submit the program from a UTF-8 file in a LATIN1
+  session without a source-transcoding error.
+* Kept session encoding, source hex, and byte/character length output intact.
+
+### Why
+
+* The first SAS Studio run failed before execution while transcoding UTF-8
+  source text to LATIN1; the failure was caused by literal multibyte characters
+  in the validation program, not by PRXMATCH execution.
+
+### Status
+
+* Validation-program source encoding fix: **complete**.
+* Real SAS execution after the fix: **not run**.
+* Production WHERE Engine/Parser/Table Builder execution logic: **not changed**.
+* `git diff --check`: **passed**.
+
 ## [2026-12-14 luna5.6 high] SAS-compatible regex WHERE V1 plan refinement
 
 ### Updated

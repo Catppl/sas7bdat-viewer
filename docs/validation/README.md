@@ -3,6 +3,9 @@
 `sas-prxmatch-v1-validation.sas` is a standalone Base SAS program. Copy it
 to a SAS environment, set `output_dir` near the top (or leave it at `WORK` for
 a disposable run), and execute it without project macros or clinical data.
+The source file is ASCII-only so it can be submitted from a UTF-8 editor to a
+LATIN1 SAS session; multibyte probe values are constructed from UTF-8 hex
+literals and the session encoding is recorded in the output.
 
 It writes:
 
