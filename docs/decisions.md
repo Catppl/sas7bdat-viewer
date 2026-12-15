@@ -688,3 +688,10 @@ The unsupported-pattern fixture contains an intentional semicolon inside the
 program syntax correction only; it does not change the PRX compatibility
 profile or production WHERE behavior.
 
+## SAS PRXMATCH validation character-length compatibility — 2026-12-15 luna5.6 high
+
+The standalone SAS validator uses `LENGTHC` for both emitted source-length
+fields because the target SAS environment does not provide `LENGTHB`. This is
+limited to the validation program and does not change production WHERE or
+regex behavior.
+

@@ -1034,3 +1034,21 @@ in this environment.
 
 * Validation-program source correction: **complete**.
 * Real SAS execution after the correction: **not run in this environment**.
+
+## [2026-12-15 luna5.6 high] Use LENGTHC in PRXMATCH validation
+
+### Updated
+
+* Replaced both `LENGTHB(source_value)` calls with `LENGTHC(source_value)`.
+* Added a static regression test that prevents `LENGTHB` from returning to the
+  standalone validation program.
+
+### Why
+
+* The target SAS environment does not provide `LENGTHB`; `LENGTHC` is the
+  supported character-length function for this validation run.
+
+### Status
+
+* Validation-program source correction: **complete**.
+* Real SAS execution after this correction: **not run in this environment**.

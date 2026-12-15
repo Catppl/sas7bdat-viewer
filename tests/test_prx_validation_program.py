@@ -9,6 +9,12 @@ VALIDATION_SOURCE = (
 
 
 class SasPrxValidationProgramTests(unittest.TestCase):
+    def test_validation_uses_lengthc_only(self):
+        source = VALIDATION_SOURCE.read_text(encoding="utf-8")
+
+        self.assertNotIn("lengthb(", source.lower())
+        self.assertGreaterEqual(source.lower().count("lengthc(source_value)"), 4)
+
     def test_unsupported_probe_uses_datalines4_for_embedded_semicolons(self):
         source = VALIDATION_SOURCE.read_text(encoding="utf-8")
         section = source.split("data work.prx_unsupported_patterns;", 1)[1].split(
