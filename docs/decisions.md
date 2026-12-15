@@ -680,3 +680,11 @@ records the actual SAS session encoding and emits source hex for comparison.
 This changes only validation-fixture construction; it does not decide the
 final SAS character or position compatibility policy.
 
+## SAS PRXMATCH validation DATALINES4 correction — 2026-12-15 luna5.6 high
+
+The unsupported-pattern fixture contains an intentional semicolon inside the
+`multiple_statement` data value. The standalone validator therefore uses
+`DATALINES4` and a `;;;;` terminator for that block. This is a validation
+program syntax correction only; it does not change the PRX compatibility
+profile or production WHERE behavior.
+

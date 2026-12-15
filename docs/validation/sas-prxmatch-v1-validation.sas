@@ -201,15 +201,17 @@ run;
 data work.prx_unsupported_patterns;
   length case_id $48 pattern_literal $160 pattern_body $120 modifiers $8
     error_class $48 error_message $160;
+  /* DATALINES4 is required because the multiple-statement probe contains
+     semicolons as data, not as SAS program terminators. */
   infile datalines dlm='~' truncover;
   input case_id :$48. pattern_literal :$160. pattern_body :$120. modifiers :$8.
     error_class :$48. error_message :$160.;
-  datalines;
+  datalines4;
 dynamic_pattern~<dynamic>~<dynamic>~~dynamic_pattern~V1 requires a literal PRX pattern
 unicode_property~/\\p{L}/~\\p{L}~~unsupported_construct~V1 profile has no verified Unicode property mapping
 perl_code~/(?{1})/~(?{1})~~unsupported_construct~Perl code execution is not accepted
 multiple_statement~/ABC/; data x;~/ABC/; data x;~~multiple_statement~Only one PRXMATCH expression is accepted
-;
+;;;;
 run;
 
 /* Valid cases are evaluated only after all source/pattern rows exist.  A

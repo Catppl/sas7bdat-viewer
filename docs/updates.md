@@ -1015,3 +1015,22 @@ and `git diff --check` also passed. Both generated fixture scenarios passed the
 comparator self-check with identical expected/actual CSVs. Real SAS execution
 and differential validation remain pending because no SAS runtime is available
 in this environment.
+
+## [2026-12-15 luna5.6 high] Fix PRXMATCH validation DATALINES syntax
+
+### Updated
+
+* Changed the unsupported-pattern fixture from `DATALINES` to `DATALINES4`.
+* Changed its terminator to a standalone `;;;;` line.
+* Documented why the `multiple_statement` probe requires this form.
+
+### Why
+
+* The probe intentionally contains semicolons inside a data value. Ordinary
+  `DATALINES` ends at the first semicolon, so SAS parsed the remaining text as
+  program statements and reported cascading syntax errors.
+
+### Status
+
+* Validation-program source correction: **complete**.
+* Real SAS execution after the correction: **not run in this environment**.

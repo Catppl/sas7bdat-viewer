@@ -35,6 +35,11 @@ The committed fixture files under `fixtures/` are generated from the same
 synthetic shape for local reader tests.  Their provenance is recorded in
 `fixtures/MANIFEST.txt`; they are not real clinical data.
 
+The unsupported-pattern section uses SAS `DATALINES4` because the
+`multiple_statement` probe intentionally contains semicolons as data. It ends
+with a standalone `;;;;` terminator; do not change it back to ordinary
+`DATALINES`.
+
 ## AE SOC/PT SAS differential validation
 
 `scripts/prepare_ae_sas_differential.py` prepares a fully synthetic AE

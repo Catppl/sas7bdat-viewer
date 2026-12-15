@@ -1,0 +1,28 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+VALIDATION_SOURCE = (
+    Path(__file__).parents[1] / "docs" / "validation" / "sas-prxmatch-v1-validation.sas"
+)
+
+
+class SasPrxValidationProgramTests(unittest.TestCase):
+    def test_unsupported_probe_uses_datalines4_for_embedded_semicolons(self):
+        source = VALIDATION_SOURCE.read_text(encoding="utf-8")
+        section = source.split("data work.prx_unsupported_patterns;", 1)[1].split(
+            "run;", 1
+        )[0]
+
+        self.assertIn("infile datalines dlm='~' truncover;", section)
+        self.assertIn("  datalines4;", section)
+        self.assertIn(
+            "multiple_statement~/ABC/; data x;~/ABC/; data x;",
+            section,
+        )
+        self.assertIn(";;;;\n", section)
+
+
+if __name__ == "__main__":
+    unittest.main()
