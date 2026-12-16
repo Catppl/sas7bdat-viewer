@@ -1394,3 +1394,27 @@ The local synthetic performance probe completed without timeouts at about
 baseline only; it is not a Windows packaging or clinical-cache acceptance
 result.
 
+## 22. Local packaging and regression verification — 2026-12-16 undefined model high
+
+The macOS onedir PyInstaller smoke build completed successfully with the
+`regex` package collected under `dist/SASDataViewer/_internal/regex`, including
+the native `_regex` extension. This confirms the local spec collects the
+runtime dependency; it is not evidence for Windows boot, Windows native
+extension loading, or release packaging acceptance.
+
+A fresh full Viewer unittest run completed with **637 passed and 2 expected
+skips**. The uploaded LATIN1 fixture comparison remains deliberately partial:
+the production engine matches all 450 comparable valid rows, while 120
+unsupported rows remain excluded because the previously uploaded SAS CSV has
+shifted metadata columns. The corrected validator must be rerun in SAS before
+those rows can become differential evidence.
+
+The remaining release-gate risks are therefore external rather than hidden
+local failures: real SAS execution in the target version/session encoding,
+regenerated SAS results, Windows PyInstaller execution, and a benchmark on a
+representative clinical-sized cache. The current query-local deadline and
+cancellation context is wired to interactive DatasetTab candidate Apply; long
+export/analysis operations still retain the per-match timeout but need an
+operation-specific cancellation budget before they can be claimed as covered
+by the full query-context contract.
+

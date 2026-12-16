@@ -768,3 +768,21 @@ uploaded unsupported-case metadata is column-shifted. This is local fixture
 evidence only and does not replace a fresh SAS differential run or establish
 UTF-8/non-ASCII position compatibility.
 
+## SAS PRXMATCH local packaging and validation boundary — 2026-12-16 undefined model high
+
+The macOS PyInstaller onedir smoke build confirms that the `regex` runtime and
+native extension are collected by `SASDataViewer.spec`. This is packaging
+evidence for the local platform only; Windows packaging and executable
+acceptance remain separate gates. The full Viewer suite passes locally, but
+the uploaded SAS fixture still contains shifted metadata for unsupported rows,
+so only the 450 comparable valid rows are counted as local differential
+evidence. A fresh SAS run with the corrected `DSD` validator is required before
+claiming unsupported-case or target-session compatibility.
+
+The query-context contract is currently implemented for interactive
+DatasetTab candidate Apply, where count and first-page work share one deadline
+and cancellation callback. Other long-running export/analysis paths continue
+to receive bounded per-match execution but are not represented as having a
+shared operation-level cancellation budget until that propagation is designed
+and tested explicitly.
+

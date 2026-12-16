@@ -1183,6 +1183,29 @@ external SAS, Windows, and large-cache validation remain pending.
 * Full Viewer unittest suite: **636 passed, 2 skipped**.
 * Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
 
+## [2026-12-16 undefined model high] Verify local packaging and final regression boundary
+
+### Updated
+
+* Rebuilt the macOS onedir PyInstaller package and confirmed that `regex` and
+  its native `_regex` extension are present in the packaged `_internal`
+  directory.
+* Re-ran the full Viewer unittest suite after the fixture-probe changes.
+* Recorded the remaining query-context boundary: interactive DatasetTab
+  candidate Apply has a shared deadline/cancellation context; other long
+  export/analysis operations still have per-match bounds but no shared
+  operation budget.
+
+### Status
+
+* Full Viewer unittest suite: **637 passed, 2 skipped**.
+* Local macOS packaging smoke: **passed**.
+* Real SAS differential execution, corrected unsupported-case CSV, Windows
+  packaging/execution, and representative clinical-cache performance:
+  **pending external validation**.
+* Production implementation is present; no additional production code was
+  changed in this verification step.
+
 ## [2026-12-16 undefined model high] Harden SAS validator empty-field parsing
 
 ### Updated
