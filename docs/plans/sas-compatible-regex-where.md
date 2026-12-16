@@ -1460,3 +1460,7 @@ The target SAS differential run, corrected unsupported-case CSV, Windows
 packaging/boot, and representative clinical-cache benchmark remain external
 release gates.
 
+The V1 UDF now checks the inherited context both before starting a bounded
+match and immediately after it returns. This preserves the operation deadline
+even when a match completes at the deadline boundary.
+

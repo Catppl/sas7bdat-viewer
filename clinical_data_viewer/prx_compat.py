@@ -295,6 +295,8 @@ def prxmatch_position(
             context.match_timeout(timeout) if context is not None else timeout
         )
         match = _compile_pattern(pattern).search(value, timeout=effective_timeout)
+        if context is not None:
+            context.check()
     except PrxMatchTimeoutError:
         raise
     except TimeoutError as error:

@@ -815,3 +815,7 @@ This closes the local Builder context-propagation gap without changing Engine
 configuration contracts, filter semantics, or the external SAS/Windows
 validation gates.
 
+The UDF checks the inherited context before and after each bounded match, so a
+match that returns at the deadline boundary cannot be accepted as a completed
+operation.
+

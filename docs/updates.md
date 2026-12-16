@@ -1327,3 +1327,20 @@ external SAS, Windows, and large-cache validation remain pending.
 * Real SAS differential execution, corrected unsupported-case CSV, Windows
   packaging/boot, and representative clinical-cache performance remain
   external validation items.
+
+## [2026-12-16 undefined model high] Enforce post-match query deadline check
+
+### Updated
+
+* PRXMATCH now checks the active query context immediately after the bounded
+  regex call as well as before it, enforcing the operation deadline at the
+  match boundary.
+
+### Status
+
+* Focused regex/SQLite/Listing/Worker tests: **42 passed**.
+* Full Viewer regression: **644 passed, 2 skipped**.
+* Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+* Real SAS differential execution, corrected unsupported-case CSV, Windows
+  packaging/boot, and representative clinical-cache performance remain
+  external validation items.
