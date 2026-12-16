@@ -1344,3 +1344,25 @@ external SAS, Windows, and large-cache validation remain pending.
 * Real SAS differential execution, corrected unsupported-case CSV, Windows
   packaging/boot, and representative clinical-cache performance remain
   external validation items.
+
+## [2026-12-16 undefined model high] Make the validation probe directly runnable
+
+### Updated
+
+* `scripts/probe_prx_candidate.py` now bootstraps the checkout root when run as
+  a standalone script, so the documented command does not require a manually
+  configured `PYTHONPATH`.
+* Added a subprocess regression that runs the production Viewer comparator from
+  outside the repository working directory.
+
+### Status
+
+* Focused validation/probe/PRX tests: **24 passed**.
+* Full Viewer regression: **646 passed, 2 skipped**.
+* Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+* The latest Viewer-vs-uploaded-SAS comparison still matches **450 comparable
+  valid rows**; **120 unsupported rows** remain excluded because the uploaded
+  SAS metadata columns are shifted.
+* Real SAS differential execution, corrected unsupported-case CSV, Windows
+  packaging/boot, and representative clinical-cache performance remain
+  external validation items.

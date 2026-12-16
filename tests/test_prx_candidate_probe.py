@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +16,30 @@ FIXTURE = ROOT / "docs/validation/sas_prxmatch_fixture.sas7bdat"
 
 
 class PrxCandidateProbeTests(unittest.TestCase):
+    def test_probe_script_runs_directly_without_pythonpath(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "viewer.csv"
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "probe_prx_candidate.py"),
+                    "--engine",
+                    "viewer",
+                    "--sas",
+                    str(SAS),
+                    "--fixture",
+                    str(FIXTURE),
+                    "--output",
+                    str(output),
+                ],
+                cwd=Path("/tmp"),
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("viewer rows: 450", completed.stdout)
+
     def test_latin1_valid_cases_match_sas_and_unsupported_remain_pending(self):
         with tempfile.TemporaryDirectory() as directory:
             candidate = Path(directory) / "candidate.csv"
