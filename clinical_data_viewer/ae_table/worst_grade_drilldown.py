@@ -7,6 +7,7 @@ from contextlib import closing
 from ..categorical.drilldown import _field
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .conditions import (
     AeDrilldownCondition,
@@ -154,7 +155,6 @@ class AeWorstGradeQueryBuilder:
                 + definitions
                 + ")"
             )
-            source_uri = source.database_path.resolve().as_uri() + "?mode=ro"
             columns = [variable.name for variable in source.metadata.variables]
             selected = [subject.name] if subject_id_variable else columns
             subject_index = columns.index(subject.name)
@@ -171,7 +171,7 @@ class AeWorstGradeQueryBuilder:
                 + ",".join(quote_identifier(name) for name in columns)
                 + f" FROM dataset{where} ORDER BY _source_row"
             )
-            with closing(sqlite3.connect(source_uri, uri=True)) as connection:
+            with closing(connect_read_only(source.database_path)) as connection:
                 for row in connection.execute(select_sql, parameters):
                     source_row, values = row[0], row[1:]
                     subject_key = _key(values[subject_index])

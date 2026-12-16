@@ -59,6 +59,10 @@ def _r_filter_operand(operand: dict[str, object]) -> str:
             "index": "cde_find",
             "find": "cde_find",
         }
+        if name == "prxmatch":
+            raise ValueError(
+                "R generation does not support the SAS PRXMATCH compatibility profile."
+            )
         if name not in functions:
             raise ValueError(f"Unsupported R WHERE function: {name}")
         return f"{functions[name]}({arguments})"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
-from ..sqlite_access import connect_result_database
+from ..sqlite_access import connect_read_only, connect_result_database
 from ..temp_manager import TempManager
 
 
@@ -313,11 +313,7 @@ class ChangeFromBaselineLongResultBuilder:
                 + definitions
                 + ")"
             )
-            with closing(
-                sqlite3.connect(
-                    result.database_path.resolve().as_uri() + "?mode=ro", uri=True
-                )
-            ) as connection:
+            with closing(connect_read_only(result.database_path)) as connection:
                 rows = connection.execute(
                     "SELECT "
                     + ", ".join(quote_identifier(name) for name in columns)

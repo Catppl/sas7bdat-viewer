@@ -56,7 +56,7 @@ A compact, read-only Windows desktop viewer for clinical `.sas7bdat` and SAS Tra
 
 The interface follows a compact Windows 11 / SAS Studio-style layout: menu bar, toolbar, dataset tabs, Variables panel, data table, WHERE editor, and status bar.
 
-`View > Apply SAS Date/Time Formats` optionally displays numeric values using each variable's SAS DATE/DATETIME/TIME metadata format; it never changes the raw SQLite value used by WHERE, sorting, comparison, Merge, or analysis. WHERE also accepts metadata-validated SAS literals such as `ADT = '2026-08-03'd`, `ADTM >= '2026-08-03T12:30:00'dt`, and `ATM = '12:30:00't`, plus `INDEX()`, `FIND()`, `UPCASE()`, and `LOWCASE()`.
+`View > Apply SAS Date/Time Formats` optionally displays numeric values using each variable's SAS DATE/DATETIME/TIME metadata format; it never changes the raw SQLite value used by WHERE, sorting, comparison, Merge, or analysis. WHERE also accepts metadata-validated SAS literals such as `ADT = '2026-08-03'd`, `ADTM >= '2026-08-03T12:30:00'dt`, and `ATM = '12:30:00't`, plus `INDEX()`, `FIND()`, `UPCASE()`, and `LOWCASE()`. V1 also supports the whitelisted SAS PRX compatibility profile through `RE`/`NOT RE` and literal `PRXMATCH()`; unsupported PRX constructs are rejected before Apply. Copy SAS WHERE emits canonical `PRXMATCH`, while Copy Viewer WHERE preserves Viewer syntax. Real SAS version, encoding, and non-ASCII position claims remain subject to the independent validation program.
 
 ![SASDataViewer analysis view](docs/screenshots/SASDataViewer-analysis.png)
 

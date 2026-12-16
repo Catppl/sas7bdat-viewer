@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 
 from ..domain import DatasetHandle, VariableMetadata
+from ..sqlite_access import connect_read_only
 from ..statistics import calculate_value_statistics, observed_decimal_places
 from ..temp_manager import TempManager
 from .execution import (
@@ -117,8 +117,7 @@ class ProcMeansEngine:
         )
         where, parameters = self._where(config, source.metadata, execution_snapshot)
         bases: dict[tuple[str, tuple[object, ...]], int] = {}
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             attach_execution_snapshot(connection, execution_snapshot)
             rows = connection.execute(
                 f"SELECT {select} FROM dataset{where}", parameters
@@ -175,7 +174,6 @@ class ProcMeansEngine:
             if groups
             else "_source_row"
         )
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
         current_key: tuple[tuple[int, object], ...] | None = None
         current_values: tuple[object, ...] = ()
         group_count = 0
@@ -225,7 +223,7 @@ class ProcMeansEngine:
                 )
 
         reset()
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             attach_execution_snapshot(connection, execution_snapshot)
             rows = connection.execute(
                 f"SELECT {select} FROM dataset{where} ORDER BY {order}", parameters

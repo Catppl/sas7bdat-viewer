@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .models import CategoricalConfig
 
@@ -241,9 +242,8 @@ class CategoricalLongResultBuilder:
                 + ", ".join("?" for _column in columns)
                 + ")"
             )
-            source_uri = result.database_path.resolve().as_uri() + "?mode=ro"
             row_count = 0
-            with closing(sqlite3.connect(source_uri, uri=True)) as connection:
+            with closing(connect_read_only(result.database_path)) as connection:
                 cursor = connection.execute(
                     "SELECT item_variable, item_label, context_json, level_json, "
                     "treatment_json, freq, denom, pct FROM categorical_long "

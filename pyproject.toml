@@ -17,6 +17,7 @@ dependencies = [
   "scipy>=1.11,<2",
   "statsmodels>=0.14.5,<0.15",
   "XlsxWriter>=3.2,<4",
+  "regex>=2024.11.6,<2027",
 ]
 
 [project.scripts]

@@ -6,12 +6,13 @@ pyreadstat_datas, pyreadstat_binaries, pyreadstat_hiddenimports = collect_all("p
 pandas_datas, pandas_binaries, pandas_hiddenimports = collect_all("pandas")
 xlsxwriter_datas, xlsxwriter_binaries, xlsxwriter_hiddenimports = collect_all("xlsxwriter")
 statsmodels_datas, statsmodels_binaries, statsmodels_hiddenimports = collect_all("statsmodels")
+regex_datas, regex_binaries, regex_hiddenimports = collect_all("regex")
 
 a = Analysis(
     ["run.py"],
     pathex=[],
-    binaries=pyreadstat_binaries + pandas_binaries + xlsxwriter_binaries + statsmodels_binaries,
-    datas=pyreadstat_datas + pandas_datas + xlsxwriter_datas + statsmodels_datas + [
+    binaries=pyreadstat_binaries + pandas_binaries + xlsxwriter_binaries + statsmodels_binaries + regex_binaries,
+    datas=pyreadstat_datas + pandas_datas + xlsxwriter_datas + statsmodels_datas + regex_datas + [
         ("assets/SASDataViewer.ico", "assets"),
         (
             "clinical_data_viewer/codegen/sas/templates",
@@ -26,7 +27,7 @@ a = Analysis(
             "clinical_data_viewer/assets/shells",
         ),
     ],
-    hiddenimports=pyreadstat_hiddenimports + pandas_hiddenimports + xlsxwriter_hiddenimports + statsmodels_hiddenimports + ["scipy.stats"],
+    hiddenimports=pyreadstat_hiddenimports + pandas_hiddenimports + xlsxwriter_hiddenimports + statsmodels_hiddenimports + regex_hiddenimports + ["scipy.stats"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

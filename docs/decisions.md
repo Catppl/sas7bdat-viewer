@@ -708,6 +708,25 @@ prepending the fixed `profile_version=V1` value to its header and every data
 row. This is a mechanical evidence-file correction; it does not change the
 SAS-calculated fields.
 
+## SAS-compatible PRXMATCH WHERE implementation boundary — 2026-12-16 undefined model high
+
+The approved V1 implementation uses one canonical `PrxPattern`/PRXMATCH AST
+for Viewer `RE`, `NOT RE`, and native literal `PRXMATCH`. A bounded third-party
+`regex` runtime is used behind a compatibility whitelist and a per-match
+timeout; all compiled-filter SQLite connections register the same UDF. The
+DataStore display-encoding overlay is applied before matching so corrected
+effective values are not bypassed. SAS rendering uses the canonical literal,
+while R generation rejects PRXMATCH explicitly until a separate R contract is
+approved.
+
+Filter Apply and column-filter changes are transactional: a candidate is
+queried first, and only a successful initial result commits the filter, AST,
+chips, history, and analysis invalidation. Materialized analysis WHERE text is
+provenance-only and is never recompiled against the result dataset. Local tests
+are evidence for the implementation path only; SAS 9.4 differential execution,
+Windows packaging, and large-cache performance remain pending external
+validation.
+
 ## SAS PRXMATCH Phase 0 candidate comparison — 2026-12-16 gpt-6-sol unspecified
 
 The uploaded LATIN1 SAS7BDAT fixture is the source of the candidate probe's

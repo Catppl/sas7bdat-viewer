@@ -31,9 +31,11 @@ from PySide6.QtWidgets import (
 
 from ..column_filters import ColumnFilterSpec, combine_filters, compose_where_text
 from ..dataset_utils import is_analysis_dataset
-from ..domain import DatasetHandle, FindResult, SortSpec
+from ..domain import DatasetHandle, FindResult, PageResult, SortSpec
+from ..filter_ast import FilterAstSerializer
 from ..filter_engine import CompiledFilter
 from ..table_model import DatasetTableModel
+from ..where_parser import Expression, parse_where
 from .copy_table import MANUAL_HIGHLIGHTS, CopyTableView
 from .filter_header import FilterHeaderView
 
@@ -152,7 +154,7 @@ class WhereHighlighter(QSyntaxHighlighter):
         keyword_format.setFontWeight(QFont.DemiBold)
         self.keyword = (
             QRegularExpression(
-                r"\b(?:AND|OR|NOT|IN|CONTAINS|MISSING|IS|NULL|BETWEEN|LIKE|ESCAPE|EQ|NE|GT|LT|GE|LE|INDEX|FIND|UPCASE|LOWCASE)\b",
+                r"\b(?:AND|OR|NOT|IN|CONTAINS|MISSING|IS|NULL|BETWEEN|LIKE|ESCAPE|EQ|NE|GT|LT|GE|LE|INDEX|FIND|UPCASE|LOWCASE|RE|PRXMATCH)\b",
                 QRegularExpression.CaseInsensitiveOption,
             ),
             keyword_format,
@@ -223,6 +225,8 @@ class DatasetTab(QWidget):
         self.column_filters: dict[str, ColumnFilterSpec] = {}
         self.compiled_filter = CompiledFilter("", ())
         self.applied_where = ""
+        self._committed_manual_expression: Expression | None = None
+        self.materialized_where = False
         self._last_synced_where_text = ""
         self.pending_history_text = ""
         self.generation = 0
@@ -417,6 +421,7 @@ class DatasetTab(QWidget):
         self.model.set_source_row_highlights(colors)
 
     def set_materialized_where_description(self, text: str) -> None:
+        self.materialized_where = True
         self.where_editor.setPlainText(text)
         self.where_editor.setReadOnly(True)
         self.apply_button.setEnabled(False)
@@ -593,8 +598,13 @@ class DatasetTab(QWidget):
     def apply_filter(
         self, compiled: CompiledFilter, where_text: str, *, add_history: bool
     ) -> None:
+        self.materialized_where = False
+        self.where_editor.setReadOnly(False)
         self.column_filters.clear()
         self.where_compiled_filter = compiled
+        self._committed_manual_expression = (
+            parse_where(where_text) if where_text.strip() else None
+        )
         self._rebuild_combined_filter()
         self.applied_where = where_text.strip()
         self._sync_where_editor()
@@ -603,6 +613,47 @@ class DatasetTab(QWidget):
         self.recount_next = True
         self.model.reset_query(filtered_count=self.handle.metadata.row_count)
         self._rebuild_filter_chips()
+        self.analysis_invalidated.emit()
+
+    def commit_filter_page(
+        self,
+        compiled: CompiledFilter,
+        where_text: str,
+        page: PageResult,
+        *,
+        add_history: bool,
+        column_filters: dict[str, ColumnFilterSpec] | None = None,
+        manual_where_text: str | None = None,
+        manual_filter: CompiledFilter | None = None,
+    ) -> None:
+        """Atomically install a successfully queried candidate filter/page."""
+
+        self.materialized_where = False
+        self.where_editor.setReadOnly(False)
+        self.column_filters = dict(column_filters or {})
+        self.where_compiled_filter = (
+            compiled if manual_filter is None else manual_filter
+        )
+        manual_text = where_text if manual_where_text is None else manual_where_text
+        self._committed_manual_expression = (
+            parse_where(manual_text) if manual_text.strip() else None
+        )
+        self._rebuild_combined_filter()
+        self.applied_where = manual_text.strip()
+        self._sync_where_editor()
+        self.pending_history_text = self.current_where_text() if add_history else ""
+        self.generation += 1
+        self.recount_next = False
+        self._rebuild_filter_chips()
+        self.model.set_page(
+            0,
+            page.rows,
+            page.filtered_count,
+            page.cell_highlights,
+            page.row_warnings,
+            page.row_decimal_bases,
+            page.source_rows,
+        )
         self.analysis_invalidated.emit()
 
     def set_where_display(self, where_text: str) -> None:
@@ -614,8 +665,11 @@ class DatasetTab(QWidget):
         columns that do not exist in the query result.
         """
         self.column_filters.clear()
+        self.materialized_where = True
         self.where_compiled_filter = CompiledFilter("", ())
+        self._committed_manual_expression = None
         self.applied_where = where_text.strip()
+        self.where_editor.setReadOnly(True)
         self._sync_where_editor()
         self._rebuild_filter_chips()
 
@@ -627,6 +681,9 @@ class DatasetTab(QWidget):
         self.analysis_invalidated.emit()
 
     def clear_filter(self) -> None:
+        self.materialized_where = False
+        self.where_editor.setReadOnly(False)
+        self._committed_manual_expression = None
         self.where_editor.clear()
         self.where_compiled_filter = CompiledFilter("", ())
         self.column_filters.clear()
@@ -859,8 +916,8 @@ class DatasetTab(QWidget):
                 action.setChecked(current_encoding == encoding)
                 encoding_group.addAction(action)
                 action.triggered.connect(
-                    lambda _checked=False, value=encoding: self.column_encoding_requested.emit(
-                        variable_name, value
+                    lambda _checked=False, value=encoding: (
+                        self.column_encoding_requested.emit(variable_name, value)
                     )
                 )
                 encoding_menu.addAction(action)
@@ -940,6 +997,14 @@ class DatasetTab(QWidget):
             self.where_compiled_filter,
             self.column_filters,
             self.handle.metadata.variables,
+        )
+
+    def committed_filter_ast(self) -> dict[str, object] | None:
+        return FilterAstSerializer(
+            self.handle.metadata.variables
+        ).serialize_column_filters(
+            self._committed_manual_expression,
+            self.column_filters,
         )
 
     def current_where_text(self) -> str:

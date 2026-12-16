@@ -15,6 +15,7 @@ from .domain import (
     SortSpec,
 )
 from .filter_engine import CompiledFilter, quote_identifier
+from .sqlite_access import connect_read_only
 
 
 def _validated_columns(
@@ -36,7 +37,9 @@ def _display_expression_sql(
     if not display_encodings or column not in display_encodings:
         return f"{table_reference}.{quoted}" if table_reference else quoted
     variable_literal = "'" + column.replace("'", "''") + "'"
-    row_reference = f"{table_reference}._source_row" if table_reference else "_source_row"
+    row_reference = (
+        f"{table_reference}._source_row" if table_reference else "_source_row"
+    )
     value_reference = f"{table_reference}.{quoted}" if table_reference else quoted
     return (
         "COALESCE((SELECT value FROM display_encoding_overrides "
@@ -152,9 +155,7 @@ class DataStore:
             metadata, compiled_filter, display_encodings
         )
         where = self._where_clause(metadata, effective_filter)
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             connection.execute("PRAGMA case_sensitive_like=ON")
             filtered_count = known_count
             if filtered_count is None:
@@ -258,9 +259,7 @@ class DataStore:
             f"FROM dataset{where}) "
             "SELECT _view_row FROM current_view WHERE _source_row = ?"
         )
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             row = connection.execute(
                 sql, (*effective_filter.parameters, int(source_row))
             ).fetchone()
@@ -285,9 +284,9 @@ class DataStore:
         )
         where = self._where_clause(metadata, effective_filter)
         side_expression = self._display_expression(side, display_encodings)[0]
-        source_obs_expression = self._display_expression(
-            source_obs, display_encodings
-        )[0]
+        source_obs_expression = self._display_expression(source_obs, display_encodings)[
+            0
+        ]
         sql = (
             "WITH current_view AS ("
             f"SELECT ROW_NUMBER() OVER (ORDER BY "
@@ -296,9 +295,7 @@ class DataStore:
             f"FROM dataset{where}) "
             "SELECT * FROM current_view WHERE _view_row = ?"
         )
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             row = connection.execute(
                 sql, (*effective_filter.parameters, int(view_row))
             ).fetchone()
@@ -331,9 +328,7 @@ class DataStore:
             f"{order_clause(sort, metadata, display_encodings)} "
             "LIMIT 1 OFFSET ?"
         )
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             row = connection.execute(
                 sql, (*effective_filter.parameters, int(view_row))
             ).fetchone()
@@ -390,9 +385,7 @@ class DataStore:
             )
             return connection.execute(sql, parameters).fetchone()
 
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             row = query(connection, start_row)
             if row is None:
                 wrap_boundary = -1 if forward else metadata.row_count
@@ -453,9 +446,7 @@ class DataStore:
             nonmissing_where = f" WHERE ({effective_filter.sql}) AND NOT ({missing})"
         else:
             nonmissing_where = f" WHERE NOT ({missing})"
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             total_distinct = int(
                 connection.execute(
                     "SELECT count(*) FROM ("
@@ -511,8 +502,7 @@ class DataStore:
             metadata, compiled_filter, display_encodings
         )
         select = ", ".join(
-            self._display_expression(column, display_encodings)[0]
-            for column in columns
+            self._display_expression(column, display_encodings)[0] for column in columns
         )
         where = self._where_clause(metadata, effective_filter)
         placeholders = ", ".join("?" for _row in requested)
@@ -524,9 +514,7 @@ class DataStore:
             ") SELECT * FROM current_view WHERE _view_row IN ("
             f"{placeholders}) ORDER BY _view_row"
         )
-        with closing(
-            sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
+        with closing(connect_read_only(database_path)) as connection:
             rows = connection.execute(
                 sql, (*effective_filter.parameters, *requested)
             ).fetchall()

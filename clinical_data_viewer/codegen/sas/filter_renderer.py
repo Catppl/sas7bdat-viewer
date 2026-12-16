@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 
+from ...prx_compat import PrxPattern, sas_prx_literal
+
 _SAS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -24,7 +26,7 @@ def sas_filter_operand(operand: dict[str, object]) -> str:
         arguments = ", ".join(
             sas_filter_operand(argument) for argument in operand["arguments"]
         )
-        if name not in {"INDEX", "FIND", "UPCASE", "LOWCASE"}:
+        if name not in {"INDEX", "FIND", "UPCASE", "LOWCASE", "PRXMATCH"}:
             raise ValueError(f"Unsupported SAS WHERE function: {name}")
         return f"{name}({arguments})"
     value = operand["value"]
@@ -35,6 +37,16 @@ def sas_filter_operand(operand: dict[str, object]) -> str:
     }.get(str(operand.get("value_type", "")))
     if temporal is not None:
         return sas_string(value) + temporal
+    if operand.get("value_type") == "sas_prx_pattern":
+        if not isinstance(value, dict):
+            raise ValueError("Invalid serialized SAS PRX pattern")
+        pattern = PrxPattern(
+            body=str(value.get("body", "")),
+            modifiers=tuple(str(item) for item in value.get("modifiers", [])),
+            delimiter=str(value.get("delimiter", "/")),
+            profile_version=str(value.get("profile_version", "V1")),
+        )
+        return sas_string(sas_prx_literal(pattern))
     return sas_string(value) if isinstance(value, str) else repr(value)
 
 

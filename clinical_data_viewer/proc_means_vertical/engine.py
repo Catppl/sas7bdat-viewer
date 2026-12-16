@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-import sqlite3
 from collections import defaultdict
 from contextlib import closing
 from decimal import ROUND_HALF_UP, Decimal
@@ -15,6 +14,7 @@ from ..proc_means.execution import (
     effective_expression,
     freeze_execution_snapshot,
 )
+from ..sqlite_access import connect_read_only
 from ..statistics import calculate_value_statistics, observed_decimal_places
 from ..temp_manager import TempManager
 from .configuration import write_proc_means_vertical_configuration
@@ -127,11 +127,7 @@ class ProcMeansVerticalEngine:
         sql += f" FROM dataset{where}"
         counts: defaultdict[object, set[object]] = defaultdict(set)
         all_subjects: set[object] = set()
-        with closing(
-            sqlite3.connect(
-                target.database_path.resolve().as_uri() + "?mode=ro", uri=True
-            )
-        ) as connection:
+        with closing(connect_read_only(target.database_path)) as connection:
             attach_execution_snapshot(connection, snapshot)
             for row in connection.execute(sql, parameters):
                 subject_value = row[0]
@@ -200,11 +196,7 @@ class ProcMeansVerticalEngine:
         )
         sql += f" FROM dataset{where}"
         observed = {variable.name.casefold(): 0 for variable in analyses}
-        with closing(
-            sqlite3.connect(
-                source.database_path.resolve().as_uri() + "?mode=ro", uri=True
-            )
-        ) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             for row in connection.execute(sql, parameters):
                 for index, variable in enumerate(analyses):
                     value = row[index]
@@ -263,11 +255,7 @@ class ProcMeansVerticalEngine:
         ] = {}
         decimal_row_totals: dict[tuple[str, tuple[object, ...]], int] = {}
         processed_rows = 0
-        with closing(
-            sqlite3.connect(
-                source.database_path.resolve().as_uri() + "?mode=ro", uri=True
-            )
-        ) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             attach_execution_snapshot(connection, source_snapshot)
             for row in connection.execute(sql, parameters):
                 processed_rows += 1
@@ -640,11 +628,7 @@ class ProcMeansVerticalEngine:
         decimal_bases: dict[tuple[str, tuple[object, ...]], int] = {}
         decimal_total_bases: dict[str, int] = {}
         processed_rows = 0
-        with closing(
-            sqlite3.connect(
-                source.database_path.resolve().as_uri() + "?mode=ro", uri=True
-            )
-        ) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             attach_execution_snapshot(connection, source_snapshot)
             rows = connection.execute(sql, parameters)
             for row in rows:

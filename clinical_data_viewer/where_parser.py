@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum, auto
 
+from .prx_compat import PrxCompatibilityError, parse_prx_literal, parse_viewer_pattern
 from .sas_value_formatter import SasTemporalLiteral
 
 
@@ -34,6 +35,7 @@ class Token:
     kind: TokenKind
     value: object
     position: int
+    end_position: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +148,8 @@ class Lexer:
                 continue
             start = self.position
             if char in "'\"":
-                value = self._string(char)
+                value, _raw_value = self._string(char)
+                end_position = self.position
                 suffix_start = self.position
                 while (
                     self.position < len(self.text)
@@ -161,6 +164,7 @@ class Lexer:
                             TokenKind.TEMPORAL_LITERAL,
                             SasTemporalLiteral(value, kind),
                             start,
+                            end_position,
                         )
                     )
                 elif suffix:
@@ -170,7 +174,7 @@ class Lexer:
                         suffix_start,
                     )
                 else:
-                    result.append(Token(TokenKind.STRING, value, start))
+                    result.append(Token(TokenKind.STRING, value, start, end_position))
             elif char.isalpha() or char == "_":
                 result.append(Token(TokenKind.IDENTIFIER, self._identifier(), start))
             elif (
@@ -211,7 +215,8 @@ class Lexer:
             self.position += 1
         return self.text[start : self.position]
 
-    def _string(self, quote: str) -> str:
+    def _string(self, quote: str) -> tuple[str, str]:
+        raw_start = self.position + 1
         self.position += 1
         result: list[str] = []
         while self.position < len(self.text):
@@ -225,7 +230,7 @@ class Lexer:
                     self.position += 2
                     continue
                 self.position += 1
-                return "".join(result)
+                return "".join(result), self.text[raw_start : self.position - 1]
             if char == "\\" and self.position + 1 < len(self.text):
                 result.append(self.text[self.position + 1])
                 self.position += 2
@@ -392,6 +397,8 @@ class Parser:
             return UnaryNot(expression) if negated else expression
 
         negated = self._consume_keyword("NOT")
+        if self._consume_keyword("RE"):
+            return self._regex_predicate(variable, negated)
         if self._consume_keyword("IN"):
             return self._in_predicate(left, negated)
         if self._consume_keyword("BETWEEN"):
@@ -437,6 +444,29 @@ class Parser:
         operator, prefix = self._comparison_operator()
         return Comparison(left, operator, self._operand(), prefix)
 
+    def _regex_predicate(self, variable: str, negated: bool) -> Comparison:
+        token = self._expect(TokenKind.STRING, "RE requires a quoted pattern")
+        try:
+            raw = self._raw_string(token)
+            pattern = parse_viewer_pattern(raw)
+        except PrxCompatibilityError as error:
+            raise WhereSyntaxError(str(error), self.text, token.position) from error
+        return Comparison(
+            FunctionOperand(
+                "PRXMATCH",
+                (LiteralOperand(pattern), VariableOperand(variable)),
+            ),
+            "=" if negated else ">",
+            LiteralOperand(0),
+        )
+
+    def _raw_string(self, token: Token) -> str:
+        if token.end_position is None or token.position >= len(self.text):
+            return str(token.value)
+        quote = self.text[token.position]
+        raw = self.text[token.position + 1 : token.end_position - 1]
+        return raw.replace(quote + quote, quote)
+
     def _comparison_operator(self) -> tuple[str, bool]:
         if self.current.kind is TokenKind.IDENTIFIER:
             mnemonic = str(self.current.value).upper()
@@ -459,10 +489,17 @@ class Parser:
 
     def _function_predicate(self, left: FunctionOperand) -> Expression:
         """Continue parsing predicates whose left side is a function call."""
-        if left.name.upper() in {"INDEX", "FIND"} and self._predicate_boundary():
+        if (
+            left.name.upper() in {"INDEX", "FIND", "PRXMATCH"}
+            and self._predicate_boundary()
+        ):
             # SAS WHERE accepts a numeric search result directly: zero is false,
             # while a positive match position is true.
-            return Comparison(left, "!=", LiteralOperand(0))
+            return Comparison(
+                left,
+                ">" if left.name.upper() == "PRXMATCH" else "!=",
+                LiteralOperand(0),
+            )
         negated = self._consume_keyword("NOT")
         if self._consume_keyword("IN"):
             return self._in_predicate(left, negated)
@@ -545,6 +582,32 @@ class Parser:
         if self.current.kind is not TokenKind.LPAREN:
             return VariableOperand(name)
         self._advance()
+        if name.upper() == "PRXMATCH":
+            pattern_token = self._expect(
+                TokenKind.STRING,
+                "PRXMATCH requires a quoted slash-delimited pattern literal",
+            )
+            try:
+                pattern = parse_prx_literal(self._raw_string(pattern_token))
+            except PrxCompatibilityError as error:
+                raise WhereSyntaxError(
+                    str(error), self.text, pattern_token.position
+                ) from error
+            self._expect(TokenKind.COMMA, "Expected ',' after PRXMATCH pattern")
+            source = self._value_expression(
+                "PRXMATCH requires a character source variable"
+            )
+            if not isinstance(source, VariableOperand):
+                raise WhereSyntaxError(
+                    "PRXMATCH source must be a character variable",
+                    self.text,
+                    self.current.position,
+                )
+            self._expect(TokenKind.RPAREN, "Expected ')' after PRXMATCH arguments")
+            return FunctionOperand(
+                name,
+                (LiteralOperand(pattern), source),
+            )
         arguments: list[Operand] = []
         if self.current.kind is not TokenKind.RPAREN:
             arguments.append(self._operand())
@@ -556,4 +619,43 @@ class Parser:
 
 
 def parse_where(text: str) -> Expression:
-    return Parser(text).parse()
+    return Parser(_unwrap_where_statement(text)).parse()
+
+
+def _unwrap_where_statement(text: str) -> str:
+    """Accept one quote-aware ``WHERE expression;`` wrapper."""
+
+    stripped = text.lstrip()
+    if stripped[:5].casefold() != "where" or (
+        len(stripped) > 5 and (stripped[5].isalnum() or stripped[5] == "_")
+    ):
+        return text
+    body = stripped[5:]
+    if not body.lstrip() or body.lstrip()[0] in "=<>!^~&|?":
+        return text
+    quote: str | None = None
+    semicolon: int | None = None
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if quote is not None:
+            if char == quote:
+                if index + 1 < len(body) and body[index + 1] == quote:
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if char in "'\"":
+            quote = char
+        elif char == ";":
+            semicolon = index
+            break
+        index += 1
+    if semicolon is None:
+        return body
+    if body[semicolon + 1 :].strip():
+        raise WhereSyntaxError(
+            "Multiple WHERE statements are not supported", text, semicolon
+        )
+    return body[:semicolon]

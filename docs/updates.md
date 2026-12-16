@@ -1107,3 +1107,33 @@ in this environment.
   excluded and reported as missing**.
 * Unsupported-case SAS CSV metadata: **column alignment defect found**.
 * Production Viewer differential and UTF-8 SAS validation: **pending**.
+
+## [2026-12-16 undefined model high] Implement SAS-compatible Regex WHERE V1 local path
+
+### Updated
+
+* Added `clinical_data_viewer/prx_compat.py` with the versioned PRX profile,
+  slash-literal parsing, modifier/construct validation, bounded matching, and
+  the SQLite `sas_prxmatch` UDF.
+* Extended the WHERE parser, Filter AST serializer, SAS renderer, and R
+  generator boundary. `RE`/`NOT RE` normalize to the same PRXMATCH expression;
+  R generation rejects the unapproved profile explicitly.
+* Registered the UDF on compiled-filter read-only SQLite paths and preserved
+  DataStore display-encoding overlays for regex predicates.
+* Added committed SAS expression/statement and Viewer WHERE copy actions.
+  Dataset Apply and column-filter changes now query a candidate page before
+  committing state; materialized analysis WHERE remains read-only.
+* Added focused parser, SQLite/UDF, display-overlay, timeout, and statement
+  wrapper regressions, plus the required regex dependency and PyInstaller
+  collection metadata.
+* Documented the V1 syntax boundary in `README.md` and `README.en.md`.
+
+### Status
+
+* Focused PRX/WHERE/SQLite/UI tests: **53 passed**.
+* Full Viewer unittest suite: **631 passed, 6 skipped**.
+* Ruff, changed-file format checks, compileall, and `git diff --check`: **passed**.
+* Real SAS differential validation, Windows packaging acceptance, and 100k/1m
+  performance benchmark: **not run / pending external validation**.
+* Production code is implemented locally but has not yet been committed or
+  pushed in this worktree.

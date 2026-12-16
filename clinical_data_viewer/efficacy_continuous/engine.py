@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import closing
@@ -12,6 +11,7 @@ from scipy.stats import f, shapiro, t
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..statistics import qntldef5
 from ..temp_manager import TempManager
 from .configuration import write_efficacy_continuous_configuration
@@ -204,7 +204,7 @@ class EfficacyContinuousEngine:
             f"SELECT count(DISTINCT {quote_identifier(subject.name)}) FROM dataset "
             f"WHERE {where}{quote_identifier(treatment.name)} = ?"
         )
-        with closing(sqlite3.connect(handle.database_path)) as connection:
+        with closing(connect_read_only(handle.database_path)) as connection:
             control_n = int(
                 connection.execute(
                     query,
@@ -253,7 +253,7 @@ class EfficacyContinuousEngine:
         seen: set[tuple[object, ...]] = set()
         missing_context = 0
         notify("Reading the two-group analysis universe…")
-        with closing(sqlite3.connect(source.database_path)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             base_where = (
                 f"({config.compiled_filter.sql})"
                 if config.compiled_filter.sql

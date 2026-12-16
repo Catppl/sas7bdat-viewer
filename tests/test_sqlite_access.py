@@ -117,6 +117,25 @@ class SqliteAccessTests(unittest.TestCase):
             finally:
                 connection.close()
 
+    def test_read_only_connection_registers_prxmatch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.sqlite"
+            with closing(sqlite3.connect(source)) as connection:
+                connection.execute("CREATE TABLE dataset (value TEXT)")
+                connection.execute("INSERT INTO dataset VALUES ('A PAIN')")
+                connection.commit()
+            connection = connect_read_only(source)
+            try:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT sas_prxmatch(?, value) FROM dataset",
+                        ("/pain/i",),
+                    ).fetchone()[0],
+                    3,
+                )
+            finally:
+                connection.close()
+
 
 if __name__ == "__main__":
     unittest.main()

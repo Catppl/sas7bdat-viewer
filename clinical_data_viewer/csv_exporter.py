@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 import csv
-import sqlite3
 from collections.abc import Callable
-from contextlib import closing
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .data_store import DataStore, _validated_columns, order_clause
 from .domain import DatasetHandle, SortSpec
 from .filter_engine import CompiledFilter, quote_identifier
+from .sqlite_access import connect_read_only
 
 
 class CsvExporter:
@@ -56,11 +55,7 @@ class CsvExporter:
         exported = 0
         try:
             with (
-                closing(
-                    sqlite3.connect(
-                        handle.database_path.resolve().as_uri() + "?mode=ro", uri=True
-                    )
-                ) as connection,
+                connect_read_only(handle.database_path) as connection,
                 temporary.open("w", encoding="utf-8-sig", newline="") as stream,
             ):
                 connection.execute("PRAGMA case_sensitive_like=ON")

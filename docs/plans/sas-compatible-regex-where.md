@@ -1,12 +1,14 @@
 # SAS-Compatible Regex WHERE Filtering V1 — Implementation Plan
 
-**Status:** Plan only; production implementation has not started.
+**Status:** Approved; local implementation in progress. Real SAS/Windows
+validation remains an external release-gate requirement.
 
 **Date:** 2026-12-14
 
 **Scope:** SASDataViewer WHERE filtering, canonical Filter AST, SQLite execution,
 SAS rendering, and the existing DatasetTab/DataStore/analysis consumers. This
-plan does not authorize code changes until it is reviewed and approved.
+plan is the implementation contract; external SAS differential and Windows
+packaging evidence remain separate release-gate work.
 
 ## 1. Goal and compatibility boundary
 
@@ -1314,10 +1316,11 @@ The implementation is complete only when all applicable criteria are evidenced:
    benchmark evidence must determine whether a later optimization is needed,
    without loading full datasets into Python.
 
-No production implementation should begin until the trailing-space policy,
-target SAS version/encoding, PRXMATCH position contract, and dependency choice
-are explicitly approved. This is the current implementation gate, not a claim
-that the feature is blocked permanently.
+Before release claims are made, the trailing-space policy, target SAS
+version/encoding, PRXMATCH position contract, and dependency packaging must be
+validated against the independent evidence. Local implementation may proceed
+under the current V1 compatibility boundary, but unverified contexts remain
+unsupported and the release gate stays open.
 
 ## 19. Plan confidence and validation claim boundary
 
@@ -1334,4 +1337,21 @@ WHERE Engine, Parser, or runtime execution code was changed.
 **Not yet validated:** actual SAS 9.4 execution, fixed-width trailing-space
 parity, Unicode/encoding match positions, regex timeout behavior under the final
 packaged dependency, Windows PyInstaller packaging, and 100k/1m-row benchmark.
+
+## 20. Implementation status — 2026-12-16 undefined model high
+
+The approved implementation has now been started and the local V1 path is in
+place: the parser and Filter AST normalize `RE`/`NOT RE` and literal
+`PRXMATCH` into one canonical PRX pattern, the bounded `regex` compatibility
+module backs the SQLite UDF, compiled-filter read-only connections register
+the UDF, SAS rendering emits canonical PRXMATCH, and R generation rejects the
+profile explicitly. Dataset display-encoding overlays are applied before the
+UDF evaluates a predicate. Dataset filter Apply and column-filter changes use
+an asynchronous candidate query and commit only after a successful page/count
+result; materialized provenance remains read-only.
+
+Local verification passed, including the focused PRX/WHERE/UI/SQLite tests and
+the full Viewer unittest suite. This does not promote the Phase 0 SAS decision
+table: real SAS differential execution, Windows packaging acceptance, and the
+large-cache benchmark remain pending and are still release-gate evidence.
 

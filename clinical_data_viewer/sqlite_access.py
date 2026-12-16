@@ -4,6 +4,8 @@ import re
 import sqlite3
 from pathlib import Path
 
+from .prx_compat import register_sqlite_prxmatch
+
 _ATTACH_ALIAS = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -19,7 +21,9 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
     """Open an existing SQLite database without permitting writes."""
 
     _require_database_file(path, stage="open_read_only_database")
-    return sqlite3.connect(database_uri(path, mode="ro"), uri=True)
+    connection = sqlite3.connect(database_uri(path, mode="ro"), uri=True)
+    register_sqlite_prxmatch(connection)
+    return connection
 
 
 def connect_result_database(path: Path) -> sqlite3.Connection:
@@ -31,7 +35,9 @@ def connect_result_database(path: Path) -> sqlite3.Connection:
             "create_result_database failed: the result directory does not exist."
         )
     try:
-        return sqlite3.connect(database_uri(path, mode="rwc"), uri=True)
+        connection = sqlite3.connect(database_uri(path, mode="rwc"), uri=True)
+        register_sqlite_prxmatch(connection)
+        return connection
     except sqlite3.Error as error:
         raise sqlite3.OperationalError(
             f"create_result_database failed: {error}"
@@ -41,7 +47,9 @@ def connect_result_database(path: Path) -> sqlite3.Connection:
 def connect_attachment_workspace() -> sqlite3.Connection:
     """Create a URI-enabled in-memory connection suitable for ATTACH."""
 
-    return sqlite3.connect("file::memory:?cache=private", uri=True)
+    connection = sqlite3.connect("file::memory:?cache=private", uri=True)
+    register_sqlite_prxmatch(connection)
+    return connection
 
 
 def attach_read_only(

@@ -7,6 +7,7 @@ from contextlib import closing
 
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import CompiledFilter, quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .conditions import (
     And,
@@ -213,7 +214,6 @@ class ProcMeansQueryBuilder:
         select = ", ".join(quote_identifier(column) for column in columns)
         placeholders = ", ".join("?" for _column in columns)
         quoted_columns = ", ".join(quote_identifier(column) for column in columns)
-        source_uri = source.database_path.resolve().as_uri() + "?mode=ro"
         row_count = 0
         target: sqlite3.Connection | None = None
         try:
@@ -229,7 +229,7 @@ class ProcMeansQueryBuilder:
                 f"INSERT INTO dataset (_source_row, {quoted_columns}) "
                 f"VALUES (?, {placeholders})"
             )
-            with closing(sqlite3.connect(source_uri, uri=True)) as connection:
+            with closing(connect_read_only(source.database_path)) as connection:
                 if execution_snapshot is not None:
                     execution_snapshot.validate_source(source)
                 attach_execution_snapshot(connection, execution_snapshot)

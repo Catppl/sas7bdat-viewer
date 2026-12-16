@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 
 
 def _format(freq: int, denom: int, digits: int) -> str:
@@ -176,11 +177,7 @@ class AeTableLongResultBuilder:
         try:
             with (
                 closing(sqlite3.connect(database)) as target,
-                closing(
-                    sqlite3.connect(
-                        result.database_path.resolve().as_uri() + "?mode=ro", uri=True
-                    )
-                ) as src,
+                connect_read_only(result.database_path) as src,
             ):
                 target.execute(
                     "CREATE TABLE dataset (_source_row INTEGER PRIMARY KEY, "

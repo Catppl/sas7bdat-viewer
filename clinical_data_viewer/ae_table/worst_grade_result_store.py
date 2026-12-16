@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 
 
 def _format(freq: int, denom: int, digits: int) -> str:
@@ -88,9 +89,7 @@ class AeWorstGradeResultWriter:
             values,
         )
         self.row_count += 1
-        for trt_order, (key, column, _label) in enumerate(
-            self.treatment_columns, 1
-        ):
+        for trt_order, (key, column, _label) in enumerate(self.treatment_columns, 1):
             count_key = "__ae_total__" if key is None else key
             frequency = len(counts.get(count_key, ()))
             denominator = denom.get(count_key, 0)
@@ -158,9 +157,7 @@ class AeWorstGradeResultWriter:
                 display_column_names=tuple(
                     (
                         variable.name,
-                        "Item / Level"
-                        if variable.name == "ITEM"
-                        else variable.label,
+                        "Item / Level" if variable.name == "ITEM" else variable.label,
                     )
                     for variable in self.variables
                 ),
@@ -224,12 +221,7 @@ class AeWorstGradeLongResultBuilder:
         try:
             with (
                 closing(sqlite3.connect(database)) as target,
-                closing(
-                    sqlite3.connect(
-                        result.database_path.resolve().as_uri() + "?mode=ro",
-                        uri=True,
-                    )
-                ) as source_connection,
+                closing(connect_read_only(result.database_path)) as source_connection,
             ):
                 target.execute(
                     "CREATE TABLE dataset (_source_row INTEGER PRIMARY KEY, "
@@ -248,9 +240,15 @@ class AeWorstGradeLongResultBuilder:
                 ).fetchall()
                 for row in rows:
                     values = list(row)
-                    values[4] = None if values[4] == "null" else str(json.loads(values[4]))
-                    values[5] = None if values[5] == "null" else str(json.loads(values[5]))
-                    values[10] = "Total" if values[10] is None else str(json.loads(values[10]))
+                    values[4] = (
+                        None if values[4] == "null" else str(json.loads(values[4]))
+                    )
+                    values[5] = (
+                        None if values[5] == "null" else str(json.loads(values[5]))
+                    )
+                    values[10] = (
+                        "Total" if values[10] is None else str(json.loads(values[10]))
+                    )
                     target.execute(
                         "INSERT INTO dataset VALUES ("
                         + ",".join("?" for _ in range(len(values) + 1))

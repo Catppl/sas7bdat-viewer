@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 from collections import defaultdict
 from contextlib import closing
@@ -9,6 +8,7 @@ from dataclasses import replace
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
 from .configuration import build_ae_table_configuration
@@ -79,9 +79,7 @@ class AeTableEngine:
 
     @staticmethod
     def _connection(handle):
-        return sqlite3.connect(
-            handle.database_path.resolve().as_uri() + "?mode=ro", uri=True
-        )
+        return connect_read_only(handle.database_path)
 
     def resolve_treatment_levels(self, source, config, population=None):
         config.validate(source.metadata, population.metadata if population else None)

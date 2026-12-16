@@ -19,6 +19,7 @@ from .data_store import DataStore, _validated_columns, order_clause
 from .domain import DatasetHandle, SortSpec, VariableMetadata
 from .filter_engine import CompiledFilter, quote_identifier
 from .sas_value_formatter import temporal_kind_for_metadata
+from .sqlite_access import connect_read_only
 
 EXCEL_MAX_ROWS = 1_048_576
 LARGE_EXPORT_BYTES = 100_000_000
@@ -59,9 +60,7 @@ def _selected(view: ExcelExportView) -> list[str]:
 
 
 def _connect(view: ExcelExportView) -> sqlite3.Connection:
-    connection = sqlite3.connect(
-        view.handle.database_path.resolve().as_uri() + "?mode=ro", uri=True
-    )
+    connection = connect_read_only(view.handle.database_path)
     connection.execute("PRAGMA case_sensitive_like=ON")
     return connection
 
@@ -185,9 +184,13 @@ class ExcelExporter:
             DataStore._display_expression(name, display_encodings)[0]
             for name in selected
         )
-        select = ", ".join([quote_identifier("_source_row"), selected_sql, *(
-            quote_identifier(name) for name in extra
-        )])
+        select = ", ".join(
+            [
+                quote_identifier("_source_row"),
+                selected_sql,
+                *(quote_identifier(name) for name in extra),
+            ]
+        )
         sql = (
             f"SELECT {select} FROM dataset"
             f"{where}{order_clause(view.sort, metadata, display_encodings)}"

@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .configuration import write_shift_table_configuration
 from .models import TWO_WAY_OVERALL, OrderedLevel, ShiftTableConfig
@@ -185,8 +186,7 @@ class ShiftTableEngine:
                 source, config, "decrease", nonmissing_subject=False
             )
             subject = self._fields(source)[config.subject_variable.casefold()]
-            uri = source.database_path.resolve().as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(uri, uri=True)) as connection:
+            with closing(connect_read_only(source.database_path)) as connection:
                 return int(
                     connection.execute(
                         f"SELECT count(*) FROM dataset WHERE (({increase_where}) "
@@ -202,8 +202,7 @@ class ShiftTableEngine:
             nonmissing_subject=False,
         )
         subject = self._fields(source)[config.subject_variable.casefold()]
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             return int(
                 connection.execute(
                     f"SELECT count(*) FROM dataset WHERE {where} "
@@ -220,14 +219,13 @@ class ShiftTableEngine:
     ) -> DuplicateShiftRecordsError | None:
         config.validate(source.metadata, population.metadata if population else None)
         if config.is_two_way:
-            uri = source.database_path.resolve().as_uri() + "?mode=ro"
             columns = [
                 config.subject_variable,
                 config.parameter_variable,
                 config.visit_variable,
             ]
             sql_columns = ", ".join(quote_identifier(name) for name in columns)
-            with closing(sqlite3.connect(uri, uri=True)) as connection:
+            with closing(connect_read_only(source.database_path)) as connection:
                 for direction in ("increase", "decrease"):
                     where, parameters = self._two_way_where(source, config, direction)
                     row = connection.execute(
@@ -248,8 +246,7 @@ class ShiftTableEngine:
             config.treatment_variable,
         ]
         sql_columns = ", ".join(quote_identifier(name) for name in columns)
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             row = connection.execute(
                 f"SELECT {sql_columns}, count(*) FROM dataset WHERE {where} "
                 f"GROUP BY {sql_columns} HAVING count(*) > 1 LIMIT 1",
@@ -333,8 +330,7 @@ class ShiftTableEngine:
         clauses.append(_missing_sql(treatment, missing=False))
         clauses.append(_missing_sql(subject, missing=False))
         where = " AND ".join(clauses)
-        uri = population_source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(population_source.database_path)) as connection:
             rows = connection.execute(
                 f"SELECT {quote_identifier(treatment.name)}, "
                 f"count(DISTINCT {quote_identifier(subject.name)}) "
@@ -366,8 +362,7 @@ class ShiftTableEngine:
             parameters.extend(config.population_filter.parameters)
         clauses.append(_missing_sql(subject, missing=False))
         where = " AND ".join(clauses)
-        uri = population_source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(population_source.database_path)) as connection:
             return int(
                 connection.execute(
                     f"SELECT count(DISTINCT {quote_identifier(subject.name)}) "
@@ -439,8 +434,7 @@ class ShiftTableEngine:
             for direction in direction_variables
         }
         counts: dict[str, dict[str, dict[tuple[object, ...], int]]] = {}
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             self._validate_two_way_grades(connection, source, config, direction_where)
             for direction, grade in direction_variables.items():
                 where, parameters = direction_where[direction]
@@ -693,8 +687,7 @@ class ShiftTableEngine:
         complete_where, complete_parameters = self._analysis_where(
             source, config, complete_grades=True
         )
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             self._validate_runtime_grades(
                 connection, source, config, base_where, base_parameters
             )

@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
 from .configuration import build_categorical_configuration
@@ -352,9 +353,7 @@ class CategoricalEngine:
 
     @staticmethod
     def _connection(handle: DatasetHandle) -> sqlite3.Connection:
-        return sqlite3.connect(
-            handle.database_path.resolve().as_uri() + "?mode=ro", uri=True
-        )
+        return connect_read_only(handle.database_path)
 
     def _calculate_item(
         self,

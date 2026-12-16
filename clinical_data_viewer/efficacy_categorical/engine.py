@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import sqlite3
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import closing
@@ -12,6 +11,7 @@ from scipy.stats import chi2_contingency, fisher_exact
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .configuration import write_efficacy_categorical_configuration
 from .model_fitting import LogisticResult, fit_logistic_model
@@ -136,7 +136,7 @@ class EfficacyCategoricalEngine:
             f"SELECT count(DISTINCT {quote_identifier(subject.name)}) FROM dataset "
             f"WHERE {prefix}{quote_identifier(treatment.name)} = ?"
         )
-        with closing(sqlite3.connect(population.database_path)) as connection:
+        with closing(connect_read_only(population.database_path)) as connection:
             control = int(
                 connection.execute(
                     query, (*config.population_filter.parameters, config.control_value)
@@ -196,7 +196,7 @@ class EfficacyCategoricalEngine:
             tuple[object, ...], dict[tuple[object, str], dict[str, object]]
         ] = defaultdict(dict)
         exclusions = {"missing_outcome": 0, "missing_context": 0}
-        with closing(sqlite3.connect(source.database_path)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             if connection.execute(
                 f"SELECT 1 FROM dataset WHERE {base_where} AND {missing_treatment} LIMIT 1",
                 config.compiled_filter.parameters,

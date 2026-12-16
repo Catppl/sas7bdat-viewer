@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 
 from .domain import VariableMetadata
+from .prx_compat import PrxPattern, sas_prx_literal
 from .sas_value_formatter import SasTemporalLiteral, sas_temporal_literal_value
 from .where_parser import (
     BetweenPredicate,
@@ -45,7 +46,12 @@ class FilterEngine:
     def compile(self, where_text: str) -> CompiledFilter:
         if not where_text.strip():
             return CompiledFilter("", ())
-        sql, parameters = self._compile(parse_where(where_text))
+        return self.compile_expression(parse_where(where_text))
+
+    def compile_expression(self, expression: Expression) -> CompiledFilter:
+        """Compile an already parsed expression without reparsing its text."""
+
+        sql, parameters = self._compile(expression)
         return CompiledFilter(sql, tuple(parameters))
 
     def _variable(self, name: str) -> VariableMetadata:
@@ -134,9 +140,37 @@ class FilterEngine:
                 None,
                 "numeric",
             )
+        if name == "PRXMATCH":
+            if len(arguments) != 2:
+                raise WhereValidationError("PRXMATCH() requires exactly two arguments.")
+            pattern_operand, source_operand = arguments
+            if not isinstance(pattern_operand, LiteralOperand) or not isinstance(
+                pattern_operand.value, PrxPattern
+            ):
+                raise WhereValidationError(
+                    "PRXMATCH requires a literal slash-delimited pattern."
+                )
+            if not isinstance(source_operand, VariableOperand):
+                raise WhereValidationError(
+                    "PRXMATCH source must be a character variable."
+                )
+            source_sql, source_parameters, source_metadata, source_kind = (
+                self._expression(source_operand)
+            )
+            if source_kind != "character":
+                raise WhereValidationError(
+                    "PRXMATCH can only be used with a character variable."
+                )
+            return (
+                f"sas_prxmatch(?, {source_sql})",
+                [sas_prx_literal(pattern_operand.value), *source_parameters],
+                source_metadata,
+                "numeric",
+            )
         raise WhereValidationError(
             f"Unsupported WHERE function: {expression.name}. "
-            "Supported functions are INDEX(), FIND(), UPCASE(), and LOWCASE()."
+            "Supported functions are INDEX(), FIND(), UPCASE(), LOWCASE(), "
+            "and PRXMATCH()."
         )
 
     def _compile(self, expression: Expression) -> tuple[str, list[object]]:

@@ -9,6 +9,7 @@ from dataclasses import replace
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import CompiledFilter
+from ..sqlite_access import connect_read_only
 from ..table_artifacts import write_artifact_bundle
 from ..temp_manager import TempManager
 from .configuration import build_rule_based_configuration
@@ -212,9 +213,7 @@ class RuleBasedEngine:
 
     @staticmethod
     def _connection(handle: DatasetHandle) -> sqlite3.Connection:
-        return sqlite3.connect(
-            handle.database_path.resolve().as_uri() + "?mode=ro", uri=True
-        )
+        return connect_read_only(handle.database_path)
 
     @staticmethod
     def _merge_levels(

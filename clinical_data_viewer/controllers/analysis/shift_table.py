@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -33,6 +32,7 @@ from ...shift_table.drilldown import (
     lookup_cell,
     lookup_header,
 )
+from ...sqlite_access import connect_read_only
 from ...ui.dataset_tab import DatasetTab
 from ...ui.sas_code_dialog import SasCodeDialog
 from ...ui.shell_preview_dialog import ShellPreviewDialog
@@ -243,8 +243,7 @@ class ShiftTableController(AnalysisModuleController):
             )
             return
         values: set[object] = set()
-        uri = tab.handle.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(tab.handle.database_path)) as connection:
             for variable in variables:
                 column = quote_identifier(variable.name)
                 rows = connection.execute(

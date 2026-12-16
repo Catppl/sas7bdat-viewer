@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThreadPool, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..codegen.sas.filter_renderer import sas_filter_expression
+from ..column_filters import combine_filters, compose_where_text
 from ..compare_engine import DatasetComparer, recommend_group_variables
 from ..controllers import AnalysisController, WorkspaceController
 from ..csv_exporter import CsvExporter
@@ -32,7 +34,7 @@ from ..data_store import DataStore
 from ..dataset_utils import is_analysis_dataset
 from ..domain import CacheProgress, DatasetHandle
 from ..excel_exporter import LARGE_EXPORT_BYTES, ExcelExporter, ExcelExportView
-from ..filter_engine import FilterEngine
+from ..filter_engine import CompiledFilter, FilterEngine
 from ..filter_history import FilterHistory
 from ..integrations.p21 import (
     P21HostController,
@@ -124,6 +126,7 @@ class MainWindow(QMainWindow):
         self.excel_exporter = ExcelExporter()
         self.pool = QThreadPool.globalInstance()
         self._workers: dict[QWidget, set[Worker]] = {}
+        self._filter_request_ids: dict[DatasetTab, int] = {}
         # Column re-decodes write to the same SQLite overlay.  Queue requests
         # per dataset so selecting several columns in succession cannot make
         # concurrent writers overwrite or lock one another.
@@ -225,6 +228,16 @@ class MainWindow(QMainWindow):
             style.standardIcon(QStyle.SP_FileDialogDetailedView), "Filter History", self
         )
         self.history_action.triggered.connect(self.show_history)
+        self.copy_sas_expression_action = QAction("Copy SAS WHERE Expression", self)
+        self.copy_sas_expression_action.triggered.connect(
+            lambda: self._copy_sas_where(statement=False)
+        )
+        self.copy_sas_statement_action = QAction("Copy SAS WHERE Statement", self)
+        self.copy_sas_statement_action.triggered.connect(
+            lambda: self._copy_sas_where(statement=True)
+        )
+        self.copy_viewer_where_action = QAction("Copy Viewer WHERE", self)
+        self.copy_viewer_where_action.triggered.connect(self._copy_viewer_where)
         self.close_tab_action = QAction("Close Dataset", self)
         self.close_tab_action.setShortcut(QKeySequence.Close)
         self.close_tab_action.triggered.connect(
@@ -345,6 +358,7 @@ class MainWindow(QMainWindow):
             self.p21_issue_explorer_action.triggered.connect(
                 self._launch_p21_issue_explorer
             )
+
     def _create_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
@@ -360,6 +374,10 @@ class MainWindow(QMainWindow):
         edit_menu = self.menuBar().addMenu("&Edit")
         edit_menu.addAction(self.clear_action)
         edit_menu.addAction(self.history_action)
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.copy_sas_expression_action)
+        edit_menu.addAction(self.copy_sas_statement_action)
+        edit_menu.addAction(self.copy_viewer_where_action)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.folder_action)
         view_menu.addAction(self.variables_action)
@@ -1879,6 +1897,7 @@ class MainWindow(QMainWindow):
         handle = tab.handle
 
         if encoding:
+
             def decode(worker: Worker):
                 self.reader.apply_column_encoding_override(
                     handle, variable, encoding, worker.report
@@ -1904,14 +1923,10 @@ class MainWindow(QMainWindow):
             return
 
         def clear(_worker: Worker):
-            self.reader.clear_column_encoding_override(
-                handle.database_path, variable
-            )
+            self.reader.clear_column_encoding_override(handle.database_path, variable)
 
         def completed(_result) -> None:
-            self._finish_column_encoding(
-                tab, handle, variable, encoding, failed=False
-            )
+            self._finish_column_encoding(tab, handle, variable, encoding, failed=False)
 
         def failed(message: str, details: str) -> None:
             self._finish_column_encoding(
@@ -2143,25 +2158,126 @@ class MainWindow(QMainWindow):
         )
 
     def _apply_filter(self, tab: DatasetTab, where_text: str) -> None:
-        if not tab.cache_complete or not tab.visible_columns:
+        if tab.materialized_where or not tab.cache_complete or not tab.visible_columns:
             return
-        if tab.column_filters and not tab.where_editor_is_dirty():
-            tab.reapply_current_filter(add_history=True)
-            self._refresh_status(tab)
-            return
+        preserve_column_filters = bool(
+            tab.column_filters
+            and where_text.strip()
+            and not tab.where_editor_is_dirty()
+        )
         try:
-            compiled = FilterEngine(tab.handle.metadata.variables).compile(where_text)
+            compiled = (
+                tab.compiled_filter
+                if preserve_column_filters
+                else FilterEngine(tab.handle.metadata.variables).compile(where_text)
+            )
         except ValueError as error:
             QMessageBox.warning(self, "Invalid WHERE Condition", str(error))
             return
-        tab.apply_filter(compiled, where_text, add_history=True)
-        self._refresh_status(tab)
+        candidate_text = (
+            tab.current_where_text() if preserve_column_filters else where_text
+        )
+        candidate_columns = dict(tab.column_filters) if preserve_column_filters else {}
+        self._submit_filter_candidate(
+            tab,
+            compiled,
+            candidate_text,
+            candidate_columns,
+            add_history=True,
+            manual_where_text=(
+                tab.applied_where if preserve_column_filters else where_text
+            ),
+            manual_filter=(
+                tab.where_compiled_filter if preserve_column_filters else compiled
+            ),
+        )
+
+    def _submit_filter_candidate(
+        self,
+        tab: DatasetTab,
+        compiled,
+        candidate_text: str,
+        candidate_columns: dict,
+        *,
+        add_history: bool,
+        manual_where_text: str | None = None,
+        manual_filter: CompiledFilter | None = None,
+    ) -> None:
+        request_id = self._filter_request_ids.get(tab, 0) + 1
+        self._filter_request_ids[tab] = request_id
+        generation = tab.generation
+        handle = tab.handle
+        sort = tab.model.sort_spec
+        display_encodings = dict(tab.display_encodings)
+        self.task_status.setText("Applying WHERE filter…")
+
+        def completed(page) -> None:
+            if (
+                self.tabs.indexOf(tab) < 0
+                or self._filter_request_ids.get(tab) != request_id
+                or tab.generation != generation
+            ):
+                return
+            tab.commit_filter_page(
+                compiled,
+                candidate_text,
+                page,
+                add_history=add_history,
+                column_filters=candidate_columns,
+                manual_where_text=manual_where_text,
+                manual_filter=manual_filter,
+            )
+            if tab.pending_history_text:
+                self.history.add(handle.source_path, tab.pending_history_text)
+                tab.pending_history_text = ""
+            self._refresh_status(tab)
+
+        def failed(message: str, details: str) -> None:
+            if (
+                self.tabs.indexOf(tab) < 0
+                or self._filter_request_ids.get(tab) != request_id
+            ):
+                return
+            self._show_error("Dataset Query Failed", message, details)
+
+        self._submit(
+            tab,
+            lambda _worker: self.store.query_page(
+                handle.database_path,
+                handle.metadata,
+                tuple(tab.visible_columns),
+                compiled,
+                sort,
+                0,
+                self.settings.page_size,
+                None,
+                display_encodings,
+            ),
+            completed,
+            failed,
+        )
+
+    def _copy_sas_where(self, *, statement: bool) -> None:
+        tab = self.current_dataset_tab()
+        if tab is None or tab.materialized_where:
+            return
+        ast = tab.committed_filter_ast()
+        if ast is None:
+            return
+        expression = sas_filter_expression(ast)
+        text = f"where {expression};" if statement else expression
+        QGuiApplication.clipboard().setText(text)
+
+    def _copy_viewer_where(self) -> None:
+        tab = self.current_dataset_tab()
+        if tab is None or tab.materialized_where:
+            return
+        QGuiApplication.clipboard().setText(tab.current_where_text())
 
     def _clear_filter(self, tab: DatasetTab) -> None:
-        if not tab.cache_complete:
+        if tab.materialized_where or not tab.cache_complete:
             return
-        tab.clear_filter()
-        self._refresh_status(tab)
+        self._apply_filter(tab, "")
 
     def clear_current_filter(self) -> None:
         tab = self.current_dataset_tab()
@@ -2241,10 +2357,40 @@ class MainWindow(QMainWindow):
                 self,
             )
             if dialog.exec():
-                if promoted_filter is not None:
-                    tab.apply_filter(promoted_filter, editor_text, add_history=False)
-                tab.set_column_filter(variable_name, dialog.result_spec)
-                self._refresh_status(tab)
+                candidate_columns = (
+                    {} if promoted_filter is not None else dict(tab.column_filters)
+                )
+                if dialog.result_spec is None:
+                    candidate_columns.pop(variable_name, None)
+                else:
+                    candidate_columns[variable_name] = dialog.result_spec
+                base_filter = (
+                    promoted_filter
+                    if promoted_filter is not None
+                    else tab.where_compiled_filter
+                )
+                candidate_filter = combine_filters(
+                    base_filter,
+                    candidate_columns,
+                    tab.handle.metadata.variables,
+                )
+                manual_text = (
+                    editor_text if promoted_filter is not None else tab.applied_where
+                )
+                candidate_text = compose_where_text(
+                    manual_text,
+                    candidate_columns,
+                    tab.handle.metadata.variables,
+                )
+                self._submit_filter_candidate(
+                    tab,
+                    candidate_filter,
+                    candidate_text,
+                    candidate_columns,
+                    add_history=True,
+                    manual_where_text=manual_text,
+                    manual_filter=base_filter,
+                )
 
         self._submit(
             tab,
@@ -2881,6 +3027,7 @@ class MainWindow(QMainWindow):
 
     def _sync_dataset_actions(self, tab: DatasetTab | None) -> None:
         enabled = tab is not None
+        materialized_where = bool(getattr(tab, "materialized_where", False))
         self.reload_action.setEnabled(
             enabled
             and is_analysis_dataset(tab.handle)
@@ -2894,7 +3041,21 @@ class MainWindow(QMainWindow):
         self.export_metadata_action.setEnabled(
             enabled and bool(tab.handle.metadata.variables)
         )
-        self.clear_action.setEnabled(enabled and tab.cache_complete)
+        self.clear_action.setEnabled(
+            enabled and tab.cache_complete and not materialized_where
+        )
+        committed_filter_ast = getattr(tab, "committed_filter_ast", None)
+        copy_enabled = (
+            enabled
+            and not materialized_where
+            and callable(committed_filter_ast)
+            and bool(committed_filter_ast())
+        )
+        self.copy_sas_expression_action.setEnabled(copy_enabled)
+        self.copy_sas_statement_action.setEnabled(copy_enabled)
+        self.copy_viewer_where_action.setEnabled(
+            enabled and not materialized_where and bool(tab.current_where_text())
+        )
         self.close_tab_action.setEnabled(self.tabs.count() > 0)
         self.open_categorical_long_action.setEnabled(
             tab is not None and tab.handle.kind == "categorical"

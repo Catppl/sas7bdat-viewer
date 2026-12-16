@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from ..domain import DatasetHandle, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..statistics import calculate_value_statistics
 from ..temp_manager import TempManager
 from .configuration import write_baseline_characteristics_configuration
@@ -112,8 +113,7 @@ class BaselineCharacteristicsEngine:
         where, parameters = self._population_where(config)
         if population is None and not where:
             where, parameters = self._where(config)
-        uri = population_source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(population_source.database_path)) as connection:
             rows = connection.execute(
                 f"SELECT DISTINCT {quote_identifier(treatment.name)} "
                 f"FROM dataset{where}"
@@ -151,8 +151,7 @@ class BaselineCharacteristicsEngine:
             # Backward-compatible fallback: when no independent population
             # dataset is selected, Population N follows the analysis filter.
             population_where, population_parameters = where, parameters
-        uri = source.database_path.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
+        with closing(connect_read_only(source.database_path)) as connection:
             missing_subjects = connection.execute(
                 f"SELECT count(*) FROM dataset{where}"
                 + (" AND " if where else " WHERE ")
@@ -180,12 +179,8 @@ class BaselineCharacteristicsEngine:
                 population_treatment = population_fields[
                     population_treatment_name.casefold()
                 ]
-                population_uri = (
-                    population_source.database_path.resolve().as_uri()
-                    + "?mode=ro"
-                )
                 with closing(
-                    sqlite3.connect(population_uri, uri=True)
+                    connect_read_only(population_source.database_path)
                 ) as population_connection:
                     population_treatment_column = quote_identifier(
                         population_treatment.name
@@ -230,12 +225,8 @@ class BaselineCharacteristicsEngine:
                             )
                         )
             else:
-                population_uri = (
-                    population_source.database_path.resolve().as_uri()
-                    + "?mode=ro"
-                )
                 with closing(
-                    sqlite3.connect(population_uri, uri=True)
+                    connect_read_only(population_source.database_path)
                 ) as population_connection:
                     header_n = int(
                         population_connection.execute(
@@ -243,7 +234,14 @@ class BaselineCharacteristicsEngine:
                             population_parameters,
                         ).fetchone()[0]
                     )
-                groups = [(None, "VALUE", f"{config.header_label}\n(N={header_n:,})", header_n)]
+                groups = [
+                    (
+                        None,
+                        "VALUE",
+                        f"{config.header_label}\n(N={header_n:,})",
+                        header_n,
+                    )
+                ]
 
         directory = self.temp_manager.create_dataset_directory()
         writer = BaselineCharacteristicsResultWriter(
@@ -253,7 +251,7 @@ class BaselineCharacteristicsEngine:
             tuple((column, label, count) for _value, column, label, count in groups),
         )
         try:
-            with closing(sqlite3.connect(uri, uri=True)) as connection:
+            with closing(connect_read_only(source.database_path)) as connection:
                 for item_order, item in enumerate(config.items, start=1):
                     notify(
                         f"Calculating Baseline Characteristics… item {item_order}/{len(config.items)}: {item.variable}"
@@ -320,8 +318,13 @@ class BaselineCharacteristicsEngine:
         )
         where, parameters = self._where(config)
         base_where = where.removeprefix(" WHERE ")
-        custom_ranks = {_custom_key(value, variable): index for index, value in enumerate(item.level_order)}
-        level_labels = {_custom_key(value, variable): label for value, label in item.level_labels}
+        custom_ranks = {
+            _custom_key(value, variable): index
+            for index, value in enumerate(item.level_order)
+        }
+        level_labels = {
+            _custom_key(value, variable): label for value, label in item.level_labels
+        }
         group_data: dict[str, dict[object, tuple[int, int]]] = {}
         include_missing = item.include_missing_level or any(
             value is None for value in item.level_order
@@ -350,7 +353,9 @@ class BaselineCharacteristicsEngine:
                 tuple(params),
             ).fetchall()
             group_data[column] = {
-                (None if variable.kind == "character" and row[0] == "" else row[0]): int(row[1])
+                (
+                    None if variable.kind == "character" and row[0] == "" else row[0]
+                ): int(row[1])
                 for row in rows
             }
             for value, _count in rows:
@@ -372,15 +377,24 @@ class BaselineCharacteristicsEngine:
             first_denominator = None
             for treatment_value, column, _column_label, group_n in groups:
                 numerator = group_data[column].get(value, 0)
-                display_values[column] = _format_percent(numerator, group_n, item.percent_digits)
-                first_numerator = numerator if first_numerator is None else first_numerator
-                first_denominator = group_n if first_denominator is None else first_denominator
+                display_values[column] = _format_percent(
+                    numerator, group_n, item.percent_digits
+                )
+                first_numerator = (
+                    numerator if first_numerator is None else first_numerator
+                )
+                first_denominator = (
+                    group_n if first_denominator is None else first_denominator
+                )
             writer.add_row(
                 item_order=item_order,
                 item_kind="categorical",
                 variable=variable.name,
                 item_label=label,
-                row_label=INDENT + level_labels.get(_custom_key(value, variable), _display_level(value, variable)),
+                row_label=INDENT
+                + level_labels.get(
+                    _custom_key(value, variable), _display_level(value, variable)
+                ),
                 display_values=display_values,
                 level_json=json.dumps(value, ensure_ascii=False),
                 numerator=first_numerator,
@@ -444,7 +458,9 @@ class BaselineCharacteristicsEngine:
             values = [float(value) for value, _subject in rows if value is not None]
             subjects = {_subject for value, _subject in rows if value is not None}
             group_stats[column] = (
-                calculate_value_statistics(values, group_n, len(subjects), 0.95, set(item.statistics)),
+                calculate_value_statistics(
+                    values, group_n, len(subjects), 0.95, set(item.statistics)
+                ),
                 group_n,
             )
 
@@ -492,7 +508,9 @@ class BaselineCharacteristicsEngine:
                 display_values=display_values,
                 statistic_key=statistic_key,
                 raw_value_1=first_raw_values[0] if first_raw_values else None,
-                raw_value_2=first_raw_values[1] if first_raw_values and len(first_raw_values) > 1 else None,
+                raw_value_2=first_raw_values[1]
+                if first_raw_values and len(first_raw_values) > 1
+                else None,
                 numerator=int(group_stats[groups[0][1]][0].get("n") or 0),
                 denominator=groups[0][3],
                 drilldown=True,

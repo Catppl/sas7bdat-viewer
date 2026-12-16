@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 
 
@@ -152,9 +153,7 @@ class ProcMeansVerticalLongResultBuilder:
     def run(self, result: DatasetHandle, source: DatasetHandle) -> DatasetHandle:
         directory = self.temp_manager.create_dataset_directory()
         database = directory / "dataset.sqlite"
-        with sqlite3.connect(
-            result.database_path.resolve().as_uri() + "?mode=ro", uri=True
-        ) as connection:
+        with connect_read_only(result.database_path) as connection:
             columns = [
                 row[1]
                 for row in connection.execute(

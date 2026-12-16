@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import CompiledFilter, quote_identifier
+from ..sqlite_access import connect_read_only
 
 SNAPSHOT_DATABASE_NAME = "rule_based_execution_snapshot.sqlite"
 SNAPSHOT_SCHEMA = "rule_based_execution_snapshot"
@@ -98,8 +99,7 @@ def freeze_execution_snapshot(
                 "CREATE INDEX idx_rule_based_snapshot_variable_row "
                 "ON display_encoding_overrides(variable, _source_row)"
             )
-            source_uri = source.database_path.resolve().as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(source_uri, uri=True)) as source_connection:
+            with closing(connect_read_only(source.database_path)) as source_connection:
                 table_exists = source_connection.execute(
                     "SELECT 1 FROM sqlite_master WHERE type = 'table' "
                     "AND name = 'display_encoding_overrides'"

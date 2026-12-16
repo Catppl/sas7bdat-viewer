@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 
 
@@ -555,11 +556,7 @@ class ShiftTableLongResultBuilder:
             columns = ", ".join(
                 quote_identifier(variable.name) for variable in variables
             )
-            with closing(
-                sqlite3.connect(
-                    result.database_path.resolve().as_uri() + "?mode=ro", uri=True
-                )
-            ) as connection:
+            with closing(connect_read_only(result.database_path)) as connection:
                 rows = connection.execute(
                     "SELECT row_order, "
                     + columns

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -10,6 +9,7 @@ from pathlib import Path
 from .data_store import DataStore
 from .domain import DatasetMetadata
 from .filter_engine import CompiledFilter, quote_identifier
+from .sqlite_access import connect_read_only
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,8 +153,7 @@ def calculate_statistics(
         if effective_filter.sql
         else nonmissing
     )
-    uri = database_path.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
+    with closing(connect_read_only(database_path)) as connection:
         filtered_rows = int(
             connection.execute(
                 f"SELECT count(*) FROM dataset{where}", effective_filter.parameters

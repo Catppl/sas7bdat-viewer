@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import CompiledFilter, quote_identifier
+from ..sqlite_access import connect_read_only
 
 SNAPSHOT_DATABASE_NAME = "execution_snapshot.sqlite"
 SNAPSHOT_SCHEMA = "execution_snapshot"
@@ -59,11 +60,7 @@ def freeze_execution_snapshot(
     )
     overlay_path = result_directory / filename if normalized else None
     if overlay_path is not None:
-        with closing(
-            sqlite3.connect(
-                source.database_path.resolve().as_uri() + "?mode=ro", uri=True
-            )
-        ) as source_connection:
+        with closing(connect_read_only(source.database_path)) as source_connection:
             table_exists = source_connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' "
                 "AND name = 'display_encoding_overrides'"

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain import DatasetHandle, DatasetMetadata, VariableMetadata
 from ..filter_engine import quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .models import RuleBasedConfig, RuleBasedRow
 
@@ -233,11 +234,7 @@ class RuleBasedLongResultBuilder:
                 + definitions
                 + ")"
             )
-            with closing(
-                sqlite3.connect(
-                    result.database_path.resolve().as_uri() + "?mode=ro", uri=True
-                )
-            ) as connection:
+            with closing(connect_read_only(result.database_path)) as connection:
                 rows = connection.execute(
                     "SELECT row_id, item, filter_text, indent, treatment_json, freq, denom, pct, "
                     "dataset_filter, denominator_type, count_type, count_variable "

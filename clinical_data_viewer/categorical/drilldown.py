@@ -6,6 +6,7 @@ from contextlib import closing
 
 from ..domain import DatasetHandle, DatasetMetadata
 from ..filter_engine import CompiledFilter, quote_identifier
+from ..sqlite_access import connect_read_only
 from ..temp_manager import TempManager
 from .models import CategoricalConfig
 
@@ -122,14 +123,13 @@ class CategoricalQueryBuilder:
                 + definitions
                 + ")"
             )
-            source_uri = source.database_path.resolve().as_uri() + "?mode=ro"
             row_count = 0
             insert = (
                 "INSERT INTO dataset VALUES ("
                 + ", ".join("?" for _ in range(len(variables) + 1))
                 + ")"
             )
-            with closing(sqlite3.connect(source_uri, uri=True)) as input_connection:
+            with closing(connect_read_only(source.database_path)) as input_connection:
                 if execution_snapshot is not None:
                     execution_snapshot.validate_source(source)
                     execution_snapshot.attach(input_connection)
