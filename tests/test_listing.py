@@ -16,6 +16,12 @@ from clinical_data_viewer.listing import (
     ListingEngine,
     ListingMergeAdsl,
 )
+from clinical_data_viewer.prx_compat import (
+    PrxMatchTimeoutError,
+    RegexQueryContext,
+    bind_regex_query_context,
+    regex_error_boundary,
+)
 from clinical_data_viewer.temp_manager import TempManager
 
 
@@ -52,6 +58,24 @@ def handle(root: Path, name: str, variables, rows) -> DatasetHandle:
 
 
 class ListingEngineTests(unittest.TestCase):
+    def test_regex_filter_inherits_worker_query_context_on_result_connection(self):
+        variables = (VariableMetadata("TERM"),)
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            source = handle(root, "adae", variables, (("pain",),))
+            config = ListingConfig(
+                (ListingColumn("TERM", "TERM"),),
+                FilterEngine(variables).compile("TERM RE 'pain'"),
+                "TERM RE 'pain'",
+            )
+            context = RegexQueryContext(deadline_monotonic=0.0)
+            with (
+                self.assertRaises(PrxMatchTimeoutError),
+                bind_regex_query_context(context),
+                regex_error_boundary(context),
+            ):
+                ListingEngine(TempManager(root / "temp")).run(source, config)
+
     def test_visible_character_hidden_numeric_sort_and_json(self):
         variables = (
             VariableMetadata("USUBJID", "Subject", "character", 20),

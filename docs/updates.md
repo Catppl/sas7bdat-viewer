@@ -1306,3 +1306,24 @@ external SAS, Windows, and large-cache validation remain pending.
 * Real SAS differential execution, corrected unsupported-case CSV, Windows
   packaging/boot, and representative clinical-cache performance remain
   external validation items.
+
+## [2026-12-16 undefined model high] Cover Listing result-connection regex path
+
+### Updated
+
+* Result connections opened by `connect_result_database()` now inherit the
+  Worker regex context without installing a progress handler for ordinary
+  result writes.
+* Added a Listing regression proving a PRXMATCH filter on the result connection
+  surfaces the typed timeout rather than bypassing the operation context.
+* Updated the plan and decision boundary to include source and result SQLite
+  consumers.
+
+### Status
+
+* Focused regex/SQLite/Listing/Worker tests: **42 passed**.
+* Full Viewer regression: **644 passed, 2 skipped**.
+* Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+* Real SAS differential execution, corrected unsupported-case CSV, Windows
+  packaging/boot, and representative clinical-cache performance remain
+  external validation items.

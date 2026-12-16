@@ -40,7 +40,11 @@ def connect_result_database(path: Path) -> sqlite3.Connection:
         )
     try:
         connection = sqlite3.connect(database_uri(path, mode="rwc"), uri=True)
-        register_sqlite_prxmatch(connection)
+        register_sqlite_prxmatch(
+            connection,
+            context=current_regex_query_context(),
+            install_progress=False,
+        )
         return connection
     except sqlite3.Error as error:
         raise sqlite3.OperationalError(
@@ -52,7 +56,11 @@ def connect_attachment_workspace() -> sqlite3.Connection:
     """Create a URI-enabled in-memory connection suitable for ATTACH."""
 
     connection = sqlite3.connect("file::memory:?cache=private", uri=True)
-    register_sqlite_prxmatch(connection)
+    register_sqlite_prxmatch(
+        connection,
+        context=current_regex_query_context(),
+        install_progress=False,
+    )
     return connection
 
 

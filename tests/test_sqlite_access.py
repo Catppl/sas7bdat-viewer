@@ -165,6 +165,25 @@ class SqliteAccessTests(unittest.TestCase):
             finally:
                 connection.close()
 
+    def test_result_connection_inherits_bound_regex_deadline(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            context = RegexQueryContext(deadline_monotonic=0.0)
+            with bind_regex_query_context(context):
+                connection = connect_result_database(Path(temporary) / "result.sqlite")
+            try:
+                connection.execute("CREATE TABLE dataset (value TEXT)")
+                connection.execute("INSERT INTO dataset VALUES ('A PAIN')")
+                with (
+                    self.assertRaises(PrxMatchTimeoutError),
+                    regex_error_boundary(context),
+                ):
+                    connection.execute(
+                        "SELECT sas_prxmatch(?, value) FROM dataset",
+                        ("/pain/i",),
+                    ).fetchone()
+            finally:
+                connection.close()
+
 
 if __name__ == "__main__":
     unittest.main()
