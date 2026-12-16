@@ -1206,6 +1206,18 @@ external SAS, Windows, and large-cache validation remain pending.
 * Production implementation is present; no additional production code was
   changed in this verification step.
 
+## [2026-12-16 undefined model high] Protect regex packaging dependency
+
+### Updated
+
+* Extended `tests/test_packaging.py` to assert both the runtime `regex`
+  requirement and the PyInstaller `collect_all("regex")` hook remain present.
+
+### Status
+
+* Packaging configuration tests: **7 passed**.
+* Ruff, format check, compileall, and `git diff --check`: **passed**.
+
 ## [2026-12-16 undefined model high] Harden SAS validator empty-field parsing
 
 ### Updated
