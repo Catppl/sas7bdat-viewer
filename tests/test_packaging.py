@@ -16,6 +16,7 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("clinical_data_viewer/codegen/sas/templates", spec)
         self.assertIn("clinical_data_viewer/codegen/r/templates", spec)
         self.assertIn('collect_all("pandas")', spec)
+        self.assertIn('collect_all("regex")', spec)
 
     def test_windows_build_script_is_base_p21_only(self) -> None:
         script = (self.root / "scripts" / "build_windows.ps1").read_text(
@@ -100,6 +101,10 @@ class PackagingConfigurationTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("-r requirements.txt", requirements)
+        runtime_requirements = (self.root / "requirements.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("regex>=2024.11.6,<2027", runtime_requirements)
 
 
 if __name__ == "__main__":
