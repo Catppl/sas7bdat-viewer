@@ -34,6 +34,7 @@ libname prxout "&output_dir";
 %let sas_release = %superq(sysvlong4);
 %let sas_encoding = %superq(sysencoding);
 %let sas_host = %superq(sysscpl);
+%let prx_profile_version = V1;
 
 /* SYSVLONG4 contains the maintenance marker (for example, M8).  Extract it
    without assuming a fixed number of digits in the maintenance level. */
@@ -270,8 +271,10 @@ data work.prx_unsupported_results;
 run;
 
 data work.prx_results;
-  length sas_version sas_release sas_maintenance session_encoding host $96;
+  length profile_version $8
+    sas_version sas_release sas_maintenance session_encoding host $96;
   set work.prx_valid_results work.prx_unsupported_results;
+  profile_version = "&prx_profile_version";
   sas_version = "&sas_version";
   sas_release = "&sas_release";
   sas_maintenance = "&sas_maintenance";

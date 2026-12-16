@@ -695,3 +695,16 @@ fields because the target SAS environment does not provide `LENGTHB`. This is
 limited to the validation program and does not change production WHERE or
 regex behavior.
 
+## SAS PRXMATCH result profile key — 2026-12-16 luna5.6 high
+
+The standalone SAS validator now emits `profile_version=V1` in
+`sas_prxmatch_results.csv`. This makes the uploaded SAS result conform to the
+stable comparison key `(case_id, source_row_id, profile_version)` used by the
+independent comparator. Existing output files must be regenerated after this
+change; the program does not modify previously uploaded CSV files.
+
+The uploaded synthetic CSV was subsequently normalized in-repository by
+prepending the fixed `profile_version=V1` value to its header and every data
+row. This is a mechanical evidence-file correction; it does not change the
+SAS-calculated fields.
+

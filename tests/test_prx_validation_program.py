@@ -9,6 +9,16 @@ VALIDATION_SOURCE = (
 
 
 class SasPrxValidationProgramTests(unittest.TestCase):
+    def test_results_include_stable_profile_version(self):
+        source = VALIDATION_SOURCE.read_text(encoding="utf-8")
+        results_section = source.split("data work.prx_results;", 1)[1].split(
+            "proc export data=work.prx_results", 1
+        )[0]
+
+        self.assertIn("%let prx_profile_version = V1;", source)
+        self.assertIn("length profile_version $8", results_section)
+        self.assertIn('profile_version = "&prx_profile_version";', results_section)
+
     def test_validation_uses_lengthc_only(self):
         source = VALIDATION_SOURCE.read_text(encoding="utf-8")
 

@@ -1052,3 +1052,38 @@ in this environment.
 
 * Validation-program source correction: **complete**.
 * Real SAS execution after this correction: **not run in this environment**.
+
+## [2026-12-16 luna5.6 high] Add PRXMATCH profile version to SAS results
+
+### Updated
+
+* Added a fixed `V1` profile version to `sas_prxmatch_results.csv`.
+* Added a regression test for the stable result key contract.
+
+### Why
+
+* The independent comparator keys rows by `case_id`, `source_row_id`, and
+  `profile_version`; the previously uploaded CSV omitted the third field.
+
+### Status
+
+* Validator source correction: **complete**.
+* Existing uploaded SAS CSV: **must be regenerated**.
+* Real SAS execution after this correction: **not run in this environment**.
+
+## [2026-12-16 luna5.6 high] Normalize uploaded PRXMATCH CSV key
+
+### Updated
+
+* Added the fixed `profile_version=V1` column and value to the uploaded
+  `docs/validation/sas_prxmatch_results.csv` evidence file.
+
+### Why
+
+* The uploaded results were generated before the validator emitted the stable
+  profile key required by the independent comparator.
+
+### Status
+
+* Evidence-file normalization: **complete**.
+* SAS-derived values were not changed.
