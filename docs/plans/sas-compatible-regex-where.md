@@ -1433,3 +1433,6 @@ the bounded per-match timeout but do not yet receive a worker-owned
 operation-level cancellation budget. That boundary is documented rather than
 treated as complete query-context coverage.
 
+This section supersedes the narrower export/analysis wording in Section 22;
+that earlier entry remains as historical implementation evidence.
+

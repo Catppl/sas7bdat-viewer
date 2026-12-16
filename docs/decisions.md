@@ -795,3 +795,7 @@ export, and Excel estimate/export. Existing non-regex call signatures remain
 compatible. Builder engines outside these paths still rely on per-match bounds
 until an operation-specific cancellation budget is added and tested.
 
+This entry supersedes the earlier narrower statement that export and analysis
+paths had no operation-level context; the remaining exception is the Builder
+engine boundary described above.
+
