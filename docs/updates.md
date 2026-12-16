@@ -1338,8 +1338,8 @@ external SAS, Windows, and large-cache validation remain pending.
 
 ### Status
 
-* Focused regex/SQLite/Listing/Worker tests: **42 passed**.
-* Full Viewer regression: **644 passed, 2 skipped**.
+* Focused regex/SQLite/Listing/Worker tests: **43 passed**.
+* Full Viewer regression: **645 passed, 2 skipped**.
 * Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
 * Real SAS differential execution, corrected unsupported-case CSV, Windows
   packaging/boot, and representative clinical-cache performance remain

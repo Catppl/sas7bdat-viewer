@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from clinical_data_viewer.codegen.sas.filter_renderer import sas_filter_expression
 from clinical_data_viewer.data_store import DataStore
@@ -113,6 +115,29 @@ class PrxCompatibilityTests(unittest.TestCase):
         pattern = parse_viewer_pattern(r"(a+)+$")
         with self.assertRaises(PrxMatchTimeoutError):
             prxmatch_position(pattern, "a" * 100_000 + "!", timeout=0.0001)
+
+    def test_query_context_checks_deadline_after_match(self) -> None:
+        pattern = parse_prx_literal(r"/pain/")
+        context = RegexQueryContext.with_timeout(1.0)
+
+        class Match:
+            def start(self):
+                return 0
+
+        class Compiled:
+            def search(self, _value, *, timeout):
+                self.assert_timeout = timeout
+                context.deadline_monotonic = time.monotonic() - 1
+                return Match()
+
+        with (
+            patch(
+                "clinical_data_viewer.prx_compat._compile_pattern",
+                return_value=Compiled(),
+            ),
+            self.assertRaises(PrxMatchTimeoutError),
+        ):
+            prxmatch_position(pattern, "pain", context=context)
 
     def test_query_context_cancellation_is_typed(self) -> None:
         context = RegexQueryContext(cancellation=lambda: True)
