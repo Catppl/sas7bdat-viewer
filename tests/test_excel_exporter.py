@@ -17,6 +17,7 @@ from clinical_data_viewer.domain import (
 )
 from clinical_data_viewer.excel_exporter import ExcelExporter, ExcelExportView
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.prx_compat import PrxMatchTimeoutError, RegexQueryContext
 
 NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
@@ -99,6 +100,23 @@ class ExcelExporterTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_excel_regex_query_deadline_is_not_silent_zero_rows(self) -> None:
+        import time
+
+        compiled = FilterEngine(self.view.handle.metadata.variables).compile(
+            "GROUP RE 'Y'"
+        )
+        timed_out = ExcelExportView(
+            self.view.handle,
+            self.view.columns,
+            compiled,
+            self.view.sort,
+            self.view.applied_filter_text,
+        )
+        context = RegexQueryContext(deadline_monotonic=time.monotonic() - 1)
+        with self.assertRaises(PrxMatchTimeoutError):
+            ExcelExporter().estimate_bytes(timed_out, context)
 
     def test_three_sheets_filtered_sorted_columns_dates_and_highlights(self) -> None:
         exporter = ExcelExporter()

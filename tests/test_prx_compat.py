@@ -166,6 +166,48 @@ class PrxCompatibilityTests(unittest.TestCase):
                     regex_context=context,
                 )
 
+    def test_datastore_non_page_queries_map_query_deadline(self) -> None:
+        import time
+
+        from clinical_data_viewer.domain import DatasetMetadata
+
+        metadata = (VariableMetadata("AETERM", kind="character", length=20),)
+        dataset_metadata = DatasetMetadata("AE", variables=metadata, row_count=1)
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "dataset.sqlite"
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    'CREATE TABLE dataset (_source_row INTEGER PRIMARY KEY, "AETERM" TEXT)'
+                )
+                connection.execute("INSERT INTO dataset VALUES (1, 'pain')")
+                connection.commit()
+            finally:
+                connection.close()
+            compiled = FilterEngine(metadata).compile("AETERM RE 'pain'")
+            for operation in (
+                lambda context: DataStore().find_text(
+                    database,
+                    dataset_metadata,
+                    ["AETERM"],
+                    compiled,
+                    SortSpec("AETERM"),
+                    "pain",
+                    0,
+                    regex_context=context,
+                ),
+                lambda context: DataStore().distinct_values(
+                    database,
+                    dataset_metadata,
+                    "AETERM",
+                    compiled,
+                    regex_context=context,
+                ),
+            ):
+                context = RegexQueryContext(deadline_monotonic=time.monotonic() - 1)
+                with self.assertRaises(PrxMatchTimeoutError):
+                    operation(context)
+
     def test_datastore_applies_display_encoding_overlay_inside_prxmatch(self) -> None:
         metadata = (VariableMetadata("AETERM", kind="character", length=200),)
         from clinical_data_viewer.domain import DatasetMetadata

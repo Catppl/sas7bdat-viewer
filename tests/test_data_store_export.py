@@ -16,6 +16,10 @@ from clinical_data_viewer.domain import (
     VariableMetadata,
 )
 from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.prx_compat import (
+    PrxMatchTimeoutError,
+    RegexQueryContext,
+)
 
 
 class DataStoreExportTests(unittest.TestCase):
@@ -267,6 +271,26 @@ class DataStoreExportTests(unittest.TestCase):
         self.assertEqual(
             rows, [["USUBJID", "AGE"], ["101-004", "60.0"], ["101-001", "45.0"]]
         )
+
+    def test_csv_regex_query_deadline_is_not_silent_zero_rows(self) -> None:
+        import time
+
+        source = self.root / "adae.sas7bdat"
+        source.write_bytes(b"fixture")
+        handle = DatasetHandle(source, source, self.database, self.metadata)
+        destination = self.root / "timed-out.csv"
+        compiled = FilterEngine(self.metadata.variables).compile("AESER RE 'Y'")
+        context = RegexQueryContext(deadline_monotonic=time.monotonic() - 1)
+        with self.assertRaises(PrxMatchTimeoutError):
+            CsvExporter().export(
+                handle,
+                destination,
+                ["USUBJID", "AESER"],
+                compiled,
+                None,
+                regex_context=context,
+            )
+        self.assertFalse(destination.exists())
 
     def test_export_includes_manual_highlight_marker_when_present(self) -> None:
         source = self.root / "adae.sas7bdat"

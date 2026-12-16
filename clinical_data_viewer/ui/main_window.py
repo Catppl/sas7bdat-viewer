@@ -102,6 +102,17 @@ class MergeResultContext:
 
 
 class MainWindow(QMainWindow):
+    @staticmethod
+    def _regex_context_for_worker(
+        worker: Worker, compiled: CompiledFilter
+    ) -> RegexQueryContext | None:
+        if "sas_prxmatch(" not in compiled.sql.casefold():
+            return None
+        return RegexQueryContext.with_timeout(
+            DEFAULT_QUERY_TIMEOUT_SECONDS,
+            cancellation=lambda: worker.cancelled,
+        )
+
     def __init__(
         self,
         settings: AppSettings,
@@ -1820,7 +1831,7 @@ class MainWindow(QMainWindow):
             None if offset == 0 and tab.recount_next else tab.model.filtered_count
         )
 
-        def query(_worker: Worker):
+        def query(worker: Worker):
             return self.store.query_page(
                 handle.database_path,
                 handle.metadata,
@@ -1831,6 +1842,7 @@ class MainWindow(QMainWindow):
                 limit,
                 known_count,
                 tab.display_encodings,
+                regex_context=self._regex_context_for_worker(worker, compiled),
             )
 
         def completed(page) -> None:
@@ -2005,7 +2017,7 @@ class MainWindow(QMainWindow):
 
         self._submit(
             tab,
-            lambda _worker: self.store.find_text(
+            lambda worker: self.store.find_text(
                 handle.database_path,
                 handle.metadata,
                 columns,
@@ -2015,6 +2027,7 @@ class MainWindow(QMainWindow):
                 start_row,
                 forward=forward,
                 display_encodings=tab.display_encodings,
+                regex_context=self._regex_context_for_worker(worker, compiled),
             ),
             completed,
             lambda message, details: self._show_error("Find Failed", message, details),
@@ -2078,13 +2091,16 @@ class MainWindow(QMainWindow):
 
         self._submit(
             compare_tab,
-            lambda _worker: self.store.compare_navigation_target(
+            lambda worker: self.store.compare_navigation_target(
                 compare_tab.handle.database_path,
                 compare_tab.handle.metadata,
                 compare_tab.compiled_filter,
                 compare_tab.model.sort_spec,
                 view_row,
                 compare_tab.display_encodings,
+                regex_context=self._regex_context_for_worker(
+                    worker, compare_tab.compiled_filter
+                ),
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2144,13 +2160,14 @@ class MainWindow(QMainWindow):
 
         self._submit(
             source_tab,
-            lambda _worker: self.store.source_row_view_index(
+            lambda worker: self.store.source_row_view_index(
                 source_tab.handle.database_path,
                 source_tab.handle.metadata,
                 compiled,
                 sort,
                 source_row,
                 source_tab.display_encodings,
+                regex_context=self._regex_context_for_worker(worker, compiled),
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2407,12 +2424,13 @@ class MainWindow(QMainWindow):
 
         self._submit(
             tab,
-            lambda _worker: self.store.distinct_values(
+            lambda worker: self.store.distinct_values(
                 tab.handle.database_path,
                 tab.handle.metadata,
                 variable_name,
                 context_filter,
                 display_encodings=tab.display_encodings,
+                regex_context=self._regex_context_for_worker(worker, context_filter),
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2569,13 +2587,14 @@ class MainWindow(QMainWindow):
 
         self._submit(
             tab,
-            lambda _worker: calculate_statistics(
+            lambda worker: calculate_statistics(
                 tab.handle.database_path,
                 tab.handle.metadata,
                 variable_name,
                 compiled,
                 confidence,
                 tab.display_encodings,
+                self._regex_context_for_worker(worker, compiled),
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2626,13 +2645,14 @@ class MainWindow(QMainWindow):
 
         self._submit(
             tab,
-            lambda _worker: self.store.compare_view_rows(
+            lambda worker: self.store.compare_view_rows(
                 tab.handle.database_path,
                 tab.handle.metadata,
                 compiled,
                 sort,
                 rows,
                 tab.display_encodings,
+                regex_context=self._regex_context_for_worker(worker, compiled),
             ),
             completed,
             lambda message, details: self._show_error(
@@ -2791,9 +2811,9 @@ class MainWindow(QMainWindow):
                 self, "Export Complete", f"Exported {row_count:,} rows to:\n{path}"
             )
 
-        self._submit(
-            tab,
-            lambda worker: self.exporter.export(
+        def export(worker: Worker) -> int:
+            context = self._regex_context_for_worker(worker, compiled)
+            arguments = (
                 handle,
                 path,
                 columns,
@@ -2802,7 +2822,14 @@ class MainWindow(QMainWindow):
                 worker.report,
                 tab.manual_highlights_for_export(),
                 tab.display_encodings,
-            ),
+            )
+            if context is None:
+                return self.exporter.export(*arguments)
+            return self.exporter.export(*arguments, regex_context=context)
+
+        self._submit(
+            tab,
+            export,
             completed,
             lambda message, details: self._show_error(
                 "CSV Export Failed", message, details
@@ -2861,19 +2888,28 @@ class MainWindow(QMainWindow):
                     self, "Export Complete", f"Exported {count:,} rows to:\n{path}"
                 )
 
+            def export(worker: Worker) -> int:
+                context = self._regex_context_for_worker(worker, view.compiled_filter)
+                if context is None:
+                    return self.excel_exporter.export(view, path, worker.report)
+                return self.excel_exporter.export(
+                    view, path, worker.report, regex_context=context
+                )
+
             self._submit(
                 tab,
-                lambda worker: self.excel_exporter.export(view, path, worker.report),
+                export,
                 completed,
                 failed,
             )
 
-        self._submit(
-            tab,
-            lambda _worker: self.excel_exporter.estimate_bytes(view),
-            estimated,
-            failed,
-        )
+        def estimate(worker: Worker):
+            context = self._regex_context_for_worker(worker, view.compiled_filter)
+            if context is None:
+                return self.excel_exporter.estimate_bytes(view)
+            return self.excel_exporter.estimate_bytes(view, regex_context=context)
+
+        self._submit(tab, estimate, estimated, failed)
 
     def export_metadata_current(self) -> None:
         tab = self.current_dataset_tab()

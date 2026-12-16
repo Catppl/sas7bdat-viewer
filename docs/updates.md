@@ -1218,6 +1218,24 @@ external SAS, Windows, and large-cache validation remain pending.
 * Packaging configuration tests: **7 passed**.
 * Ruff, format check, compileall, and `git diff --check`: **passed**.
 
+## [2026-12-16 undefined model high] Extend query-context coverage beyond candidate Apply
+
+### Updated
+
+* Added per-operation RegexQueryContext handling to DataStore navigation,
+  Find, distinct values, row comparison, and statistics paths.
+* Added worker deadline/cancellation propagation to CSV export and Excel
+  estimate/export while preserving old non-regex call signatures.
+* Added regression coverage proving expired contexts surface typed timeout
+  errors instead of producing silent zero-row exports or lookups.
+
+### Status
+
+* Focused regex/export/UI tests: **51 passed**.
+* Full Viewer unittest suite: **640 passed, 2 skipped**.
+* Builder engines outside these paths still have per-match bounds but no
+  shared worker-owned operation budget; this remains an explicit boundary.
+
 ## [2026-12-16 undefined model high] Harden SAS validator empty-field parsing
 
 ### Updated

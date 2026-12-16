@@ -18,6 +18,11 @@ import xlsxwriter
 from .data_store import DataStore, _validated_columns, order_clause
 from .domain import DatasetHandle, SortSpec, VariableMetadata
 from .filter_engine import CompiledFilter, quote_identifier
+from .prx_compat import (
+    RegexQueryContext,
+    regex_error_boundary,
+    register_sqlite_prxmatch,
+)
 from .sas_value_formatter import temporal_kind_for_metadata
 from .sqlite_access import connect_read_only
 
@@ -59,8 +64,13 @@ def _selected(view: ExcelExportView) -> list[str]:
     return result
 
 
-def _connect(view: ExcelExportView) -> sqlite3.Connection:
+def _connect(
+    view: ExcelExportView,
+    regex_context: RegexQueryContext | None = None,
+) -> sqlite3.Connection:
     connection = connect_read_only(view.handle.database_path)
+    if regex_context is not None:
+        register_sqlite_prxmatch(connection, context=regex_context)
     connection.execute("PRAGMA case_sensitive_like=ON")
     return connection
 
@@ -124,19 +134,27 @@ def _write_metadata_sheet(
 
 
 class ExcelExporter:
-    def estimate_bytes(self, view: ExcelExportView) -> tuple[int, int]:
+    def estimate_bytes(
+        self,
+        view: ExcelExportView,
+        regex_context: RegexQueryContext | None = None,
+    ) -> tuple[int, int]:
         """Estimate the uncompressed data payload; this is not XLSX file size."""
         columns = _selected(view)
         display_encodings = view.display_encodings
         effective_filter = DataStore._filter_with_display_encodings(
             view.handle.metadata, view.compiled_filter, display_encodings
         )
+        regex_context = DataStore._regex_context(effective_filter, regex_context)
         where = DataStore._where_clause(view.handle.metadata, effective_filter)
         select = ", ".join(
             DataStore._display_expression(column, display_encodings)[0]
             for column in columns
         )
-        with closing(_connect(view)) as connection:
+        with (
+            closing(_connect(view, regex_context)) as connection,
+            regex_error_boundary(regex_context),
+        ):
             count = int(
                 connection.execute(
                     f"SELECT count(*) FROM dataset{where}",
@@ -164,6 +182,7 @@ class ExcelExporter:
         view: ExcelExportView,
         destination: Path,
         progress: Callable[[str], None] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> int:
         selected = _selected(view)
         variables = {
@@ -173,6 +192,7 @@ class ExcelExporter:
         effective_filter = DataStore._filter_with_display_encodings(
             view.handle.metadata, view.compiled_filter, display_encodings
         )
+        regex_context = DataStore._regex_context(effective_filter, regex_context)
         where = DataStore._where_clause(view.handle.metadata, effective_filter)
         metadata = view.handle.metadata
         extra = [
@@ -204,7 +224,10 @@ class ExcelExporter:
         os.close(descriptor)
         temporary = Path(temporary_name)
         try:
-            with closing(_connect(view)) as connection:
+            with (
+                closing(_connect(view, regex_context)) as connection,
+                regex_error_boundary(regex_context),
+            ):
                 count = int(
                     connection.execute(
                         f"SELECT count(*) FROM dataset{where}",

@@ -1418,3 +1418,18 @@ export/analysis operations still retain the per-match timeout but need an
 operation-specific cancellation budget before they can be claimed as covered
 by the full query-context contract.
 
+## 23. Query-context coverage extension — 2026-12-16 undefined model high
+
+The local implementation now gives every regex-bearing `DataStore` operation
+its own query context when the caller does not provide one. DatasetTab workers
+provide a shared deadline and cancellation callback for pagination, Find,
+distinct-value lookup, row navigation/comparison, statistics, CSV export, and
+Excel estimate/export operations. Non-regex calls preserve their previous
+call signatures and do not install regex-specific progress handling.
+
+The remaining local boundary is deliberate: long-running Builder/analysis
+engines outside the DatasetTab DataStore/export/statistics paths still have
+the bounded per-match timeout but do not yet receive a worker-owned
+operation-level cancellation budget. That boundary is documented rather than
+treated as complete query-context coverage.
+

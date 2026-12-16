@@ -8,6 +8,11 @@ from pathlib import Path
 from .data_store import DataStore, _validated_columns, order_clause
 from .domain import DatasetHandle, SortSpec
 from .filter_engine import CompiledFilter, quote_identifier
+from .prx_compat import (
+    RegexQueryContext,
+    regex_error_boundary,
+    register_sqlite_prxmatch,
+)
 from .sqlite_access import connect_read_only
 
 
@@ -22,6 +27,7 @@ class CsvExporter:
         progress: Callable[[str], None] | None = None,
         highlight_rows: dict[int, str] | None = None,
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> int:
         notify = progress or (lambda _message: None)
         requested = _validated_columns(columns, handle.metadata)
@@ -36,6 +42,7 @@ class CsvExporter:
         effective_filter = DataStore._filter_with_display_encodings(
             handle.metadata, compiled_filter, display_encodings
         )
+        regex_context = DataStore._regex_context(effective_filter, regex_context)
         where = DataStore._where_clause(handle.metadata, effective_filter)
         select = ", ".join(
             DataStore._display_expression(column, display_encodings)[0]
@@ -56,8 +63,11 @@ class CsvExporter:
         try:
             with (
                 connect_read_only(handle.database_path) as connection,
+                regex_error_boundary(regex_context),
                 temporary.open("w", encoding="utf-8-sig", newline="") as stream,
             ):
+                if regex_context is not None:
+                    register_sqlite_prxmatch(connection, context=regex_context)
                 connection.execute("PRAGMA case_sensitive_like=ON")
                 writer = csv.writer(stream, lineterminator="\n")
                 writer.writerow(

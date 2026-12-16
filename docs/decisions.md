@@ -786,3 +786,12 @@ to receive bounded per-match execution but are not represented as having a
 shared operation-level cancellation budget until that propagation is designed
 and tested explicitly.
 
+## SAS PRXMATCH query-context coverage extension — 2026-12-16 undefined model high
+
+Regex-bearing DataStore operations now create a per-operation query context by
+default, and DatasetTab workers pass a shared deadline/cancellation context to
+pagination, Find, distinct values, navigation/comparison, statistics, CSV
+export, and Excel estimate/export. Existing non-regex call signatures remain
+compatible. Builder engines outside these paths still rely on per-match bounds
+until an operation-specific cancellation budget is added and tested.
+

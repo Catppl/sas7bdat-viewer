@@ -96,6 +96,19 @@ def order_expression(
 
 class DataStore:
     @staticmethod
+    def _regex_context(
+        compiled_filter: CompiledFilter,
+        context: RegexQueryContext | None,
+    ) -> RegexQueryContext | None:
+        """Give each regex-bearing DataStore operation its own deadline."""
+
+        if context is not None:
+            return context
+        if "sas_prxmatch(" not in compiled_filter.sql.casefold():
+            return None
+        return RegexQueryContext.with_timeout()
+
+    @staticmethod
     def _display_expression(
         column: str,
         display_encodings: dict[str, str],
@@ -160,6 +173,7 @@ class DataStore:
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         where = self._where_clause(metadata, effective_filter)
         with (
             closing(connect_read_only(database_path)) as connection,
@@ -257,11 +271,13 @@ class DataStore:
         sort: SortSpec | None,
         source_row: int,
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> int | None:
         display_encodings = display_encodings or {}
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         where = self._where_clause(metadata, effective_filter)
         sql = (
             "WITH current_view AS ("
@@ -270,7 +286,12 @@ class DataStore:
             f"FROM dataset{where}) "
             "SELECT _view_row FROM current_view WHERE _source_row = ?"
         )
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             row = connection.execute(
                 sql, (*effective_filter.parameters, int(source_row))
             ).fetchone()
@@ -284,6 +305,7 @@ class DataStore:
         sort: SortSpec | None,
         view_row: int,
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> tuple[str, int] | None:
         side = metadata.compare_side_column
         source_obs = metadata.source_obs_column
@@ -293,6 +315,7 @@ class DataStore:
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         where = self._where_clause(metadata, effective_filter)
         side_expression = self._display_expression(side, display_encodings)[0]
         source_obs_expression = self._display_expression(source_obs, display_encodings)[
@@ -306,7 +329,12 @@ class DataStore:
             f"FROM dataset{where}) "
             "SELECT * FROM current_view WHERE _view_row = ?"
         )
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             row = connection.execute(
                 sql, (*effective_filter.parameters, int(view_row))
             ).fetchone()
@@ -323,12 +351,14 @@ class DataStore:
         view_row: int,
         columns: list[str] | tuple[str, ...],
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> tuple[object, ...] | None:
         selected = _validated_columns(columns, metadata)
         display_encodings = display_encodings or {}
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         where = self._where_clause(metadata, effective_filter)
         select = ", ".join(
             self._display_expression(column, display_encodings)[0]
@@ -339,7 +369,12 @@ class DataStore:
             f"{order_clause(sort, metadata, display_encodings)} "
             "LIMIT 1 OFFSET ?"
         )
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             row = connection.execute(
                 sql, (*effective_filter.parameters, int(view_row))
             ).fetchone()
@@ -357,6 +392,7 @@ class DataStore:
         *,
         forward: bool = True,
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> FindResult | None:
         selected = _validated_columns(columns, metadata)
         if not text:
@@ -365,6 +401,7 @@ class DataStore:
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         where = self._where_clause(metadata, effective_filter)
         select = ", ".join(
             f"{self._display_expression(column, display_encodings)[0]} AS "
@@ -396,7 +433,12 @@ class DataStore:
             )
             return connection.execute(sql, parameters).fetchone()
 
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             row = query(connection, start_row)
             if row is None:
                 wrap_boundary = -1 if forward else metadata.row_count
@@ -420,11 +462,13 @@ class DataStore:
         *,
         limit: int = 2_000,
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> DistinctValuesResult:
         display_encodings = display_encodings or {}
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         variable_by_name = {
             variable.name.upper(): variable for variable in metadata.variables
         }
@@ -457,7 +501,12 @@ class DataStore:
             nonmissing_where = f" WHERE ({effective_filter.sql}) AND NOT ({missing})"
         else:
             nonmissing_where = f" WHERE NOT ({missing})"
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             total_distinct = int(
                 connection.execute(
                     "SELECT count(*) FROM ("
@@ -501,6 +550,7 @@ class DataStore:
         sort: SortSpec | None,
         view_rows: list[int] | tuple[int, ...],
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> RowComparisonResult:
         requested = sorted({int(row) for row in view_rows})
         if len(requested) < 2:
@@ -512,6 +562,7 @@ class DataStore:
         effective_filter = self._filter_with_display_encodings(
             metadata, compiled_filter, display_encodings
         )
+        regex_context = self._regex_context(effective_filter, regex_context)
         select = ", ".join(
             self._display_expression(column, display_encodings)[0] for column in columns
         )
@@ -525,7 +576,12 @@ class DataStore:
             ") SELECT * FROM current_view WHERE _view_row IN ("
             f"{placeholders}) ORDER BY _view_row"
         )
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             rows = connection.execute(
                 sql, (*effective_filter.parameters, *requested)
             ).fetchall()

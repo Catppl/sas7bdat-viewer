@@ -9,6 +9,11 @@ from pathlib import Path
 from .data_store import DataStore
 from .domain import DatasetMetadata
 from .filter_engine import CompiledFilter, quote_identifier
+from .prx_compat import (
+    RegexQueryContext,
+    regex_error_boundary,
+    register_sqlite_prxmatch,
+)
 from .sqlite_access import connect_read_only
 
 
@@ -130,6 +135,7 @@ def calculate_statistics(
     compiled_filter: CompiledFilter,
     confidence: float = 0.95,
     display_encodings: dict[str, str] | None = None,
+    regex_context: RegexQueryContext | None = None,
 ) -> StatisticsResult:
     variables = {variable.name.upper(): variable for variable in metadata.variables}
     try:
@@ -145,6 +151,7 @@ def calculate_statistics(
     effective_filter = DataStore._filter_with_display_encodings(
         metadata, compiled_filter, display_encodings
     )
+    regex_context = DataStore._regex_context(effective_filter, regex_context)
     column = quote_identifier(variable.name)
     where = f" WHERE {effective_filter.sql}" if effective_filter.sql else ""
     nonmissing = f"{column} IS NOT NULL"
@@ -153,7 +160,12 @@ def calculate_statistics(
         if effective_filter.sql
         else nonmissing
     )
-    with closing(connect_read_only(database_path)) as connection:
+    with (
+        closing(connect_read_only(database_path)) as connection,
+        regex_error_boundary(regex_context),
+    ):
+        if regex_context is not None:
+            register_sqlite_prxmatch(connection, context=regex_context)
         filtered_rows = int(
             connection.execute(
                 f"SELECT count(*) FROM dataset{where}", effective_filter.parameters
