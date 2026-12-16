@@ -1,7 +1,7 @@
 # SAS-Compatible Regex WHERE Filtering V1 — Implementation Plan
 
-**Status:** Approved; local implementation in progress. Real SAS/Windows
-validation remains an external release-gate requirement.
+**Status:** Local implementation complete for the approved V1 boundary; real
+SAS/Windows validation remains an external release-gate requirement.
 
 **Date:** 2026-12-14
 
@@ -968,8 +968,8 @@ Phase 0 decision table (all policies remain pending until evidence exists):
 | PRXMATCH position unit | SAS differential probe | TBD | Pending |
 | Supported character classes | SAS differential probe | TBD | Pending |
 | Supported modifiers | SAS differential probe | TBD | Pending |
-| Regex engine | compatibility and Windows packaging evaluation | Priority candidate: third-party `regex`; dependency/packaging/compatibility evaluation required | Candidate; Pending |
-| Query deadline policy | runtime design and benchmark | Query-local monotonic deadline; per-match timeout is `min(match_timeout, remaining_budget)`; cancellation event plus SQLite progress handler | Design recorded; implementation/benchmark Pending |
+| Regex engine | compatibility and Windows packaging evaluation | Priority candidate: third-party `regex`; dependency is pinned and local macOS packaging collects the native extension; target SAS/Windows evaluation remains required | Local candidate evaluation; SAS/Windows Pending |
+| Query deadline policy | runtime design and benchmark | Query-local monotonic deadline; per-match timeout is `min(match_timeout, remaining_budget)`; DatasetTab and Worker contexts propagate cancellation; representative clinical-cache benchmark remains required | Local implementation; benchmark Pending |
 | SAS rendering context | round-trip and character semantics tests | TBD | Pending |
 
 #### Phase 0 candidate comparison — 2026-12-16
