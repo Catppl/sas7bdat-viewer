@@ -1,0 +1,644 @@
+# Regex Help Panel — Implementation Plan
+
+**Status:** Plan only; production implementation has not started.
+
+**Date:** 2026-12-16
+
+## 1. Goal
+
+Add a small, non-blocking, movable and resizable Regex Help window to the
+existing SAS-compatible Regex WHERE feature. The panel explains only the
+approved `SAS_PRX_V1` language and gives users copyable examples without
+changing the WHERE editor, applying a filter, or executing a query.
+
+The user-visible result is:
+
+```text
+DatasetTab WHERE panel
+        └── compact RE button
+                ↓ click
+        one reusable Qt.Tool RegexHelpPanel
+                ├── Chinese / English content switch
+                ├── seven scrollable tabs
+                └── copy-to-clipboard examples
+```
+
+The panel is documentation UI only. `clinical_data_viewer/prx_compat.py`, the
+parser, FilterEngine, SQLite UDF, SAS renderer, and the V1 support boundary
+remain the sole Regex contract.
+
+## 2. Current behavior verified from the repository
+
+* `clinical_data_viewer/ui/dataset_tab.py::DatasetTab` owns the WHERE panel.
+  The title is a `QLabel`, the editor is `WhereEditor`, and Apply/ Clear /
+  History are in a separate button row.
+* `WhereEditor` emits `apply_requested` for Ctrl+Enter. DatasetTab emits
+  `apply_requested` to `MainWindow`, which starts the normal asynchronous
+  filter flow.
+* `DatasetTab.set_materialized_where_description()` makes provenance text
+  read-only and disables Apply. The Help panel must not alter this behavior.
+* `MainWindow._make_dataset_tab()` is the existing signal-wiring boundary and
+  is the appropriate place to route a new UI-only signal.
+* The repository has no application-wide `QTranslator`, locale service, or
+  language setting. Existing strings are mostly literal English. The panel
+  therefore needs a local bilingual content state and must not introduce a
+  global translation refactor.
+* Existing dialogs use ordinary Qt widgets, scroll areas, fixed-width fonts for
+  code, and explicit Copy buttons. Existing UI tests run with
+  `QT_QPA_PLATFORM=offscreen` and a shared `QApplication`.
+* The current V1 profile is implemented in `prx_compat.py`. It supports the
+  validated literal/alternation/class/anchor/quantifier/escape subset and
+  `i`, `m`, `s`; it rejects the unsupported constructs listed in the current
+  Regex plan. Help content must be checked against this implementation, not
+  against the underlying `regex` package alone.
+
+## 3. Scope
+
+### In scope
+
+* A compact `RE` button in every DatasetTab WHERE header.
+* One reusable non-modal Regex Help floating window owned by MainWindow.
+* Seven bilingual, scrollable tabs with the approved Regex-only content.
+* Local Chinese/English switching that keeps the window, current tab, and
+  geometry intact.
+* Copy buttons that copy an example expression only; they never insert text
+  into WHERE or apply it.
+* Content-catalog tests proving supported examples are accepted by the current
+  V1 validator and unsupported examples remain rejected.
+* Qt UI tests for opening, closing, non-modality, tab/language state, copy
+  behavior, and no-query/no-WHERE-mutation guarantees.
+
+### Out of scope
+
+* Any new Regex syntax, modifier, delimiter, encoding, position, or timeout
+  behavior.
+* A global application translation system or translation of unrelated UI.
+* A toolbar/menu Help redesign, persistent documentation database, or web help.
+* Automatic insertion into the WHERE editor, automatic Apply, query execution,
+  FilterEngine changes, or filter-history changes.
+* Changes to ordinary WHERE syntax, column filters, SAS/R generation, or
+  persisted configuration contracts.
+* Replacing the existing dialogs or changing the existing help/about menu.
+
+## 4. Existing architecture and proposed data flow
+
+The implementation must preserve the current UI ownership boundaries:
+
+```text
+DatasetTab WHERE header
+    └── RE QToolButton
+            ↓ regex_help_requested signal
+MainWindow
+    └── one lazily-created RegexHelpPanel
+            ├── RegexHelpContentCatalog (static bilingual data)
+            ├── QTabWidget + scrollable pages
+            └── QApplication clipboard only
+```
+
+No signal from the panel reaches `apply_requested`, `_apply_filter()`,
+`FilterEngine`, a Worker, `DataStore`, or any analysis controller. The panel
+does not know the active DatasetHandle and does not need one.
+
+`MainWindow` keeps the panel instance alive for the session. Opening from any
+DatasetTab shows/raises the same panel; it does not create one window per data
+tab. Closing hides it without deleting it, so the current language, tab,
+position, and size are retained for the next open. MainWindow closes the panel
+as part of normal application shutdown.
+
+## 5. Proposed components
+
+### 5.1 `RegexHelpContentCatalog`
+
+Add a small declarative content module, preferably
+`clinical_data_viewer/ui/regex_help_content.py`, containing immutable
+dataclasses or equivalent constants:
+
+```text
+RegexHelpLanguage = "zh" | "en"
+RegexHelpTabId =
+    quick_start | common_examples | syntax | modifiers |
+    sas_prxmatch | unsupported | tips
+
+RegexHelpExample(
+    variable,
+    pattern,
+    purpose_zh, purpose_en,
+    matches_zh, matches_en,
+)
+```
+
+The catalog owns bilingual labels and copy payloads, not validation logic. The
+copy payload for an example is the complete Viewer expression, for example
+`AETERM RE '(?i)headache'`; it is not automatically inserted into WHERE.
+
+The content module must not import or call `FilterEngine` at runtime. Tests may
+pass each catalog pattern through the existing `parse_viewer_pattern()` or
+`parse_prx_literal()` to ensure the documentation remains inside the V1
+profile. This reuses the production validator and does not create a UI-side
+validator.
+
+### 5.2 `RegexHelpPanel`
+
+Add `clinical_data_viewer/ui/regex_help_panel.py` as the only UI owner of the
+help window. It should be a reusable `QDialog`/`QWidget` with native Qt window
+behavior, not a modal `exec()` dialog:
+
+* use a native `Qt.Tool` window with a close button and normal resize frame;
+* call `show()`, `raise_()`, and `activateWindow()`; never call `exec()`;
+* keep `WA_DeleteOnClose` disabled or equivalent so close means hide;
+* use the native title bar for dragging and resizing, avoiding a custom drag
+  handler that could steal mouse selection from the body;
+* provide a minimum size and a screen-available-size clamp for small displays;
+* close/hide on Escape and on the native close button;
+* set a clear bilingual/localized title such as
+  `正则表达式帮助 / Regex Help`.
+
+The panel contains:
+
+1. `中文` and `English` language buttons;
+2. a `QTabWidget` in the fixed seven-tab order;
+3. one scrollable page per tab;
+4. selectable text and fixed-width styling for Regex/code snippets;
+5. a lightweight Copy button per Common Examples row (and for any Quick Start
+   snippet included as a copyable example).
+
+The panel is responsible for rendering catalog data and clipboard writes only.
+It must not receive or mutate `WhereEditor`.
+
+### 5.3 DatasetTab and MainWindow wiring
+
+In `DatasetTab`:
+
+* add a compact `QToolButton` or equivalent named `regexHelpButton` with text
+  `RE` in the existing WHERE title row, aligned to the right;
+* keep the editor width and Apply/Clear/History row unchanged as far as
+  possible; the button must not become a toolbar action;
+* expose `regex_help_requested = Signal()` and emit it on click;
+* expose a small tooltip-language setter used only by this panel feature. The
+  button shows `正则表达式帮助` when the panel language is Chinese and
+  `Regex help` when it is English. Before the panel has been opened, use the
+  same system-locale/fallback choice as the panel.
+
+In `MainWindow`:
+
+* create the panel lazily or during initialization and retain one instance;
+* connect each DatasetTab's `regex_help_requested` to a single show/raise
+  method;
+* connect the panel's `language_changed` signal to update the RE tooltip on
+  every existing DatasetTab, and apply the current language when a new tab is
+  created. This is local feature wiring, not a global translation framework;
+* do not pass the DatasetHandle or WHERE text into the panel;
+* do not alter existing DatasetTab Apply, Ctrl+Enter, materialized WHERE,
+  history, or query-worker wiring.
+
+## 6. UI behavior contract
+
+### Entry and visibility
+
+* The `RE` button is small, visually secondary, and located in the WHERE
+  header's upper-right area.
+* Its tooltip is `正则表达式帮助` or `Regex help` according to the panel's
+  current language; the feature does not alter unrelated application strings.
+* Clicking it opens the panel; clicking it again while the panel is visible
+  hides the same panel.
+* Opening from another DatasetTab raises/reuses the existing panel rather than
+  creating a second copy.
+* Opening or closing the panel never changes WHERE text, dirty state, applied
+  filter, history, result rows, or query generation.
+
+### Non-blocking interaction
+
+* The panel is non-modal (`isModal() == False`, no nested event-loop `exec()`).
+* The WHERE editor remains editable while the panel is visible.
+* Apply and Ctrl+Enter continue through the existing path while the panel is
+  open.
+* The data table remains navigable and the panel does not disable the parent
+  window.
+* The panel never starts a Worker or calls `DataStore`.
+
+### Movement and size
+
+* Native title-bar dragging moves the panel without intercepting body text
+  selection.
+* The native resize frame remains active; minimum/default sizes are bounded for
+  typical Windows desktop and offscreen tests.
+* Session-only geometry retention is sufficient for V1: the same panel object
+  retains position and size after hide/show. No settings schema change is
+  needed unless implementation evidence shows that the existing AppSettings
+  mechanism is already required.
+
+### Language switching
+
+* The panel has complete Chinese and English strings for every tab and example.
+* Switching language updates visible labels/content in place without hiding or
+  recreating the window.
+* The selected tab index is unchanged.
+* Window position and size are unchanged.
+* WHERE text and all DatasetTab state are unchanged.
+* Initial language follows the system locale where practical, with English as
+  fallback; tests must set the language explicitly rather than depending on
+  the machine locale. This is panel-local state, not an application-wide
+  translation decision.
+
+### Default tab and tabs
+
+The fixed order is:
+
+1. Quick Start / 快速开始
+2. Common Examples / 常用示例 — selected by default
+3. Syntax / 语法速查
+4. Modifiers / 修饰符
+5. SAS PRXMATCH
+6. Unsupported / 暂不支持
+7. Tips / 使用技巧
+
+Each page has its own vertical scroll area. A language refresh should preserve
+the current tab and, where pages are rebuilt, restore each page's scroll value.
+
+## 7. Content contract
+
+The content is intentionally limited to Regex V1. Every user-facing example
+must be either accepted by the current V1 validator or explicitly presented as
+unsupported; the panel must not imply broader Python `regex` support.
+
+### 7.1 Quick Start / 快速开始
+
+Include copyable, bilingual explanations for:
+
+```text
+AETERM RE 'headache'
+AETERM RE '(?i)headache'
+AETERM RE '(?i)headache|migraine|dizziness'
+AETERM NOT RE '(?i)headache|migraine'
+AETERM RE '(?i)\bpain\b'
+```
+
+Explain that `RE`/`NOT RE` are Viewer Regex shorthand and that Copy SAS WHERE
+renders the same canonical semantic condition as SAS `PRXMATCH`.
+
+### 7.2 Common Examples / 常用示例
+
+This is the primary copy-oriented page. Each row has purpose, complete Viewer
+expression, a concise matching explanation, and Copy. It must include at least
+these 25 examples:
+
+| Purpose | Expression |
+| --- | --- |
+| Contains a word | `AETERM RE 'pain'` |
+| One of several keywords | `AETERM RE '(?i)headache\|migraine\|dizziness'` |
+| Ignore case | `AETERM RE '(?i)headache'` |
+| Starts with text | `AETERM RE '(?i)^head'` |
+| Ends with text | `AETERM RE '(?i)pain$'` |
+| Exact whole value | `PARAMCD RE '^ALT$'` |
+| Complete word | `AETERM RE '(?i)\bpain\b'` |
+| Contains digits | `VALUE RE '\d+'` |
+| Digits only | `VALUE RE '^\d+$'` |
+| Exactly four digits | `VALUE RE '^\d{4}$'` |
+| Three digits-dash-four digits | `VALUE RE '^[0-9]{3}-[0-9]{4}$'` |
+| Uppercase letters and digits only | `VALUE RE '^[A-Z0-9]+$'` |
+| Letters/digits/underscore | `VALUE RE '^\w+$'` |
+| Contains whitespace | `TEXT RE '\s+'` |
+| Two or more ordinary spaces | `TEXT RE ' {2,}'` |
+| Two or more whitespace characters | `TEXT RE '\s{2,}'` |
+| Decimal form | `VALUE RE '^\d+\.\d+$'` |
+| Optional character | `TEXT RE 'colou?r'` |
+| Repetition count | `TEXT RE 'A{2,4}'` |
+| Character range | `TEXT RE '[A-Z]'` |
+| Exclude digits | `TEXT RE '[^0-9]'` |
+| Complete candidate values | `PARAMCD RE '^(ALT\|AST\|ALP)$'` |
+| Visit prefix | `VISIT RE '^Week \d+$'` |
+| Text suffix | `TEXT RE '(?i)abnormal$'` |
+| Digits in parentheses | `TEXT RE '\(\d+\)'` |
+
+The catalog test must validate the pattern portion of all supported rows using
+the existing V1 parser/validator. If an example is not accepted by the current
+profile, remove or replace that example in the catalog; do not broaden V1 to
+make documentation pass.
+
+### 7.3 Syntax / 语法速查
+
+Show only Regex syntax, meaning, and a validated example for:
+
+```text
+.  ^  $  |  ()  []  [A-Z]  [^...]  *  +  ?
+{n}  {n,m}  {n,}
+\d  \D  \w  \W  \s  \S  \b  \B
+\.  \\  \t  \n  \r  \xNN
+```
+
+Examples must be chosen from the current profile and kept concise. The page
+must not imply that a backslash, Unicode class, or position behavior is broader
+than the evidence documented in the V1 plan.
+
+### 7.4 Modifiers / 修饰符
+
+Explain only the verified modifiers:
+
+```text
+i  ignore case       AETERM RE '(?i)headache'
+m  multiline         TEXT RE '(?m)^ERROR'
+s  dot matches NL    TEXT RE '(?s)start.*end'
+im combined          TEXT RE '(?im)^headache'
+```
+
+State that modifiers are canonicalized; unknown or duplicate modifiers are
+rejected. Do not document unverified modifiers.
+
+### 7.5 SAS PRXMATCH
+
+Explain the semantic mapping without exposing implementation details:
+
+```text
+AETERM RE '(?i)headache'
+→ PRXMATCH('/headache/i', AETERM) > 0
+
+AETERM NOT RE '(?i)headache'
+→ PRXMATCH('/headache/i', AETERM) = 0
+```
+
+Explain that successful SAS PRXMATCH returns the first match position and no
+match returns `0`, while the current Viewer acceptance boundary primarily
+advertises Boolean match/no-match filtering. Do not claim unverified UTF-8 or
+non-ASCII position equivalence.
+
+Also state that Viewer `RE`, `NOT RE`, and literal `PRXMATCH` share the same V1
+compatibility engine and that Copy SAS WHERE emits canonical PRXMATCH.
+
+### 7.6 Unsupported / 暂不支持
+
+Clearly label this as a V1 whitelist boundary, not a complete Python Regex
+reference. List at least:
+
+```text
+(?:...)  (?=...)  (?!...)  (?<=...)  (?<!...)
+\1, \2, ...  (?P<name>...)  \p{...}  \P{...}
+\X  \G
+dynamic PRX patterns, Perl code execution, /g, /e, /c,
+unsupported local modifiers, and unverified Unicode-specific constructs
+```
+
+Explain that a construct supported by the underlying library is still rejected
+unless it belongs to the SAS-validated V1 profile.
+
+### 7.7 Tips / 使用技巧
+
+Explain only Regex usage:
+
+* `.` means any character; use `\.` for a literal period.
+* `^` and `$` anchor the beginning/end; use `^ABC$` for an exact value.
+* Group alternatives with `^(ALT|AST)$`, rather than relying on ambiguous
+  `^ALT|AST$` precedence.
+* Use `\bpain\b` for a complete word and `(?i)` for case-insensitivity.
+* Keep `.*` and other complex patterns purposeful; each match is bounded and
+  the overall query has a deadline/cancellation boundary, so unnecessary
+  complexity may be terminated.
+
+## 8. State and compatibility contract
+
+The panel has only presentation state:
+
+```text
+RegexHelpPanelState
+├── language: zh | en
+├── current_tab_index: int
+├── geometry: session-only Qt geometry
+└── visible: bool
+```
+
+It must not store WHERE text, AST, DatasetHandle, filter history, or query
+results. No JSON, SQLite schema, configuration artifact, or user preference is
+added. Existing callers of DatasetTab, MainWindow, WhereEditor, and
+`set_materialized_where_description()` remain compatible.
+
+Opening Help from a materialized/read-only result tab is allowed and remains
+read-only; the Help button does not re-enable Apply.
+
+## 9. Error and edge-case behavior
+
+* A missing clipboard is a copy UI failure only; it must not modify WHERE or
+  trigger Apply. The panel may show a small local status such as `Copied` /
+  `已复制`, but no modal error is needed for normal clipboard failure.
+* If the available screen is smaller than the default panel size, clamp the
+  initial geometry and keep the native resize behavior.
+* Escape, native close, and RE-toggle all hide the same panel instance.
+* Reopening after close restores the last session tab, language, position, and
+  size; restarting the application starts with the default tab and locale-based
+  language.
+* Switching language during text selection or while a Copy button is focused
+  must not alter WHERE or invoke a query.
+* Unsupported examples are documentation rows only and must never be offered
+  as automatically executable filters.
+* If a test or future edit adds a pattern outside the V1 profile, the content
+  test fails; production code must not silently expand support.
+
+## 10. Files and modules expected to change during implementation
+
+### UI and content
+
+* `clinical_data_viewer/ui/regex_help_content.py` — bilingual immutable tab,
+  syntax, modifier, example, and unsupported-content catalog.
+* `clinical_data_viewer/ui/regex_help_panel.py` — non-modal Qt.Tool window,
+  tabs, language switching, scrolling, native close/resize behavior, and
+  clipboard copy.
+* `clinical_data_viewer/ui/dataset_tab.py` — compact RE button and
+  `regex_help_requested` signal only; no Regex execution logic.
+* `clinical_data_viewer/ui/main_window.py` — one panel lifecycle and signal
+  routing; no help prose or validator logic.
+
+### Tests
+
+* `tests/test_regex_help_panel.py` — content validation and offscreen UI
+  interaction tests.
+* `tests/test_ui_smoke.py` — only extend if a shared DatasetTab/MainWindow
+  regression is more appropriate than a focused test; avoid duplicating all
+  panel cases.
+* Existing `tests/test_prx_compat.py`, WHERE, transaction, and renderer tests
+  — run unchanged as Regex V1 regression gates; modify only if a genuine
+  integration seam requires a narrowly scoped assertion.
+
+### Documentation
+
+* `docs/decisions.md` — record the panel boundary, local bilingual state, and
+  no-query/no-FilterEngine contract after implementation begins.
+* `docs/updates.md` — record actual files and test results; do not mark the
+  panel implemented during this plan-only phase.
+* `docs/plans/sas-compatible-regex-where.md` — link the Help panel as a UI-only
+  follow-up if the implementation changes the V1 plan status.
+
+No changes are planned for `prx_compat.py`, `where_parser.py`,
+`filter_engine.py`, `filter_ast.py`, `sqlite_access.py`, SAS/R renderers,
+DataStore, analysis engines, or persisted artifacts.
+
+## 11. Testing strategy
+
+### Content/unit tests
+
+* The catalog contains exactly seven tabs in the specified order and Common
+  Examples is index 1.
+* Every supported Quick Start/Common/Syntax/Modifier example parses through
+  the existing V1 validator; test both `RE` pattern bodies and native SAS
+  literal forms where shown.
+* Every listed unsupported construct is either rejected by the existing
+  validator or marked as an intentionally non-submittable conceptual example;
+  no unsupported construct is accidentally labeled supported.
+* The 25 Common Examples have non-empty bilingual purpose/match text and a
+  deterministic copy payload.
+* The catalog contains no ordinary WHERE-only syntax outside the requested
+  Regex explanations.
+
+### Focused Qt tests (offscreen)
+
+* A DatasetTab exposes a compact `RE` button in the WHERE header with the
+  language-specific `正则表达式帮助` / `Regex help` tooltip and emits only
+  `regex_help_requested` on click.
+* MainWindow opens one reusable panel; repeated clicks toggle visibility and
+  never create a second panel.
+* The panel is visible, non-modal, a tool/floating window, resizable, and
+  closable with Escape/native close.
+* All seven tabs exist, Common Examples is selected initially, and every page
+  can scroll.
+* While the panel is open, the WHERE editor accepts text, Apply/Ctrl+Enter
+  remains wired, and no query/worker/filter signal is emitted by Help actions.
+* Switching `中文`/`English` preserves visibility, selected tab, geometry, and
+  WHERE text.
+* Copying a Common Examples row changes the clipboard to that row's expression
+  only; WHERE text, applied filter, history, and query count remain unchanged.
+* Opening Help from a materialized/read-only DatasetTab does not re-enable
+  Apply.
+* Session close/reopen retains tab/language/geometry; a new panel starts with
+  the documented defaults.
+
+### Existing regression tests
+
+Run the focused Regex V1, WHERE editor/transaction, DataStore, and UI smoke
+tests unchanged. The Help implementation must not change expected parser,
+FilterEngine, SAS renderer, timeout, cancellation, display-overlay, or
+materialized-provenance behavior.
+
+## 12. Validation and manual acceptance
+
+Automated validation after implementation:
+
+```text
+.venv/bin/python -m unittest tests.test_regex_help_panel -v
+.venv/bin/python -m unittest \
+    tests.test_prx_compat tests.test_where_filter tests.test_filter_transaction \
+    tests.test_ui_smoke -v
+.venv/bin/python -m unittest discover -s tests -p 'test*.py'
+.venv/bin/ruff check <changed Python files>
+.venv/bin/ruff format --check <changed Python files>
+.venv/bin/python -m compileall -q clinical_data_viewer tests run.py
+git diff --check
+```
+
+Manual Windows/offscreen acceptance should verify:
+
+1. Open a real dataset, click RE, and confirm the native floating panel does
+   not block typing or Apply.
+2. Drag by the title bar and resize from multiple edges; confirm body text,
+   tabs, and Copy controls remain usable.
+3. Switch language on Common Examples and another tab; confirm the window,
+   selected tab, geometry, and WHERE are preserved.
+4. Copy examples and paste elsewhere; confirm WHERE is unchanged and no query
+   starts.
+5. Open from more than one DatasetTab and from a read-only materialized result.
+6. Close with Escape, the native close button, and the RE toggle; reopen and
+   verify session state.
+
+Real Windows 11 visual/DPI acceptance must only be claimed if actually run.
+Offscreen Qt PASS does not prove native Windows dragging or resize behavior.
+
+## 13. Performance and observability
+
+The panel is static documentation and must be created once per MainWindow.
+Opening, tab switching, language switching, and copying should be synchronous
+and bounded to UI rendering/clipboard work; no Worker, disk read, network call,
+SQLite query, or Regex match is allowed.
+
+If a copy status is shown, it is local panel state only. No patient values,
+WHERE text, or clipboard contents should be logged. Help actions need no
+application telemetry or persistent history.
+
+## 14. Risks and mitigations
+
+| Risk | Mitigation |
+| --- | --- |
+| Panel becomes modal and blocks Apply | Use `show()`/`Qt.Tool`, no `exec()`, and assert `isModal() == False`. |
+| UI content drifts from V1 | Keep a single declarative catalog and validate supported patterns through existing `prx_compat` in tests. |
+| Help accidentally changes WHERE or executes a query | Panel has no DatasetTab reference and tests spy on editor text, Apply, and worker/query calls. |
+| Large prose makes main_window.py unmaintainable | Keep all copy in `regex_help_content.py`; MainWindow only owns lifecycle. |
+| Language switch resets user context | Update existing page widgets in place or restore index/scroll/geometry explicitly. |
+| Native title/resize behavior differs by platform | Use native Qt tool-window flags, retain an offscreen contract test, and require Windows manual acceptance for the final claim. |
+| Unsupported example is copied and applied manually | Mark unsupported rows clearly and never offer automatic insertion/Apply. |
+| Tooltip language could drift from the panel | Keep one MainWindow-mirrored panel language and update every DatasetTab RE button through a narrow setter; do not add a global translator. |
+
+## 15. Implementation order
+
+1. Freeze the content catalog shape and enumerate the approved examples.
+2. Add catalog unit tests that reuse the existing V1 validator.
+3. Implement `RegexHelpPanel` shell, tool-window lifecycle, tabs, scroll pages,
+   language state, and copy handling without DatasetTab wiring.
+4. Add focused panel tests for language/tab/copy/non-modal behavior.
+5. Add the DatasetTab RE button and signal without changing Apply behavior.
+6. Wire MainWindow to one reusable panel and add end-to-end offscreen tests.
+7. Run existing Regex/WHERE/UI regression tests and static checks.
+8. Perform manual Windows 11 drag/resize/DPI and non-blocking acceptance if the
+   environment is available.
+9. Update `docs/decisions.md`, `docs/updates.md`, and the Regex plan with only
+   actual implementation/test evidence.
+
+## 16. Acceptance criteria
+
+- [ ] The `RE` button is compact, in the WHERE header's upper-right area, and
+      shows `正则表达式帮助` / `Regex help` according to the panel language.
+- [ ] Clicking RE opens/reuses one floating panel; clicking again hides it.
+- [ ] The panel is non-modal, does not block WHERE editing, Apply, Ctrl+Enter,
+      table viewing, or normal navigation.
+- [ ] The panel never modifies WHERE, FilterEngine state, history, or query
+      execution.
+- [ ] The panel is natively draggable/resizable, has a close button, and
+      closes on Escape.
+- [ ] Seven tabs exist in the specified order, with Common Examples selected
+      by default and each tab independently scrollable.
+- [ ] Chinese/English switching keeps the panel open, current tab, geometry,
+      and WHERE state unchanged.
+- [ ] Quick Start, Common Examples, Syntax, Modifiers, SAS PRXMATCH,
+      Unsupported, and Tips contain complete bilingual Regex-only content.
+- [ ] All 25 Common Examples and every advertised supported syntax row pass
+      the current V1 validator; unsupported constructs are clearly labeled and
+      remain rejected.
+- [ ] Every Common Example Copy action copies only the example expression and
+      never inserts or applies it.
+- [ ] The panel does not introduce a second Regex validator, parser, filter
+      path, persistence schema, or global language framework.
+- [ ] Existing Regex V1 execution, SAS rendering, display-encoding, timeout,
+      cancellation, and read-only provenance behavior are regression-tested
+      unchanged.
+- [ ] Focused help tests, affected Regex/UI tests, full Viewer tests, Ruff,
+      format, compileall, and `git diff --check` pass.
+- [ ] Windows 11 drag/resize/DPI acceptance is claimed only when actually run.
+
+## 17. Plan confidence and open implementation confirmations
+
+**Plan confidence:** High for repository integration boundaries and the
+requested UI behavior; medium for exact native window flags across all desktop
+platforms until the Qt implementation is exercised.
+
+Verified directly:
+
+* DatasetTab WHERE layout, WhereEditor Apply path, materialized read-only path,
+  MainWindow DatasetTab signal wiring, existing dialog/scroll/copy patterns,
+  AppSettings behavior, offscreen UI test conventions, and current V1
+  `prx_compat` support/rejection behavior.
+* The listed Common Examples were read-only checked against
+  `parse_viewer_pattern()` and accepted by the current V1 validator.
+
+Implementation should confirm:
+
+* the final Qt flag combination preserves native resize/title-bar behavior on
+  the supported Windows build;
+* the system-locale default is acceptable, or whether the panel should default
+  to English to match the current mostly-English application UI;
+* the exact visual width/spacing of the RE button at the supported DPI scales.
+
+No production code or tests are changed by this plan-only task.
