@@ -31,7 +31,7 @@ class SasPrxValidationProgramTests(unittest.TestCase):
             "run;", 1
         )[0]
 
-        self.assertIn("infile datalines dlm='~' truncover;", section)
+        self.assertIn("infile datalines dlm='~' dsd truncover;", section)
         self.assertIn("  datalines4;", section)
         self.assertIn(
             "multiple_statement~/ABC/; data x;~/ABC/; data x;",

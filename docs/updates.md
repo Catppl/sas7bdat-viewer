@@ -1182,6 +1182,25 @@ external SAS, Windows, and large-cache validation remain pending.
 * Combined focused PRX/filter-transaction/SQLite tests: **20 passed**.
 * Full Viewer unittest suite: **636 passed, 2 skipped**.
 * Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+
+## [2026-12-16 undefined model high] Harden SAS validator empty-field parsing
+
+### Updated
+
+* Added SAS `DSD` to both pattern DATALINES readers so empty modifier fields
+  cannot shift unsupported-case metadata into adjacent CSV columns.
+* Updated the validation-program regression to require the corrected input
+  contract.
+* Ran the local production-engine performance probe: approximately 224,000
+  rows/second for a simple PRXMATCH predicate on both 100k and 1m in-memory
+  SQLite rows, with zero timeouts.
+
+### Status
+
+* Validator source/test correction: **complete**.
+* The uploaded SAS CSV still needs to be regenerated with the corrected
+  program before unsupported-case rows can be used as fresh SAS evidence.
+* Windows packaging and target SAS differential validation: **pending**.
 * Real SAS differential execution, Windows packaging, and large-cache benchmark:
   **pending external validation**.
 

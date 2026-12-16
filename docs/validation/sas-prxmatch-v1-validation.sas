@@ -178,7 +178,7 @@ run;
 
 data work.prx_valid_patterns;
   length case_id $48 pattern_literal $160 pattern_body $120 modifiers $8;
-  infile datalines dlm='~' truncover;
+  infile datalines dlm='~' dsd truncover;
   input case_id :$48. pattern_literal :$160. pattern_body :$120. modifiers :$8.;
   datalines;
 literal~/ABC/~ABC~
@@ -204,7 +204,7 @@ data work.prx_unsupported_patterns;
     error_class $48 error_message $160;
   /* DATALINES4 is required because the multiple-statement probe contains
      semicolons as data, not as SAS program terminators. */
-  infile datalines dlm='~' truncover;
+  infile datalines dlm='~' dsd truncover;
   input case_id :$48. pattern_literal :$160. pattern_body :$120. modifiers :$8.
     error_class :$48. error_message :$160.;
   datalines4;

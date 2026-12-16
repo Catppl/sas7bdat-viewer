@@ -1388,3 +1388,9 @@ excluded because their uploaded SAS metadata columns are shifted. This is
 stronger local engine evidence, but it does not establish a new SAS run,
 Unicode/UTF-8 policy, or release compatibility.
 
+The local synthetic performance probe completed without timeouts at about
+224,000 rows/second for a simple non-matching PRXMATCH predicate on both
+100,000 and 1,000,000 in-memory SQLite rows. This is an environment-specific
+baseline only; it is not a Windows packaging or clinical-cache acceptance
+result.
+

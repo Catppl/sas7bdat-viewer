@@ -38,6 +38,11 @@ pattern cases. Their SAS CSV metadata is shifted into the wrong columns, so
 this candidate probe does not manufacture a passing result for those cases.
 The real Viewer engine and UTF-8 SAS session still require separate validation.
 
+The validator source now uses the SAS `DSD` input option for both pattern
+tables, preserving empty modifier fields and preventing unsupported-case
+metadata from shifting columns. Regenerate the uploaded SAS CSV with the
+updated program before treating unsupported-case rows as comparable evidence.
+
 To run the same comparison through the production Viewer V1 engine rather
 than the validation-only Python `re` candidate, add `--engine viewer`:
 
