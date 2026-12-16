@@ -828,3 +828,11 @@ shifting error metadata into later CSV columns. This changes only validation
 fixture construction; it does not change the Viewer regex contract or the
 production WHERE engine.
 
+## SAS PRXMATCH Windows CI packaging evidence — 2026-12-16 undefined model high
+
+The Windows Packages workflow for commit `b08084c` completed successfully,
+including Base/P21 packaging, bundle residue verification, checksums, and
+artifact publication. This upgrades Windows packaging from unverified local
+status to CI-build evidence. Manual Windows 11 launch/use acceptance remains
+unverified, as does real SAS differential execution.
+

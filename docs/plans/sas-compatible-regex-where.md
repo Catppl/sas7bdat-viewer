@@ -1464,3 +1464,16 @@ The V1 UDF now checks the inherited context both before starting a bounded
 match and immediately after it returns. This preserves the operation deadline
 even when a match completes at the deadline boundary.
 
+## 25. Windows CI packaging evidence — 2026-12-16 undefined model high
+
+GitHub Actions run `49762039526` for commit `b08084c2c13ca21b87ec917b6028247279002893`
+completed successfully. The Windows job used Python 3.12 and completed the
+Base/P21 build, package checksum generation, retired-resource bundle
+verification, release-artifact upload, and ETFL validation-artifact upload.
+The automatic pre-release publication job also completed successfully.
+
+This is genuine Windows CI packaging evidence, including the packaged
+`regex` dependency path exercised by the build. It is not a manual Windows 11
+boot/interactive acceptance result, and it does not provide SAS runtime
+differential evidence. Those two gates remain separate.
+

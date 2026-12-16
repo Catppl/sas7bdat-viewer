@@ -1324,6 +1324,22 @@ external SAS, Windows, and large-cache validation remain pending.
 * A fresh SAS run is still required; the checked-in CSV remains historical
   evidence until regenerated with this validator.
 
+## [2026-12-16 undefined model high] Record Windows CI packaging evidence
+
+### Updated
+
+* GitHub Actions Windows Packages run `49762039526` completed successfully for
+  commit `b08084c`.
+* Base/P21 builds, checksum generation, retired-resource bundle verification,
+  release artifact upload, ETFL artifact upload, and automatic pre-release
+  publication all passed.
+
+### Status
+
+* Windows CI packaging: **passed**.
+* Manual Windows 11 launch/interactive acceptance: **not run**.
+* Real SAS differential execution and refreshed SAS result CSV: **pending**.
+
 ## [2026-12-16 undefined model high] Cover Listing result-connection regex path
 
 ### Updated
