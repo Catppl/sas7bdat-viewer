@@ -1284,3 +1284,25 @@ external SAS, Windows, and large-cache validation remain pending.
   the **120 unsupported rows** remain excluded because the uploaded SAS
   metadata columns are shifted.
 * Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+
+## [2026-12-16 undefined model high] Propagate regex context through Workers
+
+### Updated
+
+* Worker calls now bind a bounded `RegexQueryContext` with the Worker
+  cancellation callback.
+* Read-only SQLite connections inherit that context, covering PRXMATCH paths in
+  Builder and analysis engines without changing typed Engine inputs.
+* Inherited Worker connections avoid installing regex-specific SQLite progress
+  callbacks; explicit DataStore contexts retain progress-handler interruption.
+* Added a regression proving an inherited expired context surfaces a typed
+  timeout instead of a generic SQLite failure.
+
+### Status
+
+* Focused SQLite/PRX/export/Worker tests: **36 passed**.
+* Full Viewer regression: **642 passed, 2 skipped**.
+* Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+* Real SAS differential execution, corrected unsupported-case CSV, Windows
+  packaging/boot, and representative clinical-cache performance remain
+  external validation items.

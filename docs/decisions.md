@@ -799,3 +799,18 @@ This entry supersedes the earlier narrower statement that export and analysis
 paths had no operation-level context; the remaining exception is the Builder
 engine boundary described above.
 
+## SAS PRXMATCH Worker query-context propagation — 2026-12-16 undefined model high
+
+Builder and analysis Workers bind one operation-local `RegexQueryContext` while
+their callable runs. Read-only source connections opened through the shared
+SQLite access helper inherit that context, so PRXMATCH evaluation in Builder
+engines receives the worker cancellation callback and operation deadline. The
+inherited connection registration does not install a progress handler for
+ordinary Worker connections; per-match checks provide the regex boundary, while
+DataStore's explicit contexts retain progress-handler interruption where its
+candidate/page contract requires it.
+
+This closes the local Builder context-propagation gap without changing Engine
+configuration contracts, filter semantics, or the external SAS/Windows
+validation gates.
+

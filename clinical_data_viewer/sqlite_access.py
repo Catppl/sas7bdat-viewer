@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from .prx_compat import register_sqlite_prxmatch
+from .prx_compat import current_regex_query_context, register_sqlite_prxmatch
 
 _ATTACH_ALIAS = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -22,7 +22,11 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
 
     _require_database_file(path, stage="open_read_only_database")
     connection = sqlite3.connect(database_uri(path, mode="ro"), uri=True)
-    register_sqlite_prxmatch(connection)
+    register_sqlite_prxmatch(
+        connection,
+        context=current_regex_query_context(),
+        install_progress=False,
+    )
     return connection
 
 

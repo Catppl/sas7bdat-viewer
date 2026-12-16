@@ -12,6 +12,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Final
@@ -114,6 +115,30 @@ class RegexQueryContext:
         if self._failure is not None:
             raise self._failure
         self.check()
+
+
+_CURRENT_QUERY_CONTEXT: ContextVar[RegexQueryContext | None] = ContextVar(
+    "current_regex_query_context", default=None
+)
+
+
+@contextmanager
+def bind_regex_query_context(
+    context: RegexQueryContext | None,
+) -> Iterator[None]:
+    """Bind a worker-owned context for connections opened in this call stack."""
+
+    token = _CURRENT_QUERY_CONTEXT.set(context)
+    try:
+        yield
+    finally:
+        _CURRENT_QUERY_CONTEXT.reset(token)
+
+
+def current_regex_query_context() -> RegexQueryContext | None:
+    """Return the context inherited by a newly opened SQLite connection."""
+
+    return _CURRENT_QUERY_CONTEXT.get()
 
 
 @contextmanager
@@ -285,6 +310,7 @@ def register_sqlite_prxmatch(
     *,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     context: RegexQueryContext | None = None,
+    install_progress: bool = True,
 ) -> None:
     """Register the single bounded PRXMATCH UDF on an SQLite connection."""
 
@@ -295,7 +321,7 @@ def register_sqlite_prxmatch(
         return prxmatch_position(pattern, value, timeout=timeout, context=context)
 
     connection.create_function("sas_prxmatch", 2, _udf)
-    if context is not None:
+    if context is not None and install_progress:
         connection.set_progress_handler(context.progress, 1_000)
 
 
@@ -308,6 +334,8 @@ __all__ = [
     "PrxMatchTimeoutError",
     "PrxPattern",
     "RegexQueryContext",
+    "bind_regex_query_context",
+    "current_regex_query_context",
     "parse_prx_literal",
     "parse_viewer_pattern",
     "prxmatch_position",

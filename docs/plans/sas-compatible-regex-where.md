@@ -1436,3 +1436,25 @@ treated as complete query-context coverage.
 This section supersedes the narrower export/analysis wording in Section 22;
 that earlier entry remains as historical implementation evidence.
 
+## 24. Worker-owned query context for Builder paths — 2026-12-16 undefined model high
+
+Builder and analysis workers now bind a module-local `RegexQueryContext` for
+the duration of the worker call. Read-only SQLite connections opened through
+`sqlite_access.connect_read_only()` inherit that context, so PRXMATCH UDF calls
+inside Rule-Based, Categorical, AE, PROC MEANS, Baseline, Shift, and related
+engines receive the same operation deadline and cancellation callback as the
+owning worker. This closes the previous Builder-engine context gap without
+changing typed Config/DatasetHandle execution or adding a second filter path.
+
+The inherited worker context deliberately does not install SQLite progress
+callbacks on ordinary read-only connections. The PRXMATCH UDF checks the
+deadline and cancellation before every match, while DataStore operations that
+need interruption between UDF calls continue to install their explicit
+progress handler. Non-regex worker queries therefore retain their existing
+execution behavior and overhead profile.
+
+This is still local query-context evidence, not SAS compatibility evidence.
+The target SAS differential run, corrected unsupported-case CSV, Windows
+packaging/boot, and representative clinical-cache benchmark remain external
+release gates.
+

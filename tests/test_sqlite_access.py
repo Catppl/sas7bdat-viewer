@@ -7,6 +7,12 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from clinical_data_viewer.prx_compat import (
+    PrxMatchTimeoutError,
+    RegexQueryContext,
+    bind_regex_query_context,
+    regex_error_boundary,
+)
 from clinical_data_viewer.sqlite_access import (
     attach_read_only,
     connect_attachment_workspace,
@@ -133,6 +139,29 @@ class SqliteAccessTests(unittest.TestCase):
                     ).fetchone()[0],
                     3,
                 )
+            finally:
+                connection.close()
+
+    def test_read_only_connection_inherits_bound_regex_deadline(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.sqlite"
+            with closing(sqlite3.connect(source)) as connection:
+                connection.execute("CREATE TABLE dataset (value TEXT)")
+                connection.execute("INSERT INTO dataset VALUES ('A PAIN')")
+                connection.commit()
+
+            context = RegexQueryContext(deadline_monotonic=0.0)
+            with bind_regex_query_context(context):
+                connection = connect_read_only(source)
+            try:
+                with (
+                    self.assertRaises(PrxMatchTimeoutError),
+                    regex_error_boundary(context),
+                ):
+                    connection.execute(
+                        "SELECT sas_prxmatch(?, value) FROM dataset",
+                        ("/pain/i",),
+                    ).fetchone()
             finally:
                 connection.close()
 

@@ -7,6 +7,13 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
+from .prx_compat import (
+    DEFAULT_QUERY_TIMEOUT_SECONDS,
+    RegexQueryContext,
+    bind_regex_query_context,
+    regex_error_boundary,
+)
+
 
 class WorkerSignals(QObject):
     result = Signal(object)
@@ -49,8 +56,16 @@ class Worker(QRunnable):
 
     @Slot()
     def run(self) -> None:
+        regex_context = RegexQueryContext.with_timeout(
+            DEFAULT_QUERY_TIMEOUT_SECONDS,
+            cancellation=lambda: self.cancelled,
+        )
         try:
-            result = self.function(self)
+            with (
+                bind_regex_query_context(regex_context),
+                regex_error_boundary(regex_context),
+            ):
+                result = self.function(self)
             if not self.cancelled:
                 self.signals.result.emit(result)
         except Exception as error:  # noqa: BLE001 - worker boundary reports arbitrary task failures
