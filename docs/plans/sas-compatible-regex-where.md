@@ -1374,10 +1374,17 @@ the target SAS session. Position-sensitive comparisons such as `= 3` and
 the numeric PRXMATCH contract available for Boolean filtering without claiming
 cross-engine positional equivalence.
 
-The follow-up verification covered 14 focused PRX tests, 20 focused
+The follow-up verification covered 16 focused PRX/probe tests, 20 focused
 PRX/filter-transaction/SQLite tests, and the full Viewer unittest suite with
-636 passing tests and 2 expected skips. Ruff, changed-file formatting,
+637 passing tests and 2 expected skips. Ruff, changed-file formatting,
 compileall, and `git diff --check` passed. Real SAS differential execution,
 Windows packaging acceptance, and the 100k/1m-row benchmark remain pending
 external validation and therefore remain release-gate items.
+
+The production `prx_compat` engine was also run through the uploaded LATIN1
+fixture comparator: all 450 comparable valid rows matched the uploaded SAS
+positions and Boolean results; the same 120 unsupported-case rows remain
+excluded because their uploaded SAS metadata columns are shifted. This is
+stronger local engine evidence, but it does not establish a new SAS run,
+Unicode/UTF-8 policy, or release compatibility.
 

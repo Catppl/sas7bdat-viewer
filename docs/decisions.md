@@ -759,3 +759,12 @@ compatibility guard, not a change to the SAS PRXMATCH return contract; the
 release gate still requires real SAS differential evidence before advertising
 position-sensitive non-ASCII comparisons.
 
+## SAS PRXMATCH production-engine fixture comparison — 2026-12-16 undefined model high
+
+The production `prx_compat` engine now has an explicit comparator mode for the
+uploaded LATIN1 SAS7BDAT fixture. It matched all 450 comparable valid rows in
+the existing SAS CSV; 120 unsupported rows remain excluded because the
+uploaded unsupported-case metadata is column-shifted. This is local fixture
+evidence only and does not replace a fresh SAS differential run or establish
+UTF-8/non-ASCII position compatibility.
+

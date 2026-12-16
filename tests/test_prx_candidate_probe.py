@@ -42,6 +42,17 @@ class PrxCandidateProbeTests(unittest.TestCase):
             )
             self.assertEqual(literal["prx_position"], "7")
 
+    def test_production_viewer_engine_matches_comparable_sas_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            viewer = Path(directory) / "viewer.csv"
+            differences = Path(directory) / "differences.csv"
+            self.assertEqual(probe(SAS, FIXTURE, viewer, engine="viewer"), 450)
+            self.assertEqual(compare(SAS, viewer, differences), 1)
+            with differences.open(newline="", encoding="utf-8") as stream:
+                mismatches = list(csv.DictReader(stream))
+            self.assertEqual(len(mismatches), 120)
+            self.assertEqual({row["field"] for row in mismatches}, {"row"})
+
 
 if __name__ == "__main__":
     unittest.main()

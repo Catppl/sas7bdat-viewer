@@ -1184,3 +1184,31 @@ external SAS, Windows, and large-cache validation remain pending.
 * Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
 * Real SAS differential execution, Windows packaging, and large-cache benchmark:
   **pending external validation**.
+
+## [2026-12-16 undefined model high] Compare the production Viewer regex engine
+
+### Updated
+
+* Added a `--engine viewer` mode to the existing Phase 0 fixture probe so the
+  committed `prx_compat` implementation can be compared directly with the
+  uploaded SAS CSV.
+* Added regression coverage for the production-engine comparison path.
+
+### Status
+
+* Production Viewer engine: **450 comparable valid rows matched**.
+* Unsupported SAS metadata rows: **120 excluded** because the uploaded columns
+  are shifted; no unsupported result was fabricated.
+* Fresh SAS execution, UTF-8/position validation, Windows packaging, and the
+  large-cache benchmark: **pending external validation**.
+
+## [2026-12-16 undefined model high] Verify production-engine fixture comparison
+
+### Status
+
+* Focused PRX/probe tests: **16 passed**.
+* Full Viewer unittest suite: **637 passed, 2 skipped**.
+* The production-engine comparison matched all **450 comparable valid rows**;
+  the **120 unsupported rows** remain excluded because the uploaded SAS
+  metadata columns are shifted.
+* Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.

@@ -38,6 +38,20 @@ pattern cases. Their SAS CSV metadata is shifted into the wrong columns, so
 this candidate probe does not manufacture a passing result for those cases.
 The real Viewer engine and UTF-8 SAS session still require separate validation.
 
+To run the same comparison through the production Viewer V1 engine rather
+than the validation-only Python `re` candidate, add `--engine viewer`:
+
+```text
+python scripts/probe_prx_candidate.py \
+  --engine viewer \
+  --sas docs/validation/sas_prxmatch_results.csv \
+  --fixture docs/validation/sas_prxmatch_fixture.sas7bdat \
+  --output /tmp/prx_viewer_results.csv
+```
+
+This still uses the uploaded SAS CSV and LATIN1 fixture; it is a local
+production-engine comparison, not a new SAS execution.
+
 ```text
 python scripts/compare_sas_prxmatch_validation.py \
   --sas /path/to/sas_prxmatch_results.csv \

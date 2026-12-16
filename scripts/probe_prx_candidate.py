@@ -1,7 +1,9 @@
-"""Phase 0 Python-re candidate probe against the uploaded SAS fixture.
+"""Phase 0 regex probe against the uploaded SAS fixture.
 
-This is not the Viewer regex engine. SAS CSV supplies case metadata only;
-source values come from the independently read SAS7BDAT fixture.
+The default ``candidate`` engine is Python ``re`` and is validation-only.  The
+``viewer`` engine uses the production ``prx_compat`` implementation. SAS CSV
+supplies case metadata only; source values come from the independently read
+SAS7BDAT fixture.
 """
 
 from __future__ import annotations
@@ -13,8 +15,18 @@ from pathlib import Path
 
 import pyreadstat
 
+from clinical_data_viewer.prx_compat import parse_prx_literal, prxmatch_position
 
-def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
+
+def probe(
+    sas_csv: Path,
+    fixture: Path,
+    output: Path,
+    *,
+    engine: str = "candidate",
+) -> int:
+    if engine not in {"candidate", "viewer"}:
+        raise ValueError(f"Unknown probe engine: {engine}")
     source, metadata = pyreadstat.read_sas7bdat(
         str(fixture), output_format="dict", user_missing=True
     )
@@ -47,18 +59,25 @@ def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
             raise TypeError(f"Expected character variable {variable}")
         # SAS source_value is a fixed $80 field. pyreadstat trims stored padding.
         value = value.ljust(80)
-        flags = 0
-        for modifier, flag in (
-            ("i", re.IGNORECASE),
-            ("m", re.MULTILINE),
-            ("s", re.DOTALL),
-        ):
-            if modifier in case["modifiers"]:
-                flags |= flag
-        if set(case["modifiers"]) - set("ims"):
-            raise ValueError(f"Unknown modifier for {case['case_id']}")
-        match = re.search(case["pattern_body"], value, flags)
-        position = match.start() + 1 if match else 0
+        if engine == "viewer":
+            position = prxmatch_position(
+                parse_prx_literal(case["pattern_literal"]), value
+            )
+            matched = position > 0
+        else:
+            flags = 0
+            for modifier, flag in (
+                ("i", re.IGNORECASE),
+                ("m", re.MULTILINE),
+                ("s", re.DOTALL),
+            ):
+                if modifier in case["modifiers"]:
+                    flags |= flag
+            if set(case["modifiers"]) - set("ims"):
+                raise ValueError(f"Unknown modifier for {case['case_id']}")
+            match = re.search(case["pattern_body"], value, flags)
+            position = match.start() + 1 if match else 0
+            matched = match is not None
         candidate = {field: "" for field in fields}
         for field in (
             "case_id",
@@ -78,8 +97,8 @@ def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
             source_value_byte_length="80",
             source_value_character_length="80",
             prx_position=str(position),
-            match_boolean="1" if match else "0",
-            not_re_boolean="0" if match else "1",
+            match_boolean="1" if matched else "0",
+            not_re_boolean="0" if matched else "1",
             status="valid",
             error_class="",
         )
@@ -91,7 +110,8 @@ def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
         writer.writeheader()
         writer.writerows(result)
     print(
-        f"Candidate rows: {len(result)}; unsupported SAS cases omitted: {len(rows) - len(result)}"
+        f"{engine} rows: {len(result)}; unsupported SAS cases omitted: "
+        f"{len(rows) - len(result)}"
     )
     return len(result)
 
@@ -101,8 +121,14 @@ def main() -> None:
     parser.add_argument("--sas", type=Path, required=True)
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--engine",
+        choices=("candidate", "viewer"),
+        default="candidate",
+        help="candidate uses Python re; viewer uses the production prx_compat engine",
+    )
     args = parser.parse_args()
-    probe(args.sas, args.fixture, args.output)
+    probe(args.sas, args.fixture, args.output, engine=args.engine)
 
 
 if __name__ == "__main__":
