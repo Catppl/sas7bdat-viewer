@@ -727,6 +727,17 @@ are evidence for the implementation path only; SAS 9.4 differential execution,
 Windows packaging, and large-cache performance remain pending external
 validation.
 
+## SAS PRXMATCH query-local deadline and cancellation — 2026-12-16 undefined model high
+
+Regex candidate queries now use a connection-local `RegexQueryContext` when a
+PRXMATCH filter is applied from the DatasetTab. The same context covers the
+initial count and page query, combines a monotonic query deadline with the
+bounded per-match timeout, and exposes worker cancellation through SQLite's
+progress handler. SQLite's generic interruption/UDF error is mapped back to a
+typed timeout or cancellation error at the DataStore boundary; no failure is
+treated as zero matches. Ordinary non-regex queries do not install the
+regex-specific progress handler.
+
 ## SAS PRXMATCH Phase 0 candidate comparison — 2026-12-16 gpt-6-sol unspecified
 
 The uploaded LATIN1 SAS7BDAT fixture is the source of the candidate probe's
@@ -737,4 +748,14 @@ requires the planned compatibility, timeout, and packaging evaluation.
 Unsupported-case CSV columns are shifted and are excluded from the candidate
 comparison until corrected evidence exists. The 450 comparable valid cases
 do not establish Viewer or UTF-8 compatibility.
+
+## SAS PRXMATCH position comparison boundary — 2026-12-16 undefined model high
+
+Until Phase 0 establishes the target SAS/Viewer position unit for non-ASCII
+effective values, FilterEngine accepts only PRXMATCH comparisons that express
+Boolean match semantics (`> 0`, `= 0`, and `!= 0`). Explicit position tests such
+as `PRXMATCH(...) = 3` are rejected with a validation error. This is a narrow
+compatibility guard, not a change to the SAS PRXMATCH return contract; the
+release gate still requires real SAS differential evidence before advertising
+position-sensitive non-ASCII comparisons.
 

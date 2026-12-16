@@ -54,6 +54,7 @@ from ..integrations.p21.result_view import (
 )
 from ..integrations.p21.snapshot import SnapshotBuilder
 from ..merge_datasets import MergeDatasetsEngine
+from ..prx_compat import DEFAULT_QUERY_TIMEOUT_SECONDS, RegexQueryContext
 from ..resources import resource_path
 from ..sas_reader import SasDatasetReader
 from ..settings import (
@@ -2240,9 +2241,16 @@ class MainWindow(QMainWindow):
                 return
             self._show_error("Dataset Query Failed", message, details)
 
-        self._submit(
-            tab,
-            lambda _worker: self.store.query_page(
+        def query_candidate(worker: Worker):
+            regex_context = (
+                RegexQueryContext.with_timeout(
+                    DEFAULT_QUERY_TIMEOUT_SECONDS,
+                    cancellation=lambda: worker.cancelled,
+                )
+                if "sas_prxmatch(" in compiled.sql.casefold()
+                else None
+            )
+            return self.store.query_page(
                 handle.database_path,
                 handle.metadata,
                 tuple(tab.visible_columns),
@@ -2252,7 +2260,12 @@ class MainWindow(QMainWindow):
                 self.settings.page_size,
                 None,
                 display_encodings,
-            ),
+                regex_context=regex_context,
+            )
+
+        self._submit(
+            tab,
+            query_candidate,
             completed,
             failed,
         )

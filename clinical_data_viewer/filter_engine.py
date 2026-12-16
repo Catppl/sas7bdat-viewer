@@ -191,6 +191,19 @@ class FilterEngine:
                 return f"({column} IS NULL OR {column} = '')", []
             return f"({column} IS NULL)", []
         if isinstance(expression, Comparison):
+            if (
+                isinstance(expression.left, FunctionOperand)
+                and expression.left.name.upper() == "PRXMATCH"
+                and not (
+                    expression.operator in {"=", "!=", ">"}
+                    and isinstance(expression.operand, LiteralOperand)
+                    and expression.operand.value == 0
+                )
+            ):
+                raise WhereValidationError(
+                    "PRXMATCH position comparisons are limited to zero/nonzero "
+                    "tests until the V1 non-ASCII position policy is verified."
+                )
             column, left_parameters, variable, kind = self._expression(expression.left)
             operand_sql, parameters, _right = self._operand(
                 variable, kind, expression.operand

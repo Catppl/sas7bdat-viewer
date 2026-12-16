@@ -1331,8 +1331,10 @@ SAS probe is run.
 **Known current evidence:** parser, FilterEngine, AST serializer, DataStore
 display overlay, direct SQLite connection inventory, SAS renderer, UI read-only
 WHERE behavior, existing tests, and the committed synthetic SAS7BDAT/XPT reader
-fixtures were inspected. The Phase 0 reader fixture tests pass. No production
-WHERE Engine, Parser, or runtime execution code was changed.
+fixtures were inspected. The Phase 0 reader fixture tests pass. The local
+parser, runtime execution, renderer, and UI implementation is now committed;
+the remaining unverified items below are external compatibility/benchmark
+evidence rather than unstarted code.
 
 **Not yet validated:** actual SAS 9.4 execution, fixed-width trailing-space
 parity, Unicode/encoding match positions, regex timeout behavior under the final
@@ -1354,4 +1356,28 @@ Local verification passed, including the focused PRX/WHERE/UI/SQLite tests and
 the full Viewer unittest suite. This does not promote the Phase 0 SAS decision
 table: real SAS differential execution, Windows packaging acceptance, and the
 large-cache benchmark remain pending and are still release-gate evidence.
+
+The local implementation also includes a connection-local
+`RegexQueryContext` for regex candidate filtering. It shares one monotonic
+deadline across the initial count and page, checks worker cancellation through
+the SQLite progress handler, and maps interrupted SQLite/UDF failures back to
+typed timeout or cancellation errors. This boundary is intentionally not
+installed for ordinary non-regex queries.
+
+## 21. Current local implementation verification — 2026-12-16 undefined model high
+
+The local V1 implementation now also enforces the Phase 0 position boundary at
+the FilterEngine boundary: PRXMATCH predicates may use only zero/nonzero tests
+(`> 0`, `= 0`, or `!= 0`) until the non-ASCII position unit is verified against
+the target SAS session. Position-sensitive comparisons such as `= 3` and
+`>= 1` fail explicitly instead of returning an unverified result. This keeps
+the numeric PRXMATCH contract available for Boolean filtering without claiming
+cross-engine positional equivalence.
+
+The follow-up verification covered 14 focused PRX tests, 20 focused
+PRX/filter-transaction/SQLite tests, and the full Viewer unittest suite with
+636 passing tests and 2 expected skips. Ruff, changed-file formatting,
+compileall, and `git diff --check` passed. Real SAS differential execution,
+Windows packaging acceptance, and the 100k/1m-row benchmark remain pending
+external validation and therefore remain release-gate items.
 

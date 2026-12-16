@@ -1137,3 +1137,50 @@ in this environment.
   performance benchmark: **not run / pending external validation**.
 * Production code is implemented locally but has not yet been committed or
   pushed in this worktree.
+
+## [2026-12-16 undefined model high] Add query-local regex deadline/cancellation
+
+### Updated
+
+* Added `RegexQueryContext` with monotonic deadline, worker cancellation,
+  per-match remaining-budget calculation, counters, and SQLite progress-handler
+  interruption.
+* Candidate WHERE count/page queries share one context; DataStore maps SQLite
+  interruption back to typed timeout/cancellation errors instead of returning
+  zero rows.
+* Added focused regressions for typed cancellation, direct SQLite deadline
+  interruption, and DataStore deadline mapping.
+
+### Status
+
+* Focused PRX/query-context tests: **13 passed**.
+* Full Viewer regression after this follow-up: **pending rerun**.
+* Real SAS differential, Windows packaging, and large-cache benchmark remain
+  external validation items.
+
+## [2026-12-16 undefined model high] Verify query-context follow-up and commit state
+
+The query-context follow-up was subsequently verified with **19 focused tests**
+and the complete implementation was committed and pushed as
+`75d1b43 implement SAS-compatible regex WHERE V1`. The earlier “not yet
+committed or pushed” wording above is historical and no longer describes the
+repository state. A fresh full-suite run is required after this follow-up;
+external SAS, Windows, and large-cache validation remain pending.
+
+## [2026-12-16 undefined model high] Close PRXMATCH position-policy boundary
+
+### Updated
+
+* FilterEngine now rejects unverified position-sensitive PRXMATCH comparisons
+  and permits only zero/nonzero Boolean tests until the Phase 0 non-ASCII
+  position policy is established.
+* Added focused regression coverage for accepted and rejected comparison forms.
+
+### Status
+
+* Focused PRX tests: **14 passed**.
+* Combined focused PRX/filter-transaction/SQLite tests: **20 passed**.
+* Full Viewer unittest suite: **636 passed, 2 skipped**.
+* Ruff, changed-file formatting, compileall, and `git diff --check`: **passed**.
+* Real SAS differential execution, Windows packaging, and large-cache benchmark:
+  **pending external validation**.

@@ -15,6 +15,11 @@ from .domain import (
     SortSpec,
 )
 from .filter_engine import CompiledFilter, quote_identifier
+from .prx_compat import (
+    RegexQueryContext,
+    regex_error_boundary,
+    register_sqlite_prxmatch,
+)
 from .sqlite_access import connect_read_only
 
 
@@ -148,6 +153,7 @@ class DataStore:
         limit: int,
         known_count: int | None = None,
         display_encodings: dict[str, str] | None = None,
+        regex_context: RegexQueryContext | None = None,
     ) -> PageResult:
         selected = _validated_columns(columns, metadata)
         display_encodings = display_encodings or {}
@@ -155,7 +161,12 @@ class DataStore:
             metadata, compiled_filter, display_encodings
         )
         where = self._where_clause(metadata, effective_filter)
-        with closing(connect_read_only(database_path)) as connection:
+        with (
+            closing(connect_read_only(database_path)) as connection,
+            regex_error_boundary(regex_context),
+        ):
+            if regex_context is not None:
+                register_sqlite_prxmatch(connection, context=regex_context)
             connection.execute("PRAGMA case_sensitive_like=ON")
             filtered_count = known_count
             if filtered_count is None:

@@ -9,9 +9,11 @@ from clinical_data_viewer.codegen.sas.filter_renderer import sas_filter_expressi
 from clinical_data_viewer.data_store import DataStore
 from clinical_data_viewer.domain import SortSpec, VariableMetadata
 from clinical_data_viewer.filter_ast import serialize_filter_ast
-from clinical_data_viewer.filter_engine import FilterEngine
+from clinical_data_viewer.filter_engine import FilterEngine, WhereValidationError
 from clinical_data_viewer.prx_compat import (
+    PrxMatchCancelledError,
     PrxMatchTimeoutError,
+    RegexQueryContext,
     parse_prx_literal,
     parse_viewer_pattern,
     prxmatch_position,
@@ -74,6 +76,25 @@ class PrxCompatibilityTests(unittest.TestCase):
             sas_filter_expression(ast), r"PRXMATCH('/^pain\d+$/i', AETERM) > 0"
         )
 
+    def test_unverified_position_comparisons_are_rejected(self) -> None:
+        with self.assertRaises(WhereValidationError):
+            FilterEngine(VARIABLES).compile("PRXMATCH('/pain/', AETERM) = 3")
+        with self.assertRaises(WhereValidationError):
+            FilterEngine(VARIABLES).compile("PRXMATCH('/pain/', AETERM) >= 1")
+
+        self.assertEqual(
+            FilterEngine(VARIABLES)
+            .compile("PRXMATCH('/pain/', AETERM) = 0")
+            .parameters,
+            ("/pain/", 0),
+        )
+        self.assertEqual(
+            FilterEngine(VARIABLES)
+            .compile("PRXMATCH('/pain/', AETERM) != 0")
+            .parameters,
+            ("/pain/", 0),
+        )
+
     def test_statement_wrapper_round_trips_without_reparsing_pattern_text(self) -> None:
         expression = parse_where(r"where AETERM RE '(?i)pain;?' ;")
         compiled = FilterEngine(VARIABLES).compile_expression(expression)
@@ -92,6 +113,58 @@ class PrxCompatibilityTests(unittest.TestCase):
         pattern = parse_viewer_pattern(r"(a+)+$")
         with self.assertRaises(PrxMatchTimeoutError):
             prxmatch_position(pattern, "a" * 100_000 + "!", timeout=0.0001)
+
+    def test_query_context_cancellation_is_typed(self) -> None:
+        context = RegexQueryContext(cancellation=lambda: True)
+        with self.assertRaises(PrxMatchCancelledError):
+            prxmatch_position(parse_prx_literal(r"/pain/"), "pain", context=context)
+
+    def test_query_context_deadline_interrupts_sqlite(self) -> None:
+        import time
+
+        context = RegexQueryContext(deadline_monotonic=time.monotonic() - 1)
+        connection = sqlite3.connect(":memory:")
+        try:
+            register_sqlite_prxmatch(connection, context=context)
+            with self.assertRaises(sqlite3.OperationalError):
+                connection.execute(
+                    "SELECT sas_prxmatch(?, ?)", ("/pain/", "pain")
+                ).fetchone()
+            with self.assertRaises(PrxMatchTimeoutError):
+                context.raise_if_failed()
+        finally:
+            connection.close()
+
+    def test_datastore_maps_query_deadline_instead_of_returning_zero_rows(self) -> None:
+        import time
+
+        from clinical_data_viewer.domain import DatasetMetadata
+
+        metadata = (VariableMetadata("AETERM", kind="character", length=20),)
+        dataset_metadata = DatasetMetadata("AE", variables=metadata, row_count=1)
+        with tempfile.TemporaryDirectory() as temporary:
+            database = Path(temporary) / "dataset.sqlite"
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    'CREATE TABLE dataset (_source_row INTEGER PRIMARY KEY, "AETERM" TEXT)'
+                )
+                connection.execute("INSERT INTO dataset VALUES (1, 'pain')")
+                connection.commit()
+            finally:
+                connection.close()
+            context = RegexQueryContext(deadline_monotonic=time.monotonic() - 1)
+            with self.assertRaises(PrxMatchTimeoutError):
+                DataStore().query_page(
+                    database,
+                    dataset_metadata,
+                    ["AETERM"],
+                    FilterEngine(metadata).compile("AETERM RE 'pain'"),
+                    SortSpec("AETERM"),
+                    0,
+                    20,
+                    regex_context=context,
+                )
 
     def test_datastore_applies_display_encoding_overlay_inside_prxmatch(self) -> None:
         metadata = (VariableMetadata("AETERM", kind="character", length=200),)
