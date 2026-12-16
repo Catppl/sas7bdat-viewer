@@ -202,17 +202,39 @@ run;
 data work.prx_unsupported_patterns;
   length case_id $48 pattern_literal $160 pattern_body $120 modifiers $8
     error_class $48 error_message $160;
-  /* DATALINES4 is required because the multiple-statement probe contains
-     semicolons as data, not as SAS program terminators. */
-  infile datalines dlm='~' dsd truncover;
-  input case_id :$48. pattern_literal :$160. pattern_body :$120. modifiers :$8.
-    error_class :$48. error_message :$160.;
-  datalines4;
-dynamic_pattern~<dynamic>~<dynamic>~~dynamic_pattern~V1 requires a literal PRX pattern
-unicode_property~/\\p{L}/~\\p{L}~~unsupported_construct~V1 profile has no verified Unicode property mapping
-perl_code~/(?{1})/~(?{1})~~unsupported_construct~Perl code execution is not accepted
-multiple_statement~/ABC/; data x;~/ABC/; data x;~~multiple_statement~Only one PRXMATCH expression is accepted
-;;;;
+  /* Use explicit assignments so semicolons in the probe value cannot be
+     interpreted as DATA step input delimiters or shift later CSV columns. */
+  case_id = 'dynamic_pattern';
+  pattern_literal = '<dynamic>';
+  pattern_body = '<dynamic>';
+  modifiers = '';
+  error_class = 'dynamic_pattern';
+  error_message = 'V1 requires a literal PRX pattern';
+  output;
+
+  case_id = 'unicode_property';
+  pattern_literal = '/\p{L}/';
+  pattern_body = '\p{L}';
+  modifiers = '';
+  error_class = 'unsupported_construct';
+  error_message = 'V1 profile has no verified Unicode property mapping';
+  output;
+
+  case_id = 'perl_code';
+  pattern_literal = '/(?{1})/';
+  pattern_body = '(?{1})';
+  modifiers = '';
+  error_class = 'unsupported_construct';
+  error_message = 'Perl code execution is not accepted';
+  output;
+
+  case_id = 'multiple_statement';
+  pattern_literal = '/ABC/; data x;';
+  pattern_body = '/ABC/; data x;';
+  modifiers = '';
+  error_class = 'multiple_statement';
+  error_message = 'Only one PRXMATCH expression is accepted';
+  output;
 run;
 
 /* Valid cases are evaluated only after all source/pattern rows exist.  A

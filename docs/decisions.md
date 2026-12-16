@@ -819,3 +819,12 @@ The UDF checks the inherited context before and after each bounded match, so a
 match that returns at the deadline boundary cannot be accepted as a completed
 operation.
 
+## SAS PRXMATCH unsupported-probe row construction — 2026-12-16 undefined model high
+
+The standalone SAS validator now creates its fixed unsupported-pattern rows
+with explicit DATA step assignments instead of delimiter-based DATALINES4
+input. This keeps embedded semicolons in the multiple-statement probe from
+shifting error metadata into later CSV columns. This changes only validation
+fixture construction; it does not change the Viewer regex contract or the
+production WHERE engine.
+

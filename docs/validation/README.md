@@ -74,10 +74,10 @@ The committed fixture files under `fixtures/` are generated from the same
 synthetic shape for local reader tests.  Their provenance is recorded in
 `fixtures/MANIFEST.txt`; they are not real clinical data.
 
-The unsupported-pattern section uses SAS `DATALINES4` because the
-`multiple_statement` probe intentionally contains semicolons as data. It ends
-with a standalone `;;;;` terminator; do not change it back to ordinary
-`DATALINES`.
+The unsupported-pattern section uses explicit DATA step assignments because
+the `multiple_statement` probe intentionally contains semicolons as data.
+This avoids delimiter parsing that could shift the error metadata into later
+CSV columns when the program is rerun in SAS.
 
 ## AE SOC/PT SAS differential validation
 

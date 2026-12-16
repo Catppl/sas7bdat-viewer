@@ -1307,6 +1307,23 @@ external SAS, Windows, and large-cache validation remain pending.
   packaging/boot, and representative clinical-cache performance remain
   external validation items.
 
+## [2026-12-16 undefined model high] Harden unsupported SAS probe rows
+
+### Updated
+
+* Replaced delimiter-based unsupported-pattern input in the standalone SAS
+  validator with explicit DATA step assignments.
+* Prevented the embedded semicolon probe from shifting unsupported-case error
+  metadata into later CSV columns on the next SAS run.
+* Updated the validator regression test and README explanation.
+
+### Status
+
+* Validator source tests: **3 passed**.
+* Production Viewer code and runtime behavior: **unchanged**.
+* A fresh SAS run is still required; the checked-in CSV remains historical
+  evidence until regenerated with this validator.
+
 ## [2026-12-16 undefined model high] Cover Listing result-connection regex path
 
 ### Updated

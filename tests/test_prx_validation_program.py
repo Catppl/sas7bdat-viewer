@@ -25,19 +25,19 @@ class SasPrxValidationProgramTests(unittest.TestCase):
         self.assertNotIn("lengthb(", source.lower())
         self.assertGreaterEqual(source.lower().count("lengthc(source_value)"), 4)
 
-    def test_unsupported_probe_uses_datalines4_for_embedded_semicolons(self):
+    def test_unsupported_probe_uses_explicit_rows_for_embedded_semicolons(self):
         source = VALIDATION_SOURCE.read_text(encoding="utf-8")
         section = source.split("data work.prx_unsupported_patterns;", 1)[1].split(
             "run;", 1
         )[0]
 
-        self.assertIn("infile datalines dlm='~' dsd truncover;", section)
-        self.assertIn("  datalines4;", section)
+        self.assertNotIn("datalines", section.lower())
+        self.assertIn("case_id = 'multiple_statement';", section)
         self.assertIn(
-            "multiple_statement~/ABC/; data x;~/ABC/; data x;",
+            "pattern_literal = '/ABC/; data x;';",
             section,
         )
-        self.assertIn(";;;;\n", section)
+        self.assertIn("error_class = 'multiple_statement';", section)
 
 
 if __name__ == "__main__":
