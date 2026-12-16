@@ -16,7 +16,9 @@ It writes:
   synthetic fixed-width source rows in both formats.
 
 The results CSV is the authoritative input for the independent comparison
-tool:
+tool. The `_new` files uploaded from the corrected SAS run are the current
+Phase 0 evidence; the original names remain as historical evidence from the
+earlier shifted unsupported-case run.
 
 For the current LATIN1 evidence, a Phase 0 Python `re` candidate probe can
 read the uploaded SAS7BDAT fixture and compare the 450 executable-pattern
@@ -33,15 +35,33 @@ python scripts/compare_sas_prxmatch_validation.py \
   --failures /tmp/prx_candidate_differences.csv
 ```
 
-The comparison intentionally reports 120 missing rows for four unsupported
-pattern cases. Their SAS CSV metadata is shifted into the wrong columns, so
-this candidate probe does not manufacture a passing result for those cases.
-The real Viewer engine and UTF-8 SAS session still require separate validation.
+The original comparison intentionally reports 120 missing rows for four
+unsupported pattern cases. The corrected run has stable unsupported metadata.
+To compare the complete 570-row matrix through the production Viewer engine,
+use:
 
-The validator source now uses the SAS `DSD` input option for both pattern
-tables, preserving empty modifier fields and preventing unsupported-case
-metadata from shifting columns. Regenerate the uploaded SAS CSV with the
-updated program before treating unsupported-case rows as comparable evidence.
+```text
+python scripts/probe_prx_candidate.py \
+  --engine viewer \
+  --include-unsupported \
+  --sas docs/validation/sas_prxmatch_results_new.csv \
+  --fixture docs/validation/sas_prxmatch_fixture_new.sas7bdat \
+  --output /tmp/prx_viewer_results_new.csv
+python scripts/compare_sas_prxmatch_validation.py \
+  --sas docs/validation/sas_prxmatch_results_new.csv \
+  --viewer /tmp/prx_viewer_results_new.csv \
+  --failures /tmp/prxmatch-differences-new.csv
+```
+
+The complete corrected matrix compares with zero differences under the local
+V1 profile. This confirms the uploaded SAS 9.4 M8 LATIN1 evidence for the
+synthetic fixture; it does not generalize the result to UTF-8 or another SAS
+maintenance level.
+
+The validator source now uses explicit DATA step assignments for unsupported
+patterns and the SAS `DSD` input option for valid pattern readers. This
+preserves empty modifier fields and prevents embedded semicolons from shifting
+unsupported-case metadata into later CSV columns.
 
 To run the same comparison through the production Viewer V1 engine rather
 than the validation-only Python `re` candidate, add `--engine viewer`:

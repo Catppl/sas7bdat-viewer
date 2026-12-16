@@ -1340,6 +1340,24 @@ external SAS, Windows, and large-cache validation remain pending.
 * Manual Windows 11 launch/interactive acceptance: **not run**.
 * Real SAS differential execution and refreshed SAS result CSV: **pending**.
 
+## [2026-12-16 undefined model high] Complete corrected SAS PRXMATCH comparison
+
+### Updated
+
+* Fast-forwarded to the uploaded validation commit `8f13004` containing the
+  four `_new` SAS artifacts.
+* Added `--include-unsupported` to the Phase 0 Viewer probe so profile-rejected
+  cases are compared explicitly rather than reported as missing rows.
+* Compared the complete new SAS matrix with the production Viewer engine.
+
+### Status
+
+* SAS environment: **9.4 M8, LATIN1, Linux**.
+* Differential matrix: **570 SAS rows vs 570 Viewer rows, 0 differences**.
+* Synthetic fixture constructs and unsupported classifications: **matched**.
+* UTF-8/other maintenance levels, clinical-scale benchmark, and manual Windows
+  11 launch acceptance: **still pending**.
+
 ## [2026-12-16 undefined model high] Cover Listing result-connection regex path
 
 ### Updated

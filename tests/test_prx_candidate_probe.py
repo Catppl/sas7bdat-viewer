@@ -13,6 +13,8 @@ from scripts.probe_prx_candidate import probe
 ROOT = Path(__file__).resolve().parents[1]
 SAS = ROOT / "docs/validation/sas_prxmatch_results.csv"
 FIXTURE = ROOT / "docs/validation/sas_prxmatch_fixture.sas7bdat"
+SAS_NEW = ROOT / "docs/validation/sas_prxmatch_results_new.csv"
+FIXTURE_NEW = ROOT / "docs/validation/sas_prxmatch_fixture_new.sas7bdat"
 
 
 class PrxCandidateProbeTests(unittest.TestCase):
@@ -78,6 +80,26 @@ class PrxCandidateProbeTests(unittest.TestCase):
                 mismatches = list(csv.DictReader(stream))
             self.assertEqual(len(mismatches), 120)
             self.assertEqual({row["field"] for row in mismatches}, {"row"})
+
+    def test_new_sas_run_matches_all_profile_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            viewer = Path(directory) / "viewer.csv"
+            differences = Path(directory) / "differences.csv"
+            self.assertEqual(
+                probe(
+                    SAS_NEW,
+                    FIXTURE_NEW,
+                    viewer,
+                    engine="viewer",
+                    include_unsupported=True,
+                ),
+                570,
+            )
+            self.assertEqual(compare(SAS_NEW, viewer, differences), 0)
+            with viewer.open(newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 570)
+            self.assertEqual({row["status"] for row in rows}, {"valid", "unsupported"})
 
 
 if __name__ == "__main__":

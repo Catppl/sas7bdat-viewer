@@ -836,3 +836,13 @@ artifact publication. This upgrades Windows packaging from unverified local
 status to CI-build evidence. Manual Windows 11 launch/use acceptance remains
 unverified, as does real SAS differential execution.
 
+## SAS PRXMATCH corrected differential result — 2026-12-16 undefined model high
+
+The uploaded `_new` SAS artifacts are authoritative for the refreshed Phase 0
+run: SAS 9.4 M8 in a LATIN1 Linux session, with 570 rows (450 valid and 120
+explicit unsupported). The production Viewer comparator, including the local
+V1 rejection map for unsupported constructs, matched all 570 rows with zero
+differences. This evidence is limited to the synthetic fixture and does not
+extend to UTF-8, other SAS versions, clinical-scale performance, or manual
+Windows launch acceptance.
+
