@@ -708,3 +708,14 @@ prepending the fixed `profile_version=V1` value to its header and every data
 row. This is a mechanical evidence-file correction; it does not change the
 SAS-calculated fields.
 
+## SAS PRXMATCH Phase 0 candidate comparison — 2026-12-16 gpt-6-sol unspecified
+
+The uploaded LATIN1 SAS7BDAT fixture is the source of the candidate probe's
+character values. The uploaded SAS CSV provides case metadata and remains the
+reference for positions and Boolean results. Python `re` is used only for
+this validation-only probe; selecting the production regex engine still
+requires the planned compatibility, timeout, and packaging evaluation.
+Unsupported-case CSV columns are shifted and are excluded from the candidate
+comparison until corrected evidence exists. The 450 comparable valid cases
+do not establish Viewer or UTF-8 compatibility.
+

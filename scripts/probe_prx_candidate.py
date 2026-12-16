@@ -1,0 +1,109 @@
+"""Phase 0 Python-re candidate probe against the uploaded SAS fixture.
+
+This is not the Viewer regex engine. SAS CSV supplies case metadata only;
+source values come from the independently read SAS7BDAT fixture.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+from pathlib import Path
+
+import pyreadstat
+
+
+def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
+    source, metadata = pyreadstat.read_sas7bdat(
+        str(fixture), output_format="dict", user_missing=True
+    )
+    if metadata.file_encoding.upper() not in {"ISO-8859-1", "LATIN1", "LATIN-1"}:
+        raise ValueError(f"Expected LATIN1 fixture, got {metadata.file_encoding}")
+
+    with sas_csv.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None:
+            raise ValueError("SAS CSV has no header")
+        fields = reader.fieldnames
+        rows = list(reader)
+
+    result = []
+    for case in rows:
+        if case["status"] != "valid":
+            continue  # Unsupported-case metadata requires a separate SAS fixture fix.
+        original_id = int(case["raw_source_row_id"])
+        source_ids = source["source_row_id"]
+        matches = [
+            index for index, value in enumerate(source_ids) if int(value) == original_id
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Source row {original_id} is missing or duplicated")
+        variable = case["variable_name"].lower()
+        if variable not in source:
+            raise ValueError(f"Unknown fixture variable {variable}")
+        value = source[variable][matches[0]]
+        if not isinstance(value, str):
+            raise TypeError(f"Expected character variable {variable}")
+        # SAS source_value is a fixed $80 field. pyreadstat trims stored padding.
+        value = value.ljust(80)
+        flags = 0
+        for modifier, flag in (
+            ("i", re.IGNORECASE),
+            ("m", re.MULTILINE),
+            ("s", re.DOTALL),
+        ):
+            if modifier in case["modifiers"]:
+                flags |= flag
+        if set(case["modifiers"]) - set("ims"):
+            raise ValueError(f"Unknown modifier for {case['case_id']}")
+        match = re.search(case["pattern_body"], value, flags)
+        position = match.start() + 1 if match else 0
+        candidate = {field: "" for field in fields}
+        for field in (
+            "case_id",
+            "source_row_id",
+            "profile_version",
+            "pattern_literal",
+            "pattern_body",
+            "modifiers",
+            "variable_name",
+            "declared_length",
+            "source_state",
+            "raw_source_row_id",
+        ):
+            candidate[field] = case[field]
+        candidate.update(
+            source_value_hex=value.encode("latin1").hex().upper(),
+            source_value_byte_length="80",
+            source_value_character_length="80",
+            prx_position=str(position),
+            match_boolean="1" if match else "0",
+            not_re_boolean="0" if match else "1",
+            status="valid",
+            error_class="",
+        )
+        result.append(candidate)
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(result)
+    print(
+        f"Candidate rows: {len(result)}; unsupported SAS cases omitted: {len(rows) - len(result)}"
+    )
+    return len(result)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sas", type=Path, required=True)
+    parser.add_argument("--fixture", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    probe(args.sas, args.fixture, args.output)
+
+
+if __name__ == "__main__":
+    main()

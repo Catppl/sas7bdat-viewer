@@ -1087,3 +1087,23 @@ in this environment.
 
 * Evidence-file normalization: **complete**.
 * SAS-derived values were not changed.
+
+## [2026-12-16 gpt-6-sol unspecified] Compare SAS PRXMATCH with a Phase 0 candidate
+
+### Updated
+
+* Added `scripts/probe_prx_candidate.py` and a focused regression test.
+* Documented the candidate comparison and its limits in the validation README
+  and regex implementation plan.
+
+### Why
+
+* The uploaded SAS evidence can now be compared with an independently read
+  SAS7BDAT fixture before the production Viewer regex engine exists.
+
+### Status
+
+* LATIN1 candidate comparison: **450 valid rows matched; 120 unsupported rows
+  excluded and reported as missing**.
+* Unsupported-case SAS CSV metadata: **column alignment defect found**.
+* Production Viewer differential and UTF-8 SAS validation: **pending**.

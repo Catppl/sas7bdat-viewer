@@ -970,6 +970,18 @@ Phase 0 decision table (all policies remain pending until evidence exists):
 | Query deadline policy | runtime design and benchmark | Query-local monotonic deadline; per-match timeout is `min(match_timeout, remaining_budget)`; cancellation event plus SQLite progress handler | Design recorded; implementation/benchmark Pending |
 | SAS rendering context | round-trip and character semantics tests | TBD | Pending |
 
+#### Phase 0 candidate comparison — 2026-12-16
+
+The uploaded SAS 9.4 M8 LATIN1 result contains 570 rows. A validation-only
+Python `re` probe reads the uploaded SAS7BDAT fixture and independently
+computes 450 executable-pattern results. The existing comparator found zero
+field differences in those 450 rows and 120 missing candidate rows covering
+four unsupported pattern cases. Those SAS unsupported rows have shifted
+metadata columns, so their error classifications are not valid differential
+evidence yet. This is candidate evidence only; no production Viewer regex
+execution path exists, and UTF-8 position semantics remain Pending. The
+compatibility profile is not frozen by this result.
+
 ### Phase 0 local reader evidence (2026-12-14)
 
 The independent local fixture tests pass for the committed synthetic files.

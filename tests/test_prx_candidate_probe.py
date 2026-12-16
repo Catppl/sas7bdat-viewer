@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.compare_sas_prxmatch_validation import compare
+from scripts.probe_prx_candidate import probe
+
+ROOT = Path(__file__).resolve().parents[1]
+SAS = ROOT / "docs/validation/sas_prxmatch_results.csv"
+FIXTURE = ROOT / "docs/validation/sas_prxmatch_fixture.sas7bdat"
+
+
+class PrxCandidateProbeTests(unittest.TestCase):
+    def test_latin1_valid_cases_match_sas_and_unsupported_remain_pending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory) / "candidate.csv"
+            differences = Path(directory) / "differences.csv"
+            self.assertEqual(probe(SAS, FIXTURE, candidate), 450)
+            self.assertEqual(compare(SAS, candidate, differences), 1)
+            with differences.open(newline="", encoding="utf-8") as stream:
+                mismatches = list(csv.DictReader(stream))
+            self.assertEqual(len(mismatches), 120)
+            self.assertEqual({row["field"] for row in mismatches}, {"row"})
+            self.assertEqual(
+                {row["case_id"] for row in mismatches},
+                {
+                    "dynamic_pattern",
+                    "unicode_property",
+                    "perl_code",
+                    "multiple_statement",
+                },
+            )
+            with candidate.open(newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            literal = next(
+                row
+                for row in rows
+                if row["case_id"] == "literal" and row["source_row_id"] == "110"
+            )
+            self.assertEqual(literal["prx_position"], "7")
+
+
+if __name__ == "__main__":
+    unittest.main()

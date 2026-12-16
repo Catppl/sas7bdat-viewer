@@ -18,6 +18,26 @@ It writes:
 The results CSV is the authoritative input for the independent comparison
 tool:
 
+For the current LATIN1 evidence, a Phase 0 Python `re` candidate probe can
+read the uploaded SAS7BDAT fixture and compare the 450 executable-pattern
+rows with SAS. It is not the production Viewer regex engine:
+
+```text
+python scripts/probe_prx_candidate.py \
+  --sas docs/validation/sas_prxmatch_results.csv \
+  --fixture docs/validation/sas_prxmatch_fixture.sas7bdat \
+  --output /tmp/prx_candidate_results.csv
+python scripts/compare_sas_prxmatch_validation.py \
+  --sas docs/validation/sas_prxmatch_results.csv \
+  --viewer /tmp/prx_candidate_results.csv \
+  --failures /tmp/prx_candidate_differences.csv
+```
+
+The comparison intentionally reports 120 missing rows for four unsupported
+pattern cases. Their SAS CSV metadata is shifted into the wrong columns, so
+this candidate probe does not manufacture a passing result for those cases.
+The real Viewer engine and UTF-8 SAS session still require separate validation.
+
 ```text
 python scripts/compare_sas_prxmatch_validation.py \
   --sas /path/to/sas_prxmatch_results.csv \
