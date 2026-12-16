@@ -859,8 +859,13 @@ path. Supported expressions are checked in tests through the existing parser
 and `prx_compat` validator, rather than by introducing a second UI validator.
 
 The repository has no global translation framework, so the plan deliberately
-keeps language state local to the panel. The RE button uses a fixed tooltip
-`Regex Help / 正则表达式帮助`; panel language changes do not propagate to
-DatasetTab or MainWindow UI. No persisted settings, WHERE mutation, Regex
+keeps language state local to the panel. The first panel instance always starts
+in English, regardless of system locale; the user may switch to Chinese inside
+the panel, and the selection lasts for that session only. A full restart resets
+it to English. The RE button uses a fixed tooltip `Regex Help / 正则表达式帮助`;
+panel language changes do not propagate to DatasetTab or MainWindow UI. The
+single MainWindow-owned panel is a global toggle across every DatasetTab: any
+button shows/raises/activates it when hidden and hides it when visible. No
+DatasetTab source is tracked, and no persisted settings, WHERE mutation, Regex
 profile change, or global translation refactor is part of this feature.
 

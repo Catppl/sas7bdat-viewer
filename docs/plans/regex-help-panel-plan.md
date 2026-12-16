@@ -39,10 +39,10 @@ remain the sole Regex contract.
   read-only and disables Apply. The Help panel must not alter this behavior.
 * `MainWindow._make_dataset_tab()` is the existing signal-wiring boundary and
   is the appropriate place to route a new UI-only signal.
-* The repository has no application-wide `QTranslator`, locale service, or
-  language setting. Existing strings are mostly literal English. The panel
-  therefore needs a local bilingual content state and must not introduce a
-  global translation refactor.
+* The repository has no application-wide `QTranslator` or language setting.
+  Existing strings are mostly literal English. The panel therefore needs a
+  local bilingual content state and must not introduce a global translation
+  refactor.
 * Existing dialogs use ordinary Qt widgets, scroll areas, fixed-width fonts for
   code, and explicit Copy buttons. Existing UI tests run with
   `QT_QPA_PLATFORM=offscreen` and a shared `QApplication`.
@@ -99,11 +99,14 @@ No signal from the panel reaches `apply_requested`, `_apply_filter()`,
 `FilterEngine`, a Worker, `DataStore`, or any analysis controller. The panel
 does not know the active DatasetHandle and does not need one.
 
-`MainWindow` keeps the panel instance alive for the session. Opening from any
-DatasetTab shows/raises the same panel; it does not create one window per data
-tab. Closing hides it without deleting it, so the current language, tab,
-position, and size are retained for the next open. MainWindow closes the panel
-as part of normal application shutdown.
+`MainWindow` keeps one global panel instance alive for the session. The RE
+button is a global toggle across every DatasetTab: when the panel is hidden,
+clicking any RE button shows, raises, and activates that same instance; when it
+is visible, clicking any RE button hides that same instance. The implementation
+does not track which DatasetTab initiated the toggle and never creates one
+panel per data tab. Hiding and reopening retains the current session language,
+tab, position, and size. MainWindow closes the panel as part of normal
+application shutdown.
 
 ## 5. Proposed components
 
@@ -201,10 +204,11 @@ In `MainWindow`:
   header's upper-right area.
 * Its fixed tooltip is `Regex Help / 正则表达式帮助`; panel language changes
   do not affect DatasetTab or MainWindow UI strings.
-* Clicking it opens the panel; clicking it again while the panel is visible
-  hides the same panel.
-* Opening from another DatasetTab raises/reuses the existing panel rather than
-  creating a second copy.
+* The button is a global toggle: from any DatasetTab, a hidden panel is shown,
+  raised, and activated; a visible panel is hidden.
+* Clicking from another DatasetTab follows the same toggle rule. It never
+  creates a second panel, merely raises a visible panel, or tracks the source
+  DatasetTab.
 * Opening or closing the panel never changes WHERE text, dirty state, applied
   filter, history, result rows, or query generation.
 
@@ -237,10 +241,11 @@ In `MainWindow`:
 * The selected tab index is unchanged.
 * Window position and size are unchanged.
 * WHERE text and all DatasetTab state are unchanged.
-* Initial language follows the system locale where practical, with English as
-  fallback; tests must set the language explicitly rather than depending on
-  the machine locale. This affects panel content only and never controls the
-  fixed RE tooltip or any other application UI.
+* The first RegexHelpPanel created after application startup always starts in
+  English. It does not read system locale or choose Chinese automatically.
+* The user may switch to Chinese or English inside the panel. This state is
+  panel-local and never controls the fixed RE tooltip or any other application
+  UI.
 
 ### Default tab and tabs
 
@@ -419,6 +424,11 @@ RegexHelpPanelState
 └── visible: bool
 ```
 
+The initial `language` is always `en`. During one application session, hide,
+show, close, and reopen preserve the last selected language. A full application
+restart creates the panel with `en` again. This is session-only state; no
+persisted setting is added.
+
 It must not store WHERE text, AST, DatasetHandle, filter history, or query
 results. No JSON, SQLite schema, configuration artifact, or user preference is
 added. Existing callers of DatasetTab, MainWindow, WhereEditor, and
@@ -436,7 +446,7 @@ read-only; the Help button does not re-enable Apply.
   initial geometry and keep the native resize behavior.
 * Escape, native close, and RE-toggle all hide the same panel instance.
 * Reopening after close restores the last session tab, language, position, and
-  size; restarting the application starts with the default tab and locale-based
+  size; restarting the application starts with the default tab and English
   language.
 * Switching language during text selection or while a Copy button is focused
   must not alter WHERE or invoke a query.
@@ -522,7 +532,11 @@ DataStore, analysis engines, or persisted artifacts.
 * Opening Help from a materialized/read-only DatasetTab does not re-enable
   Apply.
 * Session close/reopen retains tab/language/geometry; a new panel starts with
-  the documented defaults.
+  Common Examples and English defaults.
+* DatasetTab A opens the panel, then DatasetTab B is selected and its RE button
+  hides the same panel instance. A subsequent RE click from either tab shows,
+  raises, and activates that same instance with its prior session state; no
+  second panel is created.
 
 ### Existing regression tests
 
@@ -557,7 +571,10 @@ Manual Windows/offscreen acceptance should verify:
    selected tab, geometry, and WHERE are preserved.
 4. Copy examples and paste elsewhere; confirm WHERE is unchanged and no query
    starts.
-5. Open from more than one DatasetTab and from a read-only materialized result.
+5. Open from DatasetTab A, switch to DatasetTab B, click B's RE button to hide
+   the shared panel, then click RE again from either tab to show/raise the same
+   instance with its language/tab/geometry state; also test a read-only
+   materialized result.
 6. Close with Escape, the native close button, and the RE toggle; reopen and
    verify session state.
 
@@ -593,7 +610,8 @@ application telemetry or persistent history.
 1. Freeze the content catalog shape and enumerate the approved examples.
 2. Add catalog unit tests that reuse the existing V1 validator.
 3. Implement `RegexHelpPanel` shell, tool-window lifecycle, tabs, scroll pages,
-   language state, and copy handling without DatasetTab wiring.
+   English initial language, session language state, and copy handling without
+   DatasetTab wiring.
 4. Add focused panel tests for language/tab/copy/non-modal behavior.
 5. Add the DatasetTab RE button and signal without changing Apply behavior.
 6. Wire MainWindow to one reusable panel and add end-to-end offscreen tests.
@@ -616,8 +634,15 @@ application telemetry or persistent history.
       closes on Escape.
 - [ ] Seven tabs exist in the specified order, with Common Examples selected
       by default and each tab independently scrollable.
+- [ ] The first panel created after application startup uses English, regardless
+      of system locale; switching to Chinese is available inside the panel.
+      A full application restart resets the default to English, while hide/show
+      and close/reopen within one session preserve the selected language.
 - [ ] Chinese/English switching keeps the panel open, current tab, geometry,
       and WHERE state unchanged, without changing DatasetTab/MainWindow UI.
+- [ ] RE is one global toggle across all DatasetTabs: A opens the shared panel,
+      B hides the same instance while it is visible, and a later click from
+      either tab shows/raises that same instance with its session state.
 - [ ] Quick Start, Common Examples, Syntax, Modifiers, SAS PRXMATCH,
       Unsupported, and Tips contain complete bilingual Regex-only content.
 - [ ] All 25 Common Examples and every advertised supported syntax row pass
@@ -657,8 +682,6 @@ Implementation should confirm:
 
 * the final Qt flag combination preserves native resize/title-bar behavior on
   the supported Windows build;
-* the system-locale default is acceptable, or whether the panel should default
-  to English to match the current mostly-English application UI;
 * the exact visual width/spacing of the RE button at the supported DPI scales.
 
 No production code or tests are changed by this plan-only task.

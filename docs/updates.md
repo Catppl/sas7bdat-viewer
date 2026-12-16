@@ -1366,7 +1366,8 @@ external SAS, Windows, and large-cache validation remain pending.
   Help panel around the existing `SAS_PRX_V1` contract.
 * Defined the compact DatasetTab `RE` entry point, one MainWindow-owned floating
   panel, seven bilingual tabs, fixed `Regex Help / 正则表达式帮助` tooltip,
-  session-only state, and copy-without-Apply behavior.
+  English initial language with session-only switching state, global toggle
+  behavior across all DatasetTabs, and copy-without-Apply behavior.
 * Defined catalog validation through the existing V1 validator and focused
   offscreen UI/regression coverage. Copyable examples use complete Viewer
   expressions as their source of truth; Markdown table escaping is not runtime
