@@ -846,19 +846,21 @@ differences. This evidence is limited to the synthetic fixture and does not
 extend to UTF-8, other SAS versions, clinical-scale performance, or manual
 Windows launch acceptance.
 
-## Regex Help panel boundary — 2026-12-16 undefined model high
+## Regex Help panel boundary — 2026-12-16
 
 The Regex Help feature is planned as UI-only documentation for the existing
 `SAS_PRX_V1` contract. A compact DatasetTab `RE` button will route to one
 reusable non-modal `Qt.Tool` panel owned by `MainWindow`; the panel has its own
 bilingual content catalog, tab/language/geometry session state, and clipboard
-copy behavior. It must not call the parser, FilterEngine, DataStore, Workers,
-or query path. Supported examples are checked in tests through the existing
-`prx_compat` validator, rather than by introducing a second UI validator.
+copy behavior. Each copyable catalog entry stores one complete Viewer
+expression as its source of truth, including `RE`/`NOT RE` and bare alternation
+`|`. It must not call the parser, FilterEngine, DataStore, Workers, or query
+path. Supported expressions are checked in tests through the existing parser
+and `prx_compat` validator, rather than by introducing a second UI validator.
 
 The repository has no global translation framework, so the plan deliberately
-keeps language state local to the panel. MainWindow mirrors that local choice
-to the small RE-button tooltip (`正则表达式帮助` or `Regex help`) without
-introducing global i18n. No persisted settings, WHERE mutation, Regex profile
-change, or global translation refactor is part of this feature.
+keeps language state local to the panel. The RE button uses a fixed tooltip
+`Regex Help / 正则表达式帮助`; panel language changes do not propagate to
+DatasetTab or MainWindow UI. No persisted settings, WHERE mutation, Regex
+profile change, or global translation refactor is part of this feature.
 

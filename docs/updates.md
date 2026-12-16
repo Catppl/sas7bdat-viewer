@@ -1358,23 +1358,25 @@ external SAS, Windows, and large-cache validation remain pending.
 * UTF-8/other maintenance levels, clinical-scale benchmark, and manual Windows
   11 launch acceptance: **still pending**.
 
-## [2026-12-16 undefined model high] Plan Regex Help panel
+## [2026-12-16] Plan Regex Help panel
 
 ### Updated
 
 * Added `docs/plans/regex-help-panel-plan.md` for a UI-only, non-modal Regex
   Help panel around the existing `SAS_PRX_V1` contract.
 * Defined the compact DatasetTab `RE` entry point, one MainWindow-owned floating
-  panel, seven bilingual tabs, session-only state, and copy-without-Apply
-  behavior.
+  panel, seven bilingual tabs, fixed `Regex Help / 正则表达式帮助` tooltip,
+  session-only state, and copy-without-Apply behavior.
 * Defined catalog validation through the existing V1 validator and focused
-  offscreen UI/regression coverage.
+  offscreen UI/regression coverage. Copyable examples use complete Viewer
+  expressions as their source of truth; Markdown table escaping is not runtime
+  Regex content.
 
 ### Status
 
 * Production implementation: **NOT STARTED**.
 * New implementation tests: **NOT RUN**.
-* Documentation check: **pending in this update**.
+* Documentation refinement: **complete**; `git diff --check`: **passed**.
 
 ## [2026-12-16 undefined model high] Cover Listing result-connection regex path
 

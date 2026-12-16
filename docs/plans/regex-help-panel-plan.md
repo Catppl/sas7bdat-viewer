@@ -120,22 +120,29 @@ RegexHelpTabId =
     sas_prxmatch | unsupported | tips
 
 RegexHelpExample(
-    variable,
-    pattern,
+    expression,
     purpose_zh, purpose_en,
     matches_zh, matches_en,
 )
 ```
 
-The catalog owns bilingual labels and copy payloads, not validation logic. The
-copy payload for an example is the complete Viewer expression, for example
-`AETERM RE '(?i)headache'`; it is not automatically inserted into WHERE.
+`expression` is the complete Viewer expression and is the only source of truth
+for that example. The clipboard payload is exactly `expression`; the UI never
+reconstructs an expression by combining a variable, operator, and pattern.
+This naturally supports both `RE` and `NOT RE`, for example
+`AETERM NOT RE '(?i)headache|migraine'`. Optional display-only fields may be
+added for layout, but they cannot replace or override `expression`.
 
-The content module must not import or call `FilterEngine` at runtime. Tests may
-pass each catalog pattern through the existing `parse_viewer_pattern()` or
-`parse_prx_literal()` to ensure the documentation remains inside the V1
-profile. This reuses the production validator and does not create a UI-side
-validator.
+The same rule applies to any copyable Quick Start, Syntax, or Modifiers row:
+its catalog entry stores a complete expression such as `TEXT RE '\d+'`, not a
+standalone pattern that the UI later wraps. Non-copyable explanatory text may
+show syntax tokens without becoming a runtime expression.
+
+The catalog owns bilingual labels and copy payloads, not validation logic. The
+content module must not import or call `FilterEngine` at runtime. Tests parse
+each complete catalog expression with the existing `parse_where()` and validate
+its PRX payload through the existing `prx_compat` functions. This reuses the
+production parser/validator and does not create a UI-side validator.
 
 ### 5.2 `RegexHelpPanel`
 
@@ -174,19 +181,14 @@ In `DatasetTab`:
 * keep the editor width and Apply/Clear/History row unchanged as far as
   possible; the button must not become a toolbar action;
 * expose `regex_help_requested = Signal()` and emit it on click;
-* expose a small tooltip-language setter used only by this panel feature. The
-  button shows `正则表达式帮助` when the panel language is Chinese and
-  `Regex help` when it is English. Before the panel has been opened, use the
-  same system-locale/fallback choice as the panel.
+* set the fixed tooltip `Regex Help / 正则表达式帮助`; no language-aware
+  tooltip API is needed.
 
 In `MainWindow`:
 
 * create the panel lazily or during initialization and retain one instance;
 * connect each DatasetTab's `regex_help_requested` to a single show/raise
   method;
-* connect the panel's `language_changed` signal to update the RE tooltip on
-  every existing DatasetTab, and apply the current language when a new tab is
-  created. This is local feature wiring, not a global translation framework;
 * do not pass the DatasetHandle or WHERE text into the panel;
 * do not alter existing DatasetTab Apply, Ctrl+Enter, materialized WHERE,
   history, or query-worker wiring.
@@ -197,8 +199,8 @@ In `MainWindow`:
 
 * The `RE` button is small, visually secondary, and located in the WHERE
   header's upper-right area.
-* Its tooltip is `正则表达式帮助` or `Regex help` according to the panel's
-  current language; the feature does not alter unrelated application strings.
+* Its fixed tooltip is `Regex Help / 正则表达式帮助`; panel language changes
+  do not affect DatasetTab or MainWindow UI strings.
 * Clicking it opens the panel; clicking it again while the panel is visible
   hides the same panel.
 * Opening from another DatasetTab raises/reuses the existing panel rather than
@@ -237,8 +239,8 @@ In `MainWindow`:
 * WHERE text and all DatasetTab state are unchanged.
 * Initial language follows the system locale where practical, with English as
   fallback; tests must set the language explicitly rather than depending on
-  the machine locale. This is panel-local state, not an application-wide
-  translation decision.
+  the machine locale. This affects panel content only and never controls the
+  fixed RE tooltip or any other application UI.
 
 ### Default tab and tabs
 
@@ -285,7 +287,7 @@ these 25 examples:
 | Purpose | Expression |
 | --- | --- |
 | Contains a word | `AETERM RE 'pain'` |
-| One of several keywords | `AETERM RE '(?i)headache\|migraine\|dizziness'` |
+| One of several keywords | `AETERM RE '(?i)headache&#124;migraine&#124;dizziness'` |
 | Ignore case | `AETERM RE '(?i)headache'` |
 | Starts with text | `AETERM RE '(?i)^head'` |
 | Ends with text | `AETERM RE '(?i)pain$'` |
@@ -305,15 +307,27 @@ these 25 examples:
 | Repetition count | `TEXT RE 'A{2,4}'` |
 | Character range | `TEXT RE '[A-Z]'` |
 | Exclude digits | `TEXT RE '[^0-9]'` |
-| Complete candidate values | `PARAMCD RE '^(ALT\|AST\|ALP)$'` |
+| Complete candidate values | `PARAMCD RE '^(ALT&#124;AST&#124;ALP)$'` |
 | Visit prefix | `VISIT RE '^Week \d+$'` |
 | Text suffix | `TEXT RE '(?i)abnormal$'` |
 | Digits in parentheses | `TEXT RE '\(\d+\)'` |
 
-The catalog test must validate the pattern portion of all supported rows using
-the existing V1 parser/validator. If an example is not accepted by the current
-profile, remove or replace that example in the catalog; do not broaden V1 to
-make documentation pass.
+The two table cells above use `&#124;` only to keep Markdown table syntax
+intact. The runtime catalog, displayed Regex text, parser input, validator
+input, and clipboard payload must contain the actual bare alternation operator
+`|`:
+
+```text
+AETERM RE '(?i)headache|migraine|dizziness'
+PARAMCD RE '^(ALT|AST|ALP)$'
+```
+
+The catalog test must parse each complete `expression`, including `RE` versus
+`NOT RE`, through the existing V1 parser/validator. It must assert that these
+runtime alternation expressions contain bare `|` rather than the Markdown-only
+escape representation. If an example is not accepted by the current profile,
+remove or replace that example in the catalog; do not broaden V1 to make
+documentation pass.
 
 ### 7.3 Syntax / 语法速查
 
@@ -475,21 +489,23 @@ DataStore, analysis engines, or persisted artifacts.
 
 * The catalog contains exactly seven tabs in the specified order and Common
   Examples is index 1.
-* Every supported Quick Start/Common/Syntax/Modifier example parses through
-  the existing V1 validator; test both `RE` pattern bodies and native SAS
-  literal forms where shown.
+* Every supported copyable Quick Start/Common/Syntax/Modifier entry parses as
+  its complete catalog `expression` through the existing V1 parser/validator;
+  test native SAS literal forms where shown without reconstructing expressions.
 * Every listed unsupported construct is either rejected by the existing
   validator or marked as an intentionally non-submittable conceptual example;
   no unsupported construct is accidentally labeled supported.
 * The 25 Common Examples have non-empty bilingual purpose/match text and a
-  deterministic copy payload.
+  deterministic copy payload equal to their complete `expression`.
+* Alternation examples contain a bare `|` in the runtime catalog expression
+  and clipboard text; `&#124;` is permitted only in this Markdown table.
 * The catalog contains no ordinary WHERE-only syntax outside the requested
   Regex explanations.
 
 ### Focused Qt tests (offscreen)
 
-* A DatasetTab exposes a compact `RE` button in the WHERE header with the
-  language-specific `正则表达式帮助` / `Regex help` tooltip and emits only
+* A DatasetTab exposes a compact `RE` button in the WHERE header with the fixed
+  tooltip `Regex Help / 正则表达式帮助` and emits only
   `regex_help_requested` on click.
 * MainWindow opens one reusable panel; repeated clicks toggle visibility and
   never create a second panel.
@@ -500,7 +516,7 @@ DataStore, analysis engines, or persisted artifacts.
 * While the panel is open, the WHERE editor accepts text, Apply/Ctrl+Enter
   remains wired, and no query/worker/filter signal is emitted by Help actions.
 * Switching `中文`/`English` preserves visibility, selected tab, geometry, and
-  WHERE text.
+  WHERE text, and does not change the RE button tooltip or other MainWindow UI.
 * Copying a Common Examples row changes the clipboard to that row's expression
   only; WHERE text, applied filter, history, and query count remain unchanged.
 * Opening Help from a materialized/read-only DatasetTab does not re-enable
@@ -570,7 +586,7 @@ application telemetry or persistent history.
 | Language switch resets user context | Update existing page widgets in place or restore index/scroll/geometry explicitly. |
 | Native title/resize behavior differs by platform | Use native Qt tool-window flags, retain an offscreen contract test, and require Windows manual acceptance for the final claim. |
 | Unsupported example is copied and applied manually | Mark unsupported rows clearly and never offer automatic insertion/Apply. |
-| Tooltip language could drift from the panel | Keep one MainWindow-mirrored panel language and update every DatasetTab RE button through a narrow setter; do not add a global translator. |
+| Tooltip behavior grows into localization work | Keep the fixed bilingual tooltip in DatasetTab; panel language stays internal and never propagates to MainWindow UI. |
 
 ## 15. Implementation order
 
@@ -590,7 +606,7 @@ application telemetry or persistent history.
 ## 16. Acceptance criteria
 
 - [ ] The `RE` button is compact, in the WHERE header's upper-right area, and
-      shows `正则表达式帮助` / `Regex help` according to the panel language.
+      has the fixed tooltip `Regex Help / 正则表达式帮助`.
 - [ ] Clicking RE opens/reuses one floating panel; clicking again hides it.
 - [ ] The panel is non-modal, does not block WHERE editing, Apply, Ctrl+Enter,
       table viewing, or normal navigation.
@@ -601,14 +617,18 @@ application telemetry or persistent history.
 - [ ] Seven tabs exist in the specified order, with Common Examples selected
       by default and each tab independently scrollable.
 - [ ] Chinese/English switching keeps the panel open, current tab, geometry,
-      and WHERE state unchanged.
+      and WHERE state unchanged, without changing DatasetTab/MainWindow UI.
 - [ ] Quick Start, Common Examples, Syntax, Modifiers, SAS PRXMATCH,
       Unsupported, and Tips contain complete bilingual Regex-only content.
 - [ ] All 25 Common Examples and every advertised supported syntax row pass
       the current V1 validator; unsupported constructs are clearly labeled and
       remain rejected.
-- [ ] Every Common Example Copy action copies only the example expression and
-      never inserts or applies it.
+- [ ] Alternation catalog expressions and clipboard payloads contain the bare
+      Regex operator `|`; Markdown table escaping is never passed to runtime
+      validation or displayed/copyable content.
+- [ ] Every Common Example Copy action copies exactly its complete catalog
+      `expression` (including bare `|` for alternation) and never inserts or
+      applies it.
 - [ ] The panel does not introduce a second Regex validator, parser, filter
       path, persistence schema, or global language framework.
 - [ ] Existing Regex V1 execution, SAS rendering, display-encoding, timeout,
