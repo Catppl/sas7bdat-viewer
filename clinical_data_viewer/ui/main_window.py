@@ -74,6 +74,7 @@ from .dataset_compare_panel import DatasetComparePanel
 from .dataset_merge_panel import DatasetMergePanel
 from .dataset_tab import DatasetTab
 from .history_dialog import HistoryDialog
+from .regex_help_panel import RegexHelpPanel
 from .settings_dialog import SettingsDialog
 from .variables_panel import VariablesPanel
 from .workspace_panel import WorkspacePanel
@@ -170,6 +171,7 @@ class MainWindow(QMainWindow):
         self._p21_result_generation = 0
         self._p21_result_builder = P21ResultBuilder(temp_manager)
         self._p21_excel_exporter = P21DomainExcelExporter()
+        self.regex_help_panel = RegexHelpPanel(self)
         self.setWindowTitle("SASDataViewer")
         self.resize(1280, 790)
         self.setMinimumSize(850, 560)
@@ -1618,6 +1620,7 @@ class MainWindow(QMainWindow):
             self.settings.page_size,
             apply_sas_date_time_formats=self.settings.apply_sas_date_time_formats,
         )
+        tab.regex_help_requested.connect(self._toggle_regex_help)
         tab.page_requested.connect(
             lambda generation, offset, limit, owner=tab: self._load_page(
                 owner, generation, offset, limit
@@ -1742,6 +1745,14 @@ class MainWindow(QMainWindow):
             )
         )
         return tab
+
+    def _toggle_regex_help(self) -> None:
+        if self.regex_help_panel.isVisible():
+            self.regex_help_panel.hide()
+            return
+        self.regex_help_panel.show()
+        self.regex_help_panel.raise_()
+        self.regex_help_panel.activateWindow()
 
     def _set_apply_sas_date_time_formats(self, enabled: bool) -> None:
         self.settings.apply_sas_date_time_formats = enabled

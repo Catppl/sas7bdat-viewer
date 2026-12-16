@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QTableView,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -204,6 +205,7 @@ class DatasetTab(QWidget):
     efficacy_continuous_drilldown_requested = Signal(int, str, str)
     efficacy_categorical_drilldown_requested = Signal(int, str, str)
     efficacy_categorical_header_drilldown_requested = Signal(str)
+    regex_help_requested = Signal()
 
     def __init__(
         self,
@@ -349,9 +351,22 @@ class DatasetTab(QWidget):
         where_layout = QVBoxLayout(where_frame)
         where_layout.setContentsMargins(6, 4, 6, 5)
         where_layout.setSpacing(3)
+        where_title_row = QHBoxLayout()
         where_title = QLabel("WHERE")
         where_title.setObjectName("whereTitle")
-        where_layout.addWidget(where_title)
+        where_title_row.addWidget(where_title)
+        where_title_row.addStretch(1)
+        self.regexHelpButton = QToolButton()
+        self.regex_help_button = self.regexHelpButton
+        self.regexHelpButton.setObjectName("regexHelpButton")
+        self.regexHelpButton.setText("RE")
+        self.regexHelpButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.regexHelpButton.setToolTip("Regex Help / 正则表达式帮助")
+        self.regexHelpButton.setAutoRaise(True)
+        self.regexHelpButton.setFixedWidth(34)
+        self.regexHelpButton.clicked.connect(self.regex_help_requested)
+        where_title_row.addWidget(self.regexHelpButton)
+        where_layout.addLayout(where_title_row)
         self.where_editor = WhereEditor()
         self.where_highlighter = WhereHighlighter(self.where_editor.document())
         self.where_editor.setPlaceholderText(

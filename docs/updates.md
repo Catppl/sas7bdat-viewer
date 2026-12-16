@@ -1379,6 +1379,26 @@ external SAS, Windows, and large-cache validation remain pending.
 * New implementation tests: **NOT RUN**.
 * Documentation refinement: **complete**; `git diff --check`: **passed**.
 
+## [2026-12-16 gpt-5 high] Implement Regex Help panel
+
+### Updated
+
+* Added the bilingual Regex V1 content catalog and reusable non-modal panel.
+* Added the fixed-tooltip `RE` button to DatasetTab and MainWindow's single
+  global panel toggle across DatasetTabs.
+* Added focused content/parser/UI regression tests without changing Regex V1
+  execution semantics.
+
+### Status
+
+* Production implementation: **COMPLETE** for the approved automated scope.
+* Focused Regex Help tests: **5 passed**.
+* Existing Regex/WHERE/filter regressions: **34 passed**.
+* UI smoke tests: **21 passed**.
+* Full Viewer unittest suite: **652 passed, 2 skipped**.
+* Ruff, compile checks, and `git diff --check`: **passed**.
+* Windows 11 native drag/resize/DPI acceptance: **NOT RUN**.
+
 ## [2026-12-16 undefined model high] Cover Listing result-connection regex path
 
 ### Updated

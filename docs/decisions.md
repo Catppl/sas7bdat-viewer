@@ -869,3 +869,9 @@ button shows/raises/activates it when hidden and hides it when visible. No
 DatasetTab source is tracked, and no persisted settings, WHERE mutation, Regex
 profile change, or global translation refactor is part of this feature.
 
+The approved panel is now implemented in the planned modules: the content
+catalog remains the sole source of copyable expressions, and the panel remains
+documentation-only. Automated focused, UI-smoke, Regex/WHERE regression, and
+full-suite checks passed; Windows native drag/resize/DPI acceptance remains a
+manual validation boundary and has not been claimed.
+

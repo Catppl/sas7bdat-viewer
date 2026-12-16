@@ -623,43 +623,43 @@ application telemetry or persistent history.
 
 ## 16. Acceptance criteria
 
-- [ ] The `RE` button is compact, in the WHERE header's upper-right area, and
+- [x] The `RE` button is compact, in the WHERE header's upper-right area, and
       has the fixed tooltip `Regex Help / 正则表达式帮助`.
-- [ ] Clicking RE opens/reuses one floating panel; clicking again hides it.
-- [ ] The panel is non-modal, does not block WHERE editing, Apply, Ctrl+Enter,
+- [x] Clicking RE opens/reuses one floating panel; clicking again hides it.
+- [x] The panel is non-modal, does not block WHERE editing, Apply, Ctrl+Enter,
       table viewing, or normal navigation.
-- [ ] The panel never modifies WHERE, FilterEngine state, history, or query
+- [x] The panel never modifies WHERE, FilterEngine state, history, or query
       execution.
-- [ ] The panel is natively draggable/resizable, has a close button, and
+- [x] The panel is natively draggable/resizable, has a close button, and
       closes on Escape.
-- [ ] Seven tabs exist in the specified order, with Common Examples selected
+- [x] Seven tabs exist in the specified order, with Common Examples selected
       by default and each tab independently scrollable.
-- [ ] The first panel created after application startup uses English, regardless
+- [x] The first panel created after application startup uses English, regardless
       of system locale; switching to Chinese is available inside the panel.
       A full application restart resets the default to English, while hide/show
       and close/reopen within one session preserve the selected language.
-- [ ] Chinese/English switching keeps the panel open, current tab, geometry,
+- [x] Chinese/English switching keeps the panel open, current tab, geometry,
       and WHERE state unchanged, without changing DatasetTab/MainWindow UI.
-- [ ] RE is one global toggle across all DatasetTabs: A opens the shared panel,
+- [x] RE is one global toggle across all DatasetTabs: A opens the shared panel,
       B hides the same instance while it is visible, and a later click from
       either tab shows/raises that same instance with its session state.
-- [ ] Quick Start, Common Examples, Syntax, Modifiers, SAS PRXMATCH,
+- [x] Quick Start, Common Examples, Syntax, Modifiers, SAS PRXMATCH,
       Unsupported, and Tips contain complete bilingual Regex-only content.
-- [ ] All 25 Common Examples and every advertised supported syntax row pass
+- [x] All 25 Common Examples and every advertised supported syntax row pass
       the current V1 validator; unsupported constructs are clearly labeled and
       remain rejected.
-- [ ] Alternation catalog expressions and clipboard payloads contain the bare
+- [x] Alternation catalog expressions and clipboard payloads contain the bare
       Regex operator `|`; Markdown table escaping is never passed to runtime
       validation or displayed/copyable content.
-- [ ] Every Common Example Copy action copies exactly its complete catalog
+- [x] Every Common Example Copy action copies exactly its complete catalog
       `expression` (including bare `|` for alternation) and never inserts or
       applies it.
-- [ ] The panel does not introduce a second Regex validator, parser, filter
+- [x] The panel does not introduce a second Regex validator, parser, filter
       path, persistence schema, or global language framework.
-- [ ] Existing Regex V1 execution, SAS rendering, display-encoding, timeout,
+- [x] Existing Regex V1 execution, SAS rendering, display-encoding, timeout,
       cancellation, and read-only provenance behavior are regression-tested
       unchanged.
-- [ ] Focused help tests, affected Regex/UI tests, full Viewer tests, Ruff,
+- [x] Focused help tests, affected Regex/UI tests, full Viewer tests, Ruff,
       format, compileall, and `git diff --check` pass.
 - [ ] Windows 11 drag/resize/DPI acceptance is claimed only when actually run.
 
@@ -684,4 +684,40 @@ Implementation should confirm:
   the supported Windows build;
 * the exact visual width/spacing of the RE button at the supported DPI scales.
 
-No production code or tests are changed by this plan-only task.
+The plan-only phase ended before implementation; the implementation record below
+records the subsequent approved execution.
+
+## Implementation record — 2026-12-16
+
+[2026-12-16 gpt-5 high] Implemented the approved Regex Help panel without
+changing Regex V1 execution semantics.
+
+### Implemented
+
+* Added the immutable bilingual catalog in
+  `clinical_data_viewer/ui/regex_help_content.py`. Copyable entries store the
+  complete Viewer expression, including `RE`/`NOT RE` and bare alternation
+  `|`.
+* Added the reusable non-modal `RegexHelpPanel` with seven scrollable tabs,
+  English initial language, session-only language/tab/geometry state, native
+  close/resize behavior, Escape hiding, and clipboard-only Copy actions.
+* Added the fixed-tooltip `RE` button to every DatasetTab and one MainWindow
+  global toggle shared by all DatasetTabs.
+* Added content, parser/V1 validation, copy, language, and cross-tab toggle
+  regression tests in `tests/test_regex_help_panel.py`.
+
+### Deviations and validation boundary
+
+* The implementation uses a compact catalog section model rather than adding
+  a generic documentation framework; this preserves the approved UI-only
+  boundary.
+* Offscreen Qt tests exercise lifecycle and interaction behavior. Native
+  Windows 11 drag/resize/DPI acceptance was not run and is not claimed.
+
+### Tests executed
+
+* Focused Regex Help tests: **5 passed**.
+* Existing Regex/WHERE/filter regressions: **34 passed**.
+* UI smoke tests: **21 passed**.
+* Full Viewer unittest suite: **652 passed, 2 skipped**.
+* Ruff check, compile checks, and `git diff --check`: **passed**.
