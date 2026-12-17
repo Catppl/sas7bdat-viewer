@@ -767,3 +767,158 @@ changing Regex V1 execution semantics.
 * UI smoke tests: **21 passed**.
 * Full Viewer unittest suite: **652 passed, 2 skipped**.
 * Ruff check, compile checks, and `git diff --check`: **passed**.
+
+## Post-implementation UI/content refinements and catalog audit — 2026-12-17
+
+[2026-12-17 gpt-5 high] Consolidated the current follow-up requests and
+read-only catalog audit after the approved panel implementation. These items
+are pending for one later content/UI update; production implementation and
+Regex V1 changes remain out of scope.
+
+### UI and table contract
+
+1. Replace the grey-heavy panel presentation with a light-blue and white
+   palette while preserving contrast, tabs, scrolling, and readability.
+2. Every Common Examples row has exactly three semantic columns, in this order:
+   **Purpose / 用途**, **Viewer RE**, and **SAS PRXMATCH**. The three columns
+   share one header and remain horizontally aligned on the same row.
+3. Copy icons are compact controls embedded/aligned inside the Viewer RE and
+   SAS PRXMATCH cells; they are not additional semantic data columns. The
+   expand arrow belongs to Purpose, and expanded teaching content spans all
+   three columns.
+4. Align Copy controls consistently across the first and subsequent rows.
+5. Render each selected and not-selected teaching value on its own line rather
+   than joining values with ideographic commas.
+6. For the `A{2,4}` n-to-m example, retain the requested positive order
+   `AA`, `AAA`, `AAAA`. Before implementation, reconcile the negative examples
+   with the audit below: `AAAAA` cannot be negative for an unanchored pattern,
+   so use an anchored whole-value expression or explicitly teach substring
+   semantics.
+7. Make `(?m)^ERROR` visibly demonstrate a line-oriented match: a positive
+   contains a line break with `ERROR` at the beginning of a later line, such as
+   `INFO\nERROR: failed`; negatives keep the same case/text and vary only line
+   start, such as `INFO ERROR` and `INFO\nXERROR: failed`. Do not use
+   `INFO\nerror`, which introduces a case mismatch. Preserve/visualize the line
+   break without changing Regex V1 or SAS conversion.
+8. Audit every selected/not-selected pair so each negative is excluded for the
+   rule being taught, not an unrelated case, extra character, delimiter,
+   anchor, or quantifier difference. This applies across all tabs.
+
+### Quick Start semantic bridge
+
+Quick Start must begin by stating that Viewer `RE` / `NOT RE` and SAS
+`PRXMATCH` have the same match/no-match meaning under the validated V1 profile.
+Then introduce both forms with complete examples:
+
+```text
+Viewer WHERE:  AETERM RE '(?i)headache'
+SAS WHERE:     PRXMATCH('/headache/i', AETERM) > 0
+
+Viewer WHERE:  AETERM NOT RE '(?i)headache'
+SAS WHERE:     PRXMATCH('/headache/i', AETERM) = 0
+```
+
+The workflow must be explicit: users write `RE`/`NOT RE` in the Viewer WHERE;
+Viewer execution follows the corresponding V1 `PRXMATCH` semantics; Copy SAS
+WHERE automatically converts the parsed expression to canonical SAS syntax;
+and Copy only writes the clipboard, without replacing WHERE, applying, or
+executing a query. Complete Viewer expressions remain catalog copy sources of
+truth, and SAS examples use the existing parser/AST/SAS renderer path.
+
+Add content assertions for this opening statement, both mappings, automatic
+conversion, and clipboard-only/no-Apply behavior. Existing parser and renderer
+tests remain authoritative for translation.
+
+### Catalog audit evidence
+
+A read-only audit covered all 64 current entries across seven tabs by parsing
+each complete Viewer expression and evaluating selected/not-selected values
+with the existing `prx_compat` V1 matcher. No production code, catalog value,
+or test was changed.
+
+Confirmed label mismatches:
+
+* `TEXT RE 'A{2,4}'`: `AAAAA` matches a four-character substring. The entry
+  appears in Common Examples and Syntax. The requested `AA`, `AAA`, `AAAA`
+  positives with `A`/`AAAAA` negatives require `^A{2,4}$` or an explanation
+  that the expression is unanchored.
+* `TEXT RE '\d{4}'`: `20240` matches a four-digit substring. Whole-value
+  “exactly four digits” requires anchors; otherwise use a negative with no
+  four-digit run, such as `20A4`.
+* `TEXT RE '\w+'`: `A-B` and `A B` match word-character substrings. Use
+  `^\w+$` for an entire-value lesson or explicitly teach unanchored matching.
+
+These are teaching-catalog blockers, not Regex V1 engine defects.
+
+Wrong-cause or confounded cases requiring the same content pass:
+
+* `AETERM RE 'pain'` with `Pain in leg`, `PARAMCD RE '^ALT$'` with `alt`, and
+  `TEXT RE '^ABC'` with ` abc` introduce case/whitespace differences while
+  teaching text presence or anchoring.
+* `TEXT RE 'ABC$'` with `AB C` does not isolate the end anchor.
+* `TEXT RE 'A{2,}'` with `B` fails because `A` is absent, not because the
+  lower bound is violated; use a value containing only one `A`.
+* `VISIT RE '^Week \\d+$'` mixes content, spacing, suffix, and case failures;
+  use controlled one-cause negatives or explain each cause.
+* `TEXT RE '(?s)start.*end'` lacks a controlled newline-only contrast; add a
+  same-text cross-line pair showing what `s` changes.
+* `TEXT RE 'A*'` and `TEXT RE 'A?'` correctly match `XYZ` and the empty string
+  through unanchored zero-length matches. Explain this explicitly rather than
+  implying whole-value A-only matching.
+
+Other unanchored examples, including character classes and `\\S+`, must state
+substring semantics clearly. Do not change the V1 execution contract.
+
+### Follow-up validation
+
+Before updating catalog content, rerun an independent parser/V1 audit for every
+selected and not-selected label, including duplicate expressions in multiple
+tabs and literal escape/newline values. Manually review each negative for one
+teaching cause, and verify that “exactly”/“whole value” wording uses anchors.
+Passing UI/catalog rendering tests alone is not proof that a negative is
+excluded for the intended reason.
+
+At the time this post-implementation refinement record was added, these items
+were pending; their implementation and validation are recorded below.
+
+## User-guide refinement implementation record — 2026-12-17
+
+[2026-12-17 gpt-5 high] Implemented the approved Regex Help user-guide
+refinements only. Regex V1 execution semantics, parser, validator, FilterEngine,
+SQLite PRXMATCH UDF, SAS renderer, and WHERE conversion behavior were not
+modified.
+
+### Implemented
+
+* Updated Quick Start to lead with Viewer `RE` / `NOT RE` and SAS `PRXMATCH`
+  semantic equivalence, then show both mappings and the clipboard-only Copy
+  SAS WHERE workflow.
+* Changed the help table to three semantic columns—Purpose, Viewer RE, and SAS
+  PRXMATCH—with Copy controls embedded in the two expression cells.
+* Applied the light-blue/white help-panel palette and kept expression columns
+  horizontally aligned.
+* Rendered selected and not-selected teaching values one per line.
+* Corrected audited teaching values, including anchored whole-value quantifier
+  examples, controlled multiline/modifier negatives, and unambiguous anchor,
+  character, and repetition examples.
+* Added independent catalog assertions that evaluate all 64 teaching entries
+  through the existing V1 matcher and focused UI/content assertions for the
+  Quick Start bridge, three-column headers, and one-value-per-line layout.
+
+### Scope boundary
+
+Only Regex Help user-guide content, presentation, and its focused tests were
+changed. No Regex rule, execution path, or general WHERE behavior was changed.
+
+### Tests and validation
+
+* Regex Help focused suite: **11 passed**.
+* Full Viewer unittest suite: **658 passed, 2 skipped**.
+* Independent catalog audit: **64 entries, 0 selected/not-selected mismatches**.
+* Ruff check: **passed**.
+* Ruff format check for changed Python files: **passed**.
+* `python -m compileall -q clinical_data_viewer tests run.py`: **passed**.
+* `git diff --check`: **passed**.
+
+Native Windows drag/resize/DPI visual acceptance was not run in this
+environment and remains unclaimed.

@@ -41,6 +41,61 @@ class RegexHelpContentTests(unittest.TestCase):
         self.assertIn("AETERM RE '(?i)headache|migraine|dizziness'", expressions)
         self.assertIn("PARAMCD RE '^(ALT|AST|ALP)$'", expressions)
 
+    def test_teaching_values_match_their_selected_labels(self) -> None:
+        from clinical_data_viewer.prx_compat import prxmatch_position
+        from clinical_data_viewer.ui.regex_help_content import all_copyable_examples
+        from clinical_data_viewer.where_parser import (
+            Comparison,
+            FunctionOperand,
+            parse_where,
+        )
+
+        def collect_prx_comparison(expression):
+            comparisons = []
+
+            def collect(node) -> None:
+                if (
+                    isinstance(node, Comparison)
+                    and isinstance(node.left, FunctionOperand)
+                    and node.left.name == "PRXMATCH"
+                ):
+                    comparisons.append((node.operator, node.left.arguments[0].value))
+                for field in getattr(node, "__dataclass_fields__", {}):
+                    child = getattr(node, field)
+                    if hasattr(child, "__dataclass_fields__"):
+                        collect(child)
+                    elif isinstance(child, tuple):
+                        for item in child:
+                            if hasattr(item, "__dataclass_fields__"):
+                                collect(item)
+
+            collect(expression)
+            return comparisons
+
+        for example in all_copyable_examples():
+            expression = parse_where(example.expression)
+            comparisons = collect_prx_comparison(expression)
+            self.assertEqual(len(comparisons), 1, example.expression)
+            operator, pattern = comparisons[0]
+            selected_expected = operator == ">"
+            for values, expected in (
+                (example.selected_values, selected_expected),
+                (example.not_selected_values, not selected_expected),
+            ):
+                for value in values:
+                    actual = prxmatch_position(pattern, value) > 0
+                    self.assertEqual(actual, expected, (example.expression, value))
+
+    def test_quick_start_explains_viewer_sas_semantic_bridge(self) -> None:
+        from clinical_data_viewer.ui.regex_help_content import TABS
+
+        section = TABS[0].sections[0]
+        for body in (section.body_zh, section.body_en):
+            self.assertIn("PRXMATCH", body)
+            self.assertIn("RE", body)
+            self.assertIn("NOT RE", body)
+            self.assertIn("Copy", body)
+
 
 @unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed")
 class RegexHelpPanelTests(unittest.TestCase):
@@ -128,6 +183,32 @@ class RegexHelpPanelTests(unittest.TestCase):
             )
             panel._set_all_expanded(TABS[1], 0, False)
             self.assertFalse(panel._expanded_rows)
+        finally:
+            panel.close()
+
+    def test_common_examples_use_three_columns_and_one_value_per_line(self) -> None:
+        from PySide6.QtWidgets import QLabel, QWidget
+
+        from clinical_data_viewer.ui.regex_help_content import TABS
+        from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
+
+        panel = RegexHelpPanel()
+        try:
+            labels = {label.text() for label in panel.findChildren(QLabel)}
+            self.assertIn("Purpose", labels)
+            self.assertIn("Viewer RE", labels)
+            self.assertIn("SAS PRXMATCH", labels)
+
+            first = TABS[1].sections[0].examples[0]
+            key = (TABS[1].key, 0, first.row_id)
+            panel._toggle_row(key)
+            detail = panel.findChild(QWidget, f"regexHelpDetail_{first.row_id}")
+            self.assertIsNotNone(detail)
+            detail_text = "\n".join(
+                label.text() for label in detail.findChildren(QLabel)
+            )
+            self.assertNotIn("、", detail_text)
+            self.assertIn("Chest pain\npainful", detail_text)
         finally:
             panel.close()
 

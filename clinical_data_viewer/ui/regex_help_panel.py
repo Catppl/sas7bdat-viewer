@@ -38,6 +38,40 @@ _COLORS = {
 _TOKEN_RE = re.compile(r"(\\.|\(\?[ims]+\)|\^|\$|\\[bBDdSsWw]|[.*+?{}]|[|()\[\]])")
 
 
+_PANEL_STYLE = """
+QDialog#regexHelpPanel {
+    background-color: #eaf4ff;
+}
+QDialog#regexHelpPanel QTabWidget::pane {
+    background-color: #ffffff;
+    border: 1px solid #c8deef;
+}
+QDialog#regexHelpPanel QScrollArea,
+QDialog#regexHelpPanel #regexHelpPage {
+    background-color: #ffffff;
+}
+QDialog#regexHelpPanel QTabBar::tab {
+    background-color: #f4faff;
+    border: 1px solid #c8deef;
+    padding: 6px 10px;
+}
+QDialog#regexHelpPanel QTabBar::tab:selected {
+    background-color: #d8edff;
+    color: #0f4f78;
+}
+QDialog#regexHelpPanel QPushButton {
+    background-color: #ffffff;
+    border: 1px solid #b8d5e8;
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QDialog#regexHelpPanel QPushButton:checked {
+    background-color: #1676bd;
+    color: #ffffff;
+}
+"""
+
+
 def _span(text: str, color: str) -> str:
     return f'<span style="color:{color}">{html.escape(text)}</span>'
 
@@ -157,6 +191,7 @@ class RegexHelpPanel(QDialog):
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        self.setStyleSheet(_PANEL_STYLE)
         self.setMinimumSize(760, 440)
         self.resize(1040, 700)
         self._language = "en"
@@ -238,6 +273,7 @@ class RegexHelpPanel(QDialog):
 
     def _build_tab_page(self, tab: RegexHelpTab) -> QWidget:
         page = QWidget()
+        page.setObjectName("regexHelpPage")
         layout = QVBoxLayout(page)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(14)
@@ -271,14 +307,10 @@ class RegexHelpPanel(QDialog):
         headers = ("用途", "Viewer RE", "SAS PRXMATCH")
         if self._language == "en":
             headers = ("Purpose", "Viewer RE", "SAS PRXMATCH")
-        for text, column, span in (
-            (headers[0], 0, 2),
-            (headers[1], 2, 2),
-            (headers[2], 4, 2),
-        ):
+        for text, column in zip(headers, range(3)):
             header = QLabel(text)
             header.setStyleSheet("font-weight: 600; padding: 4px 2px;")
-            grid.addWidget(header, 0, column, 1, span)
+            grid.addWidget(header, 0, column)
 
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         row = 1
@@ -321,22 +353,23 @@ class RegexHelpPanel(QDialog):
             )
             sas_label.clicked.connect(row_widget.clicked)
             sas_copy = self._copy_button(sas, "SAS")
-            for widget, column, stretch in (
-                (arrow, 0, 0),
-                (purpose_label, 1, 0),
-                (viewer_label, 2, 1),
-                (viewer_copy, 3, 0),
-                (sas_label, 4, 2),
-                (sas_copy, 5, 0),
+            purpose_cell = self._cell(arrow, purpose_label, stretch_index=1)
+            viewer_cell = self._cell(viewer_label, viewer_copy, stretch_index=0)
+            sas_cell = self._cell(sas_label, sas_copy, stretch_index=0)
+            for widget, column in (
+                (purpose_cell, 0),
+                (viewer_cell, 1),
+                (sas_cell, 2),
             ):
                 row_layout.addWidget(widget, 0, column)
-                if stretch:
-                    row_layout.setColumnStretch(column, stretch)
+            row_layout.setColumnStretch(0, 1)
+            row_layout.setColumnStretch(1, 2)
+            row_layout.setColumnStretch(2, 3)
             row_widget.clicked.connect(lambda key=key: self._toggle_row(key))
-            grid.addWidget(row_widget, row, 0, 1, 6)
+            grid.addWidget(row_widget, row, 0, 1, 3)
             row += 1
             if key in self._expanded_rows:
-                grid.addWidget(self._detail_widget(example, detail), row, 0, 1, 6)
+                grid.addWidget(self._detail_widget(example, detail), row, 0, 1, 3)
                 row += 1
 
         controls = QHBoxLayout()
@@ -351,16 +384,27 @@ class RegexHelpPanel(QDialog):
         )
         controls.addWidget(expand)
         controls.addWidget(collapse)
-        grid.addLayout(controls, row, 0, 1, 6)
-        grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(2, 2)
-        grid.setColumnStretch(4, 3)
+        grid.addLayout(controls, row, 0, 1, 3)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 2)
+        grid.setColumnStretch(2, 3)
         return container
+
+    @staticmethod
+    def _cell(*widgets: QWidget, stretch_index: int | None = None) -> QWidget:
+        cell = QWidget()
+        layout = QHBoxLayout(cell)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        for index, widget in enumerate(widgets):
+            layout.addWidget(widget, 1 if index == stretch_index else 0)
+        return cell
 
     def _copy_button(self, value: str, kind: str) -> QPushButton:
         button = QPushButton()
         button.setObjectName("regexHelpCopyButton")
         button.setText("⧉")
+        button.setFixedWidth(30)
         button.setToolTip(
             "复制 Viewer 表达式 / Copy Viewer expression"
             if kind == "Viewer"
@@ -384,12 +428,17 @@ class RegexHelpPanel(QDialog):
         not_selected_title = (
             "未选中的值" if self._language == "zh" else "Not selected values"
         )
-        selected_values = "、".join(example.selected_values) or "—"
-        not_selected_values = "、".join(example.not_selected_values) or "—"
+        selected_values = "\n".join(example.selected_values) or "—"
+        not_selected_values = "\n".join(example.not_selected_values) or "—"
         selected = QLabel(f"✓ {selected_title}\n{selected_values}")
         selected.setStyleSheet("color: #198754; font-weight: 600;")
         not_selected = QLabel(f"✕ {not_selected_title}\n{not_selected_values}")
         not_selected.setStyleSheet("color: #c0392b; font-weight: 600;")
+        for values_label in (selected, not_selected):
+            values_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            values_label.setWordWrap(True)
         columns.addWidget(selected)
         columns.addWidget(not_selected)
         columns.addStretch(1)
