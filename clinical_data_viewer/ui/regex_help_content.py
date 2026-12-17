@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha1
 from typing import Final
 
 
@@ -15,6 +16,19 @@ class RegexHelpExample:
     purpose_en: str
     matches_zh: str
     matches_en: str
+    row_id: str = ""
+    selected_values: tuple[str, ...] = ()
+    not_selected_values: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # The ID is stable across language refreshes and is not derived from a
+        # translated display label or the current list index.
+        if not self.row_id:
+            object.__setattr__(
+                self,
+                "row_id",
+                sha1(self.expression.encode("utf-8")).hexdigest()[:16],
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +59,106 @@ def _example(
     matches_zh: str,
     matches_en: str,
 ) -> RegexHelpExample:
-    return RegexHelpExample(expression, purpose_zh, purpose_en, matches_zh, matches_en)
+    selected, not_selected = _EXAMPLE_VALUES.get(
+        expression,
+        (("matching example",), ("non-matching example",)),
+    )
+    return RegexHelpExample(
+        expression,
+        purpose_zh,
+        purpose_en,
+        matches_zh,
+        matches_en,
+        selected_values=selected,
+        not_selected_values=not_selected,
+    )
+
+
+# Small, synthetic teaching values used only by the expandable documentation
+# rows.  They are not executed or used as a Regex oracle.
+_EXAMPLE_VALUES: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
+    "AETERM RE 'pain'": (("Chest pain", "painful"), ("Pain in leg", "Headache")),
+    "AETERM RE '(?i)headache'": (("headache", "Headache"), ("migraine", "Pain")),
+    "AETERM RE '(?i)^head'": (("headache", "Head injury"), ("my headache", "Pain")),
+    r"VALUE RE '\d+'": (("A12B", "123"), ("ABC", "")),
+    r"VALUE RE '^\d+$'": (("123", "2024"), ("A12", "12A")),
+    r"VALUE RE '^\d{4}$'": (("2024",), ("24", "20240")),
+    r"VALUE RE '^[0-9]{3}-[0-9]{4}$'": (("123-4567",), ("12-3456", "1234567")),
+    r"VALUE RE '^[A-Z0-9]+$'": (("AB12", "123"), ("Ab12", "AB-12")),
+    r"VALUE RE '^\w+$'": (("A_123", "ABC"), ("A-123", "A B")),
+    r"VALUE RE '^\d+\.\d+$'": (("12.34", "0.5"), ("12", "12.")),
+    "TEXT RE 'A{2,4}'": (("AA", "AAAA"), ("A", "AAAAA")),
+    "TEXT RE '(?i)abnormal$'": (
+        ("abnormal", "severe ABNORMAL"),
+        ("normal", "abnormal value"),
+    ),
+    "TEXT RE '.'": (("A", "1"), ("",)),
+    "TEXT RE '^ABC'": (("ABC", "ABC123"), ("XABC", " abc")),
+    "TEXT RE 'ABC$'": (("ABC", "XABC"), ("ABCX", "AB C")),
+    "TEXT RE 'A|B'": (("A", "B", "CAB"), ("C", "")),
+    "TEXT RE '(ALT|AST)'": (("ALT", "AST", "ALT1"), ("ALP", "")),
+    "TEXT RE 'A+'": (("A", "AAA"), ("B", "")),
+    r"TEXT RE '\d{4}'": (("2024", "A2024B"), ("24", "20240")),
+    r"TEXT RE 'A{2,}'": (("AA", "AAAA"), ("A", "B")),
+    r"TEXT RE '\D+'": (("ABC", "A-1"), ("123", "")),
+    r"TEXT RE '\d+'": (("A12B", "123"), ("ABC", "")),
+    r"TEXT RE '\w+'": (("ABC_123", "A"), ("A-B", "A B")),
+    r"TEXT RE '\W+'": (("A-B", "A B"), ("ABC", "A_1")),
+    r"TEXT RE '\S+'": (("ABC", "A B"), ("", "\t")),
+    r"TEXT RE '\bpain\b'": (("pain", "chest pain"), ("painful", "backpain")),
+    "TEXT RE '(?im)^headache'": (
+        ("headache", "INFO\nHEADACHE"),
+        ("my headache", "pain"),
+    ),
+    "AETERM NOT RE '(?i)headache'": (("pain", "Dizziness"), ("Headache",)),
+    "AETERM RE '(?i)headache|migraine|dizziness'": (
+        ("Severe headache", "MIGRAINE", "Dizziness on standing"),
+        ("Nausea", "Chest pain"),
+    ),
+    "AETERM NOT RE '(?i)headache|migraine'": (
+        ("Dizziness", "Chest pain"),
+        ("Headache", "Severe migraine"),
+    ),
+    r"AETERM RE '(?i)\bpain\b'": (
+        ("Chest pain", "Pain in leg", "pain-related"),
+        ("Painful", "backpain", "pain_score"),
+    ),
+    "AETERM RE '(?i)pain$'": (("Chest pain", "severe PAIN"), ("Pain in leg", "pain ")),
+    "PARAMCD RE '^ALT$'": (("ALT",), ("ALT1", "XALT", "alt")),
+    r"TEXT RE '\s+'": (("A B", "A\tB", "A\nB"), ("AB", "")),
+    r"TEXT RE ' {2,}'": (("A  B", "A   B"), ("A B", "A\tB")),
+    r"TEXT RE '\s{2,}'": (("A  B", "A \tB"), ("A B", "A\tB")),
+    "TEXT RE 'colou?r'": (("color", "colour"), ("colouur", "colr")),
+    "TEXT RE '[A-Z]'": (("A", "aB1"), ("abc", "123", "-")),
+    r"TEXT RE '[^0-9]'": (("A12", "A", " "), ("123", "")),
+    "PARAMCD RE '^(ALT|AST|ALP)$'": (
+        ("ALT", "AST", "ALP"),
+        ("ALT1", "XAST", "ALP_HIGH", "alt"),
+    ),
+    r"VISIT RE '^Week \d+$'": (
+        ("Week 1", "Week 24"),
+        ("Screening", "Week 1 Unscheduled", "Week  1", "week 1"),
+    ),
+    r"TEXT RE '\(\d+\)'": (("Grade (2)", "(12)"), ("Grade 2", "(A)", "(1.2)")),
+    "TEXT RE '[ABC]'": (("A", "XBX", "ABC"), ("D", "abc")),
+    "TEXT RE 'A*'": (("ABC", "XYZ", ""), ()),
+    "TEXT RE 'A?'": (("ABC", "XYZ", ""), ()),
+    r"TEXT RE '\Bpain'": (("backpain", "xpain"), ("pain", "chest pain", "-pain")),
+    r"TEXT RE '\.'": (("12.3", "A.B"), ("123", "AB")),
+    r"TEXT RE '\\'": ((r"A\B",), ("A/B", "AB")),
+    r"TEXT RE '\t'": (("A\tB",), ("A B", r"A\tB")),
+    r"TEXT RE '\n'": (("A\nB",), ("AB", r"A\nB")),
+    r"TEXT RE '\r'": (("A\rB", "A\r\nB"), ("A\nB", "AB")),
+    r"TEXT RE '\x20'": (("A B",), ("A\tB", "AB")),
+    "TEXT RE '(?m)^ERROR'": (
+        ("ERROR: failed", "INFO\nERROR: failed"),
+        ("INFO ERROR", "INFO\nerror"),
+    ),
+    "TEXT RE '(?s)start.*end'": (
+        ("start end", "start\nend", "startend"),
+        ("end start", "start"),
+    ),
+}
 
 
 QUICK_START_EXAMPLES: Final[tuple[RegexHelpExample, ...]] = (

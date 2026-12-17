@@ -98,6 +98,61 @@ class RegexHelpPanelTests(unittest.TestCase):
         finally:
             panel.close()
 
+    def test_rows_expand_independently_and_expand_all_preserves_state(self) -> None:
+        from PySide6.QtWidgets import QWidget
+
+        from clinical_data_viewer.ui.regex_help_content import TABS
+        from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
+
+        panel = RegexHelpPanel()
+        try:
+            self.assertEqual(panel.tabs.currentIndex(), 1)
+            first = TABS[1].sections[0].examples[0]
+            key = (TABS[1].key, 0, first.row_id)
+            self.assertNotIn(key, panel._expanded_rows)
+            panel._toggle_row(key)
+            self.assertIn(key, panel._expanded_rows)
+            detail = panel.findChild(
+                QWidget,
+                f"regexHelpDetail_{first.row_id}",
+            )
+            self.assertIsNotNone(detail)
+
+            panel._set_all_expanded(TABS[1], 0, True)
+            self.assertEqual(
+                len(panel._expanded_rows), len(TABS[1].sections[0].examples)
+            )
+            panel.set_language("zh")
+            self.assertEqual(
+                len(panel._expanded_rows), len(TABS[1].sections[0].examples)
+            )
+            panel._set_all_expanded(TABS[1], 0, False)
+            self.assertFalse(panel._expanded_rows)
+        finally:
+            panel.close()
+
+    def test_sas_column_uses_production_renderer_and_has_own_copy_payload(self) -> None:
+        from PySide6.QtWidgets import QApplication, QPushButton
+
+        from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
+
+        panel = RegexHelpPanel()
+        try:
+            sas_button = next(
+                button
+                for button in panel.findChildren(QPushButton)
+                if button.objectName() == "regexHelpCopyButton"
+                and button.property("copyKind") == "SAS"
+                and "PRXMATCH" in str(button.property("expression"))
+            )
+            expression = str(sas_button.property("expression"))
+            self.assertIn("PRXMATCH", expression)
+            sas_button.click()
+            self.application.processEvents()
+            self.assertEqual(QApplication.clipboard().text(), expression)
+        finally:
+            panel.close()
+
 
 @unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed")
 class RegexHelpMainWindowTests(unittest.TestCase):
@@ -158,6 +213,7 @@ class RegexHelpMainWindowTests(unittest.TestCase):
                 self.assertEqual(
                     first.regexHelpButton.toolTip(), "Regex Help / 正则表达式帮助"
                 )
+                self.assertIn("#1676bd", first.regexHelpButton.styleSheet())
                 first.where_editor.setPlainText("AETERM RE 'pain'")
                 first.regexHelpButton.click()
                 self.application.processEvents()
@@ -179,3 +235,63 @@ class RegexHelpMainWindowTests(unittest.TestCase):
             finally:
                 window.close()
                 self.application.processEvents()
+
+    def test_copy_sas_button_renders_current_regex_where_without_applying(
+        self,
+    ) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        from clinical_data_viewer.domain import (
+            DatasetHandle,
+            DatasetMetadata,
+            VariableMetadata,
+        )
+        from clinical_data_viewer.filter_history import FilterHistory
+        from clinical_data_viewer.settings import AppSettings
+        from clinical_data_viewer.temp_manager import TempManager
+        from clinical_data_viewer.ui.main_window import MainWindow
+
+        class TestSettings(AppSettings):
+            def save(self, path=None):
+                return None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            window = MainWindow(
+                TestSettings(),
+                TempManager(root / "temp"),
+                FilterHistory(root / "history.sqlite"),
+            )
+            dataset_directory = root / "temp" / "source"
+            dataset_directory.mkdir(parents=True, exist_ok=True)
+            metadata = DatasetMetadata(
+                "AE",
+                1,
+                (VariableMetadata("AETERM", kind="character", length=40),),
+            )
+            handle = DatasetHandle(
+                root / "ae.sas7bdat",
+                dataset_directory / "ae.tmp",
+                dataset_directory / "dataset.sqlite",
+                metadata,
+                1,
+                True,
+            )
+            tab = window._make_dataset_tab(handle)
+            window.tabs.addTab(tab, "AE")
+            window.tabs.setCurrentWidget(tab)
+            text = "AETERM RE '(?i)headache' OR AETERM NOT RE 'migraine'"
+            tab.where_editor.setPlainText(text)
+            window._sync_dataset_actions(tab)
+            self.assertTrue(tab.copy_sas_button.isEnabled())
+            tab.copy_sas_button.click()
+            self.application.processEvents()
+            self.assertEqual(
+                QApplication.clipboard().text(),
+                "(PRXMATCH('/headache/i', AETERM) > 0 or "
+                "PRXMATCH('/migraine/', AETERM) = 0)",
+            )
+            self.assertEqual(tab.where_editor.toPlainText(), text)
+            self.assertEqual(tab.applied_where, "")
+            window.close()
+            self.application.processEvents()

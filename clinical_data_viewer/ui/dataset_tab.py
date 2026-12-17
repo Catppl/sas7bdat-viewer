@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QTableView,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -182,6 +181,7 @@ class DatasetTab(QWidget):
     apply_requested = Signal(str)
     clear_requested = Signal()
     history_requested = Signal()
+    copy_sas_where_requested = Signal(str)
     sort_changed = Signal(object)
     find_requested = Signal(str, bool, int, int)
     column_filter_requested = Signal(str)
@@ -356,14 +356,18 @@ class DatasetTab(QWidget):
         where_title.setObjectName("whereTitle")
         where_title_row.addWidget(where_title)
         where_title_row.addStretch(1)
-        self.regexHelpButton = QToolButton()
+        self.regexHelpButton = QPushButton("RE")
         self.regex_help_button = self.regexHelpButton
         self.regexHelpButton.setObjectName("regexHelpButton")
-        self.regexHelpButton.setText("RE")
-        self.regexHelpButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.regexHelpButton.setToolTip("Regex Help / 正则表达式帮助")
-        self.regexHelpButton.setAutoRaise(True)
-        self.regexHelpButton.setFixedWidth(34)
+        self.regexHelpButton.setFixedWidth(44)
+        self.regexHelpButton.setStyleSheet(
+            "QPushButton#regexHelpButton {"
+            " background: #1676bd; border-color: #0f66a6; color: #ffffff;"
+            " font-weight: 600; min-width: 0; padding: 5px 8px; }"
+            "QPushButton#regexHelpButton:hover { background: #0f6cab; }"
+            "QPushButton#regexHelpButton:pressed { background: #0b578d; }"
+        )
         self.regexHelpButton.clicked.connect(self.regex_help_requested)
         where_title_row.addWidget(self.regexHelpButton)
         where_layout.addLayout(where_title_row)
@@ -373,17 +377,26 @@ class DatasetTab(QWidget):
             'AESER = "Y" and TRTEMFL = "Y" and USUBJID = "101-001"'
         )
         self.where_editor.setMaximumHeight(78)
+        self.where_editor.textChanged.connect(self._sync_copy_sas_button)
         self.where_editor.apply_requested.connect(self._emit_apply)
         where_layout.addWidget(self.where_editor)
         buttons = QHBoxLayout()
         self.apply_button = QPushButton("Apply")
         self.apply_button.setDefault(True)
         self.apply_button.clicked.connect(self._emit_apply)
+        self.copy_sas_button = QPushButton("Copy SAS")
+        self.copy_sas_button.setObjectName("copySasWhereButton")
+        self.copy_sas_button.setToolTip("Copy SAS WHERE")
+        self.copy_sas_button.setEnabled(False)
+        self.copy_sas_button.clicked.connect(
+            lambda: self.copy_sas_where_requested.emit(self.where_editor.toPlainText())
+        )
         self.clear_button = QPushButton("Clear")
         self.clear_button.clicked.connect(self.clear_requested)
         history_button = QPushButton("History")
         history_button.clicked.connect(self.history_requested)
         buttons.addWidget(self.apply_button)
+        buttons.addWidget(self.copy_sas_button)
         buttons.addWidget(self.clear_button)
         buttons.addWidget(history_button)
         buttons.addStretch(1)
@@ -453,6 +466,14 @@ class DatasetTab(QWidget):
         if not self.cache_complete or not self.visible_columns:
             return
         self.apply_requested.emit(self.where_editor.toPlainText())
+
+    def _sync_copy_sas_button(self) -> None:
+        button = getattr(self, "copy_sas_button", None)
+        if button is not None:
+            button.setEnabled(
+                not self.materialized_where
+                and bool(self.where_editor.toPlainText().strip())
+            )
 
     def _sort_requested(self, sort: SortSpec) -> None:
         self.comparison_invalidated.emit()

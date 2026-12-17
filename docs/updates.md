@@ -975,6 +975,20 @@
 * AE/AE Worst Grade regression set: **46 passed**.
 * Full Viewer unittest suite: **616 passed, 6 skipped**.
 * Ruff, format, compileall, and `git diff --check`: **passed**.
+
+## [2026-12-17 gpt-5 high] Match RE help button to Apply styling
+
+### Updated
+
+* Changed the compact RE entry point to a blue primary `QPushButton` treatment
+  matching Apply, while preserving its location, tooltip, and global Help
+  toggle behavior.
+
+### Status
+
+* Focused DatasetTab/MainWindow UI tests: **2 passed**.
+* Full Viewer unittest suite: **655 passed, 2 skipped**.
+* No Regex execution or WHERE semantics changed.
 * Automated generator regression: **passed**.
 * Real SAS differential validation: **pending; no SAS runtime available**.
 * Python Engine, AE drill-down, artifact persistence, and other Builders:
@@ -1458,3 +1472,41 @@ external SAS, Windows, and large-cache validation remain pending.
 * Real SAS differential execution, corrected unsupported-case CSV, Windows
   packaging/boot, and representative clinical-cache performance remain
   external validation items.
+
+## [2026-12-17 gpt-5 high] Refine Regex Help reference layout
+
+### Updated
+
+* Refined the Regex Help panel to a three-column Purpose / Viewer RE / SAS
+  PRXMATCH reference table with independent copy controls.
+* Added stable row-level expansion with selected and not-selected teaching
+  examples, section-level Expand all / Collapse all, and session state
+  retention across language, tab, and hide/show changes.
+* SAS display expressions are generated through the existing production AST
+  serializer and SAS renderer; Regex V1 execution semantics and clipboard-only
+  behavior are unchanged.
+
+### Status
+
+* Focused Regex Help tests: **7 passed**.
+* Affected Regex/WHERE/UI regressions: **62 passed**.
+* Full Viewer unittest suite: **654 passed, 2 skipped**.
+* Ruff, format, compileall, and `git diff --check`: **passed**.
+* Windows native drag/resize/DPI acceptance: **NOT RUN**.
+
+## [2026-12-17 gpt-5 high] Add DatasetTab Copy SAS WHERE action
+
+### Updated
+
+* Added `Copy SAS` immediately after Apply in the DatasetTab WHERE controls.
+* Validated the current WHERE editor text through the existing FilterEngine /
+  AST path and production SAS renderer so Regex `RE` and `NOT RE` become SAS
+  `PRXMATCH` predicates without introducing another conversion path.
+* Copy is clipboard-only and does not modify WHERE, Apply state, history, or
+  query execution; it is disabled for an empty editor and materialized tabs.
+
+### Status
+
+* Focused Copy SAS / Regex / WHERE / UI tests: **63 passed**.
+* Full Viewer unittest suite: **655 passed, 2 skipped**.
+* Ruff, format, compileall, and `git diff --check`: **passed**.

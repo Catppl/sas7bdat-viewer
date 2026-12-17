@@ -875,3 +875,33 @@ documentation-only. Automated focused, UI-smoke, Regex/WHERE regression, and
 full-suite checks passed; Windows native drag/resize/DPI acceptance remains a
 manual validation boundary and has not been claimed.
 
+## Regex Help paired reference table — 2026-12-17
+
+The Regex Help panel uses one always-visible paired row for each catalog
+example: Purpose, complete Viewer RE, and the corresponding SAS PRXMATCH WHERE
+expression. The SAS column is generated through the existing parser, AST
+serializer, and SAS renderer, so the panel does not introduce a second
+conversion or validation path. Each row has independent clipboard controls.
+
+Rows expand in place to show teaching detail and synthetic selected /
+not-selected values. Expansion is keyed by the catalog's stable row ID and is
+session state: multiple rows may be open, section-level Expand all / Collapse
+all is available, and language/tab/hide-show operations retain the state.
+Highlighting is display-only; copy payloads remain the complete catalog
+expressions and no WHERE or query state is changed. Windows native visual
+drag/resize/DPI acceptance remains unrun.
+
+## Copy SAS WHERE from DatasetTab — 2026-12-17
+
+DatasetTab now exposes a small `Copy SAS` action beside Apply. The action
+validates the current WHERE editor text through the existing FilterEngine/AST
+path and SAS filter renderer, including the canonical `PRXMATCH(... ) > 0` /
+`= 0` conversion for Regex `RE` / `NOT RE`. It writes only to the clipboard
+and never changes the Viewer WHERE, applies a query, or starts a worker. It is
+disabled for an empty editor and materialized read-only result tabs. Existing
+Edit-menu copy actions continue to use the committed filter AST.
+
+The compact RE help button uses the same blue primary visual treatment as
+Apply, while remaining in the WHERE header and retaining the fixed bilingual
+tooltip and global panel-toggle behavior.
+

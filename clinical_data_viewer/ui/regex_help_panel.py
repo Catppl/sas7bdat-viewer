@@ -1,16 +1,19 @@
-"""Non-modal Regex V1 documentation panel."""
+"""Non-modal, bilingual Regex V1 reference panel."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+import html
+import re
+
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QScrollArea,
     QTabWidget,
@@ -18,7 +21,124 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .regex_help_content import TABS, RegexHelpExample, RegexHelpSection
+from ..codegen.sas.filter_renderer import sas_filter_expression
+from ..filter_ast import FilterAstSerializer
+from ..where_parser import parse_where
+from .regex_help_content import TABS, RegexHelpExample, RegexHelpSection, RegexHelpTab
+
+_COLORS = {
+    "variable": "#1976a8",
+    "keyword": "#8e44ad",
+    "modifier": "#2e8b57",
+    "anchor": "#d97706",
+    "class": "#0891b2",
+    "plain": "#343a40",
+    "delimiter": "#6b7280",
+}
+_TOKEN_RE = re.compile(r"(\\.|\(\?[ims]+\)|\^|\$|\\[bBDdSsWw]|[.*+?{}]|[|()\[\]])")
+
+
+def _span(text: str, color: str) -> str:
+    return f'<span style="color:{color}">{html.escape(text)}</span>'
+
+
+def _highlight_expression(expression: str) -> str:
+    """Highlight syntax for display only; copy always uses the source text."""
+
+    match = re.match(
+        r"^([A-Za-z_][A-Za-z0-9_]*)(\s+)(NOT\s+RE|RE)(\s+)(.*)$", expression
+    )
+    if match is None:
+        return html.escape(expression)
+    variable, whitespace, operator, after_operator, pattern = match.groups()
+    output = _span(variable, _COLORS["variable"])
+    output += html.escape(whitespace)
+    output += _span(operator, _COLORS["keyword"])
+    output += html.escape(after_operator)
+    if len(pattern) >= 2 and pattern[0] == pattern[-1] == "'":
+        output += _span("'", _COLORS["delimiter"])
+        body = pattern[1:-1]
+        cursor = 0
+        for token in _TOKEN_RE.finditer(body):
+            output += _span(body[cursor : token.start()], _COLORS["plain"])
+            value = token.group(0)
+            if value.startswith("(?"):
+                color = _COLORS["modifier"]
+            elif value.startswith("\\"):
+                color = _COLORS["class"]
+            elif value in {"^", "$", "*", "+", "?", "{", "}"}:
+                color = _COLORS["anchor"]
+            elif value in {"|", "(", ")", "[", "]"}:
+                color = _COLORS["keyword"]
+            else:
+                color = _COLORS["plain"]
+            output += _span(value, color)
+            cursor = token.end()
+        output += _span(body[cursor:], _COLORS["plain"])
+        output += _span("'", _COLORS["delimiter"])
+    else:
+        output += _span(pattern, _COLORS["plain"])
+    return output
+
+
+def _highlight_sas_expression(expression: str) -> str:
+    """Highlight the production SAS PRXMATCH WHERE expression."""
+
+    match = re.match(
+        r"^(PRXMATCH)\('/(.*?)/([ims]*)',\s*([A-Za-z_][A-Za-z0-9_]*)\)\s*([>=])\s*0$",
+        expression,
+    )
+    if match is None:
+        return html.escape(expression)
+    function, body, modifiers, variable, operator = match.groups()
+    output = _span(function, _COLORS["keyword"]) + html.escape("('/")
+    cursor = 0
+    for token in _TOKEN_RE.finditer(body):
+        output += _span(body[cursor : token.start()], _COLORS["plain"])
+        value = token.group(0)
+        if value.startswith("\\"):
+            color = _COLORS["class"]
+        elif value in {"^", "$", "*", "+", "?", "{", "}"}:
+            color = _COLORS["anchor"]
+        elif value in {"|", "(", ")", "[", "]"}:
+            color = _COLORS["keyword"]
+        else:
+            color = _COLORS["plain"]
+        output += _span(value, color)
+        cursor = token.end()
+    output += _span(body[cursor:], _COLORS["plain"])
+    output += html.escape("/")
+    if modifiers:
+        output += _span(modifiers, _COLORS["modifier"])
+    output += html.escape("', ")
+    output += _span(variable, _COLORS["variable"])
+    output += html.escape(f") {operator} 0")
+    return output
+
+
+def _sas_expression(expression: str) -> str:
+    """Render the catalog expression through the production SAS renderer."""
+
+    serialized = FilterAstSerializer(()).serialize(parse_where(expression))
+    return sas_filter_expression(serialized)
+
+
+class _ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
+class _ExampleRow(QFrame):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 class RegexHelpPanel(QDialog):
@@ -37,15 +157,15 @@ class RegexHelpPanel(QDialog):
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
-        self.setMinimumSize(620, 420)
-        self.resize(920, 680)
+        self.setMinimumSize(760, 440)
+        self.resize(1040, 700)
         self._language = "en"
         self._scroll_values: dict[int, int] = {}
+        self._expanded_rows: set[tuple[str, int, str]] = set()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 8)
         root.setSpacing(8)
-
         language_row = QHBoxLayout()
         language_row.addStretch(1)
         self.chinese_button = QPushButton("中文")
@@ -63,11 +183,9 @@ class RegexHelpPanel(QDialog):
         self.tabs = QTabWidget()
         self.tabs.setObjectName("regexHelpTabs")
         root.addWidget(self.tabs, 1)
-
         self.copy_status = QLabel()
         self.copy_status.setObjectName("regexHelpCopyStatus")
         root.addWidget(self.copy_status)
-
         QShortcut(QKeySequence("Esc"), self, activated=self.hide)
         self._render_content()
 
@@ -104,7 +222,7 @@ class RegexHelpPanel(QDialog):
             current_index = 1
         self.tabs.clear()
         for index, tab in enumerate(TABS):
-            page = self._build_tab_page(tab.sections)
+            page = self._build_tab_page(tab)
             title = tab.title_zh if self._language == "zh" else tab.title_en
             scroll = QScrollArea()
             scroll.setObjectName(f"regexHelpScroll{index}")
@@ -118,12 +236,12 @@ class RegexHelpPanel(QDialog):
             self.tabs.setCurrentIndex(max(0, min(current_index, self.tabs.count() - 1)))
         self._sync_language_buttons()
 
-    def _build_tab_page(self, sections: tuple[RegexHelpSection, ...]) -> QWidget:
+    def _build_tab_page(self, tab: RegexHelpTab) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(14)
-        for section in sections:
+        for section_index, section in enumerate(tab.sections):
             heading = QLabel(
                 section.title_zh if self._language == "zh" else section.title_en
             )
@@ -138,52 +256,167 @@ class RegexHelpPanel(QDialog):
                 )
                 layout.addWidget(body_label)
             if section.examples:
-                layout.addWidget(self._build_examples(section.examples))
+                layout.addWidget(self._build_examples(tab, section_index, section))
         layout.addStretch(1)
         return page
 
-    def _build_examples(self, examples: tuple[RegexHelpExample, ...]) -> QWidget:
+    def _build_examples(
+        self, tab: RegexHelpTab, section_index: int, section: RegexHelpSection
+    ) -> QWidget:
         container = QWidget()
         grid = QGridLayout(container)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(6)
-        headers = ("用途", "Regex expression", "能匹配什么", "")
+        grid.setVerticalSpacing(0)
+        headers = ("用途", "Viewer RE", "SAS PRXMATCH")
         if self._language == "en":
-            headers = ("Purpose", "Regex expression", "Matches", "")
-        for column, text in enumerate(headers):
+            headers = ("Purpose", "Viewer RE", "SAS PRXMATCH")
+        for text, column, span in (
+            (headers[0], 0, 2),
+            (headers[1], 2, 2),
+            (headers[2], 4, 2),
+        ):
             header = QLabel(text)
-            header.setStyleSheet("font-weight: 600;")
-            grid.addWidget(header, 0, column)
+            header.setStyleSheet("font-weight: 600; padding: 4px 2px;")
+            grid.addWidget(header, 0, column, 1, span)
+
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        for row, example in enumerate(examples, start=1):
+        row = 1
+        for example in section.examples:
+            key = (tab.key, section_index, example.row_id)
             purpose = (
                 example.purpose_zh if self._language == "zh" else example.purpose_en
             )
-            matches = (
+            detail = (
                 example.matches_zh if self._language == "zh" else example.matches_en
             )
-            grid.addWidget(QLabel(purpose), row, 0)
-            expression = QLineEdit(example.expression)
-            expression.setObjectName("regexHelpExpression")
-            expression.setReadOnly(True)
-            expression.setFont(fixed_font)
-            expression.setCursorPosition(0)
-            grid.addWidget(expression, row, 1)
-            match_label = QLabel(matches)
-            match_label.setWordWrap(True)
-            grid.addWidget(match_label, row, 2)
-            copy_button = QPushButton("Copy")
-            copy_button.setObjectName("regexHelpCopyButton")
-            copy_button.setProperty("expression", example.expression)
-            copy_button.setToolTip("复制表达式 / Copy expression")
-            copy_button.clicked.connect(
-                lambda _checked=False, value=example.expression: self._copy(value)
+            row_widget = _ExampleRow()
+            row_widget.setObjectName(f"regexHelpRow_{example.row_id}")
+            row_widget.setStyleSheet("QFrame:hover { background: #f4f7fb; }")
+            row_layout = QGridLayout(row_widget)
+            row_layout.setContentsMargins(0, 5, 0, 5)
+            row_layout.setHorizontalSpacing(8)
+            arrow = QLabel("⌄" if key in self._expanded_rows else "›")
+            arrow.setObjectName("regexHelpExpandArrow")
+            arrow.setFixedWidth(14)
+            purpose_label = _ClickableLabel(purpose)
+            purpose_label.setWordWrap(True)
+            purpose_label.clicked.connect(row_widget.clicked)
+            viewer_label = _ClickableLabel()
+            viewer_label.setTextFormat(Qt.TextFormat.RichText)
+            viewer_label.setText(_highlight_expression(example.expression))
+            viewer_label.setFont(fixed_font)
+            viewer_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
             )
-            grid.addWidget(copy_button, row, 3)
-        grid.setColumnStretch(1, 2)
+            viewer_label.clicked.connect(row_widget.clicked)
+            viewer_copy = self._copy_button(example.expression, "Viewer")
+            sas = _sas_expression(example.expression)
+            sas_label = _ClickableLabel()
+            sas_label.setTextFormat(Qt.TextFormat.RichText)
+            sas_label.setText(_highlight_sas_expression(sas))
+            sas_label.setFont(fixed_font)
+            sas_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            sas_label.clicked.connect(row_widget.clicked)
+            sas_copy = self._copy_button(sas, "SAS")
+            for widget, column, stretch in (
+                (arrow, 0, 0),
+                (purpose_label, 1, 0),
+                (viewer_label, 2, 1),
+                (viewer_copy, 3, 0),
+                (sas_label, 4, 2),
+                (sas_copy, 5, 0),
+            ):
+                row_layout.addWidget(widget, 0, column)
+                if stretch:
+                    row_layout.setColumnStretch(column, stretch)
+            row_widget.clicked.connect(lambda key=key: self._toggle_row(key))
+            grid.addWidget(row_widget, row, 0, 1, 6)
+            row += 1
+            if key in self._expanded_rows:
+                grid.addWidget(self._detail_widget(example, detail), row, 0, 1, 6)
+                row += 1
+
+        controls = QHBoxLayout()
+        controls.addStretch(1)
+        expand = QPushButton("全部展开" if self._language == "zh" else "Expand all")
+        expand.setObjectName("regexHelpExpandAllButton")
+        expand.clicked.connect(lambda: self._set_all_expanded(tab, section_index, True))
+        collapse = QPushButton("全部折叠" if self._language == "zh" else "Collapse all")
+        collapse.setObjectName("regexHelpCollapseAllButton")
+        collapse.clicked.connect(
+            lambda: self._set_all_expanded(tab, section_index, False)
+        )
+        controls.addWidget(expand)
+        controls.addWidget(collapse)
+        grid.addLayout(controls, row, 0, 1, 6)
+        grid.setColumnStretch(1, 1)
         grid.setColumnStretch(2, 2)
+        grid.setColumnStretch(4, 3)
         return container
+
+    def _copy_button(self, value: str, kind: str) -> QPushButton:
+        button = QPushButton()
+        button.setObjectName("regexHelpCopyButton")
+        button.setText("⧉")
+        button.setToolTip(
+            "复制 Viewer 表达式 / Copy Viewer expression"
+            if kind == "Viewer"
+            else "复制 SAS WHERE / Copy SAS WHERE"
+        )
+        button.setProperty("expression", value)
+        button.setProperty("copyKind", kind)
+        button.clicked.connect(lambda _checked=False, value=value: self._copy(value))
+        return button
+
+    def _detail_widget(self, example: RegexHelpExample, detail: str) -> QWidget:
+        detail_widget = QWidget()
+        detail_widget.setObjectName(f"regexHelpDetail_{example.row_id}")
+        detail_widget.setStyleSheet("background: #f8fafc; padding: 8px;")
+        layout = QVBoxLayout(detail_widget)
+        explanation = QLabel(detail)
+        explanation.setWordWrap(True)
+        layout.addWidget(explanation)
+        columns = QHBoxLayout()
+        selected_title = "选中的值" if self._language == "zh" else "Selected values"
+        not_selected_title = (
+            "未选中的值" if self._language == "zh" else "Not selected values"
+        )
+        selected_values = "、".join(example.selected_values) or "—"
+        not_selected_values = "、".join(example.not_selected_values) or "—"
+        selected = QLabel(f"✓ {selected_title}\n{selected_values}")
+        selected.setStyleSheet("color: #198754; font-weight: 600;")
+        not_selected = QLabel(f"✕ {not_selected_title}\n{not_selected_values}")
+        not_selected.setStyleSheet("color: #c0392b; font-weight: 600;")
+        columns.addWidget(selected)
+        columns.addWidget(not_selected)
+        columns.addStretch(1)
+        layout.addLayout(columns)
+        return detail_widget
+
+    def _toggle_row(self, key: tuple[str, int, str]) -> None:
+        if key in self._expanded_rows:
+            self._expanded_rows.remove(key)
+        else:
+            self._expanded_rows.add(key)
+        self._capture_scroll_values()
+        self._render_content(current_index=self.tabs.currentIndex())
+
+    def _set_all_expanded(
+        self, tab: RegexHelpTab, section_index: int, expanded: bool
+    ) -> None:
+        keys = {
+            (tab.key, section_index, example.row_id)
+            for example in tab.sections[section_index].examples
+        }
+        if expanded:
+            self._expanded_rows.update(keys)
+        else:
+            self._expanded_rows.difference_update(keys)
+        self._capture_scroll_values()
+        self._render_content(current_index=self.tabs.currentIndex())
 
     def _copy(self, expression: str) -> None:
         QApplication.clipboard().setText(expression)

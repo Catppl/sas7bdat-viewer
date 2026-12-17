@@ -659,6 +659,14 @@ application telemetry or persistent history.
 - [x] Existing Regex V1 execution, SAS rendering, display-encoding, timeout,
       cancellation, and read-only provenance behavior are regression-tested
       unchanged.
+- [x] Each copyable row presents Purpose, Viewer RE, and SAS PRXMATCH in one
+      shared three-column table with independent copy controls; the SAS value
+      is generated through the existing production renderer.
+- [x] Every row supports stable-ID expansion/collapse, selected and
+      not-selected teaching examples, and section-level Expand all / Collapse
+      all without changing the copy payload or Regex semantics.
+- [x] Expansion state survives language/tab changes and panel hide/show within
+      a session and resets with a new application instance.
 - [x] Focused help tests, affected Regex/UI tests, full Viewer tests, Ruff,
       format, compileall, and `git diff --check` pass.
 - [ ] Windows 11 drag/resize/DPI acceptance is claimed only when actually run.
@@ -683,6 +691,44 @@ Implementation should confirm:
 * the final Qt flag combination preserves native resize/title-bar behavior on
   the supported Windows build;
 * the exact visual width/spacing of the RE button at the supported DPI scales.
+
+## Implementation refinement record — 2026-12-17
+
+[2026-12-17 gpt-5 high] Refined the implemented panel to use the approved
+paired reference-table layout. Each catalog row now keeps a stable row ID,
+always shows Purpose, the complete Viewer expression, and the corresponding
+SAS PRXMATCH WHERE expression in one three-column row, with independent copy
+buttons. The SAS column is produced by the existing parser, AST serializer,
+and production SAS filter renderer; it is not a second Regex conversion path.
+
+Rows can be expanded or collapsed in place. Expanded teaching content spans
+the table, shows the catalog's synthetic selected and not-selected examples,
+and supports Expand all / Collapse all for the section. Expansion state is
+session-only, keyed by the stable row ID, and survives language switches,
+tab switches, and panel hide/show. Copy remains clipboard-only and never
+changes WHERE or executes a query. Syntax highlighting is display-only and
+does not alter the catalog expression or clipboard payload.
+
+Focused panel coverage now includes row expansion, bulk expand/collapse,
+state retention, and the independently copied production SAS expression.
+Windows native drag/resize/DPI acceptance remains unrun and is not claimed.
+
+## Copy SAS WHERE button — 2026-12-17
+
+[2026-12-17 gpt-5 high] Added a narrow DatasetTab action immediately after
+Apply and before Clear. It parses and validates the current WHERE editor text
+through the existing FilterEngine/AST path and SAS filter renderer, so Viewer
+`RE` / `NOT RE` predicates are copied as
+`PRXMATCH` Boolean conditions while ordinary WHERE predicates and Boolean
+grouping retain the established renderer behavior. The action is clipboard
+only: it does not edit WHERE, apply a filter, start a query, or change Regex
+V1 semantics. It is disabled when the editor is empty or when the tab is a
+materialized read-only result. Existing Edit-menu actions continue to use the
+committed filter AST.
+
+The RE entry point uses the same blue primary-button treatment as Apply while
+remaining compact in the WHERE header, so its help affordance is visually
+discoverable without changing the panel toggle contract.
 
 The plan-only phase ended before implementation; the implementation record below
 records the subsequent approved execution.

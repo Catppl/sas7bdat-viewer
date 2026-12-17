@@ -34,6 +34,7 @@ from ..data_store import DataStore
 from ..dataset_utils import is_analysis_dataset
 from ..domain import CacheProgress, DatasetHandle
 from ..excel_exporter import LARGE_EXPORT_BYTES, ExcelExporter, ExcelExportView
+from ..filter_ast import FilterAstSerializer
 from ..filter_engine import CompiledFilter, FilterEngine
 from ..filter_history import FilterHistory
 from ..integrations.p21 import (
@@ -64,6 +65,7 @@ from ..settings import (
 )
 from ..statistics import calculate_statistics
 from ..temp_manager import TempManager
+from ..where_parser import parse_where
 from ..workers import Worker
 from ..workspace import WorkspaceFavoritesStore
 from ..workspace.models import normalize_workspace_path, workspace_path_key
@@ -1621,6 +1623,9 @@ class MainWindow(QMainWindow):
             apply_sas_date_time_formats=self.settings.apply_sas_date_time_formats,
         )
         tab.regex_help_requested.connect(self._toggle_regex_help)
+        tab.copy_sas_where_requested.connect(
+            lambda text, owner=tab: self._copy_sas_where(tab=owner, where_text=text)
+        )
         tab.page_requested.connect(
             lambda generation, offset, limit, owner=tab: self._load_page(
                 owner, generation, offset, limit
@@ -2298,11 +2303,34 @@ class MainWindow(QMainWindow):
             failed,
         )
 
-    def _copy_sas_where(self, *, statement: bool) -> None:
-        tab = self.current_dataset_tab()
+    def _copy_sas_where(
+        self,
+        *,
+        statement: bool = False,
+        tab: DatasetTab | None = None,
+        where_text: str | None = None,
+    ) -> None:
+        tab = self.current_dataset_tab() if tab is None else tab
         if tab is None or tab.materialized_where:
             return
-        ast = tab.committed_filter_ast()
+        try:
+            if where_text is None:
+                ast = tab.committed_filter_ast()
+            else:
+                expression = parse_where(where_text)
+                FilterEngine(tab.handle.metadata.variables).compile_expression(
+                    expression
+                )
+                ast = FilterAstSerializer(tab.handle.metadata.variables).serialize(
+                    expression
+                )
+        except ValueError as error:
+            self._show_error(
+                "Copy SAS WHERE Failed",
+                "The current WHERE expression is not valid.",
+                str(error),
+            )
+            return
         if ast is None:
             return
         expression = sas_filter_expression(ast)
@@ -3113,6 +3141,13 @@ class MainWindow(QMainWindow):
         )
         self.copy_sas_expression_action.setEnabled(copy_enabled)
         self.copy_sas_statement_action.setEnabled(copy_enabled)
+        copy_sas_button = getattr(tab, "copy_sas_button", None)
+        if copy_sas_button is not None:
+            copy_sas_button.setEnabled(
+                enabled
+                and not materialized_where
+                and bool(tab.where_editor.toPlainText().strip())
+            )
         self.copy_viewer_where_action.setEnabled(
             enabled and not materialized_where and bool(tab.current_where_text())
         )
