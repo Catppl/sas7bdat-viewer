@@ -1037,3 +1037,14 @@ cache handled `PARAMCD RE '(?i)alt'` in 0.165 seconds with 2,058 matches
 (approximately 224,949 rows/second). Together with the ADVS result recorded
 above, this is a two-domain local baseline rather than a production-scale SLA.
 
+## SAS WHERE V1 consolidated Phase 0 state — 2026-12-18 undefined model high
+
+The current approved evidence is limited to the uploaded SAS 9.4 M8 LATIN1
+run: the complete 570-row matrix has zero differences, including 450 valid and
+120 explicitly unsupported rows. Two repository ETFL XPT datasets have also
+been copied into real Viewer caches and queried through the production
+PRXMATCH UDF. This supports the local implementation and cache baseline, but
+does not generalize to UTF-8/other SAS encodings or manual Windows 11
+interaction. Those remain open release gates until their own evidence is
+uploaded and independently compared.
+

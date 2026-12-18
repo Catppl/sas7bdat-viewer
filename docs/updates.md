@@ -1697,3 +1697,12 @@ external SAS, Windows, and large-cache validation remain pending.
   SAS7BDAT fixture, and XPT fixture from one run; existing LATIN1 artifacts
   must not be renamed or mixed into the new evidence.
 * No production Regex behavior or existing validation artifact was changed.
+
+## [2026-12-18 undefined model high] Consolidate current Phase 0 decision state
+
+* Added a current decision table to the Regex WHERE plan so the original
+  pre-evidence Pending table remains historical while the latest LATIN1,
+  ETFL-cache, and Windows-CI evidence is summarized separately.
+* Kept UTF-8/other-encoding SAS differential validation and manual Windows 11
+  interactive acceptance explicitly open.
+* No production code or tests were changed.

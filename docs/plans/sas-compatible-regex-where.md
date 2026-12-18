@@ -1588,3 +1588,23 @@ renaming or mixing the existing LATIN1 artifacts is explicitly invalid. The
 returned matrix will be compared separately with the production Viewer probe,
 without changing the frozen LATIN1 profile.
 
+## 31. Consolidated current Phase 0 decision table — 2026-12-18 undefined model high
+
+The earlier Phase 0 table is retained as the original pre-evidence baseline.
+The current evidence-backed state is consolidated here so that historical
+`Pending` entries are not mistaken for the latest decision:
+
+| Decision | Current evidence-backed state | Status |
+| --- | --- | --- |
+| Tested SAS runtime | SAS 9.4 M8, release `9.04.01M8P022223`, maintenance `9.04.01M8P02222023` | Confirmed for the uploaded run |
+| Tested SAS session encoding | `latin1` | Confirmed for the uploaded run; UTF-8/other encodings pending |
+| Supported V1 syntax/classes/modifiers | 450 valid rows matched in the complete 570-row matrix | Confirmed for the tested LATIN1 profile |
+| Unsupported constructs | 120 explicit unsupported rows matched stable classifications | Confirmed for the tested LATIN1 profile |
+| Character padding/missing values | Synthetic fixed-width, blank, missing, and multibyte cases matched the uploaded LATIN1 fixture | Confirmed for the tested fixture; broader encoding policy pending |
+| PRXMATCH position unit | Tested positions match under LATIN1 | Confirmed for LATIN1; UTF-8 character-position behavior pending |
+| Viewer cache performance | Two real ETFL XPT caches exercised through `SasDatasetReader` and production SQLite UDF; synthetic 100k/1m baselines also recorded | Local evidence; no production-scale SLA claim |
+| Windows packaging | Windows CI package/build and bundle verification passed | Confirmed in CI; manual Windows 11 interactive acceptance pending |
+
+The supported release claim remains limited to the tested LATIN1 profile until
+an independently generated SAS run proves another session encoding.
+
