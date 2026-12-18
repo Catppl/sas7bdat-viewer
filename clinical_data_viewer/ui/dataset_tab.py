@@ -154,7 +154,7 @@ class WhereHighlighter(QSyntaxHighlighter):
         keyword_format.setFontWeight(QFont.DemiBold)
         self.keyword = (
             QRegularExpression(
-                r"\b(?:AND|OR|NOT|IN|CONTAINS|MISSING|IS|NULL|BETWEEN|LIKE|ESCAPE|EQ|NE|GT|LT|GE|LE|INDEX|FIND|UPCASE|LOWCASE|RE|PRXMATCH)\b",
+                r"\b(?:AND|OR|NOT|IN|CONTAINS|MISSING|IS|NULL|BETWEEN|LIKE|ESCAPE|EQ|NE|GT|LT|GE|LE|INDEX|FIND|UPCASE|LOWCASE|RE|PRXMATCH|STRIP|COMPRESS|SCAN|SUBSTR|COUNTW)\b",
                 QRegularExpression.CaseInsensitiveOption,
             ),
             keyword_format,
@@ -384,9 +384,9 @@ class DatasetTab(QWidget):
         self.apply_button = QPushButton("Apply")
         self.apply_button.setDefault(True)
         self.apply_button.clicked.connect(self._emit_apply)
-        self.copy_sas_button = QPushButton("Copy SAS")
+        self.copy_sas_button = QPushButton("Copy")
         self.copy_sas_button.setObjectName("copySasWhereButton")
-        self.copy_sas_button.setToolTip("Copy SAS WHERE")
+        self.copy_sas_button.setToolTip("Copy")
         self.copy_sas_button.setEnabled(False)
         self.copy_sas_button.clicked.connect(
             lambda: self.copy_sas_where_requested.emit(self.where_editor.toPlainText())

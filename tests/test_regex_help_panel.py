@@ -364,6 +364,8 @@ class RegexHelpMainWindowTests(unittest.TestCase):
             text = "AETERM RE '(?i)headache' OR AETERM NOT RE 'migraine'"
             tab.where_editor.setPlainText(text)
             window._sync_dataset_actions(tab)
+            self.assertEqual(tab.copy_sas_button.text(), "Copy")
+            self.assertEqual(tab.copy_sas_button.toolTip(), "Copy")
             self.assertTrue(tab.copy_sas_button.isEnabled())
             tab.copy_sas_button.click()
             self.application.processEvents()
