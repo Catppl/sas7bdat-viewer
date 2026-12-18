@@ -307,13 +307,17 @@ class RegexHelpPanel(QDialog):
         headers = ("用途", "Viewer RE", "SAS PRXMATCH")
         if self._language == "en":
             headers = ("Purpose", "Viewer RE", "SAS PRXMATCH")
+        hint = QLabel("点击任意一行查看示例 / Click any row to view examples")
+        hint.setObjectName("regexHelpExpandHint")
+        hint.setStyleSheet("color: #4f6b7a; padding: 2px 2px 6px;")
+        grid.addWidget(hint, 0, 0, 1, 3)
         for text, column in zip(headers, range(3)):
             header = QLabel(text)
             header.setStyleSheet("font-weight: 600; padding: 4px 2px;")
-            grid.addWidget(header, 0, column)
+            grid.addWidget(header, 1, column)
 
         fixed_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        row = 1
+        row = 2
         for example in section.examples:
             key = (tab.key, section_index, example.row_id)
             purpose = (
@@ -324,13 +328,32 @@ class RegexHelpPanel(QDialog):
             )
             row_widget = _ExampleRow()
             row_widget.setObjectName(f"regexHelpRow_{example.row_id}")
-            row_widget.setStyleSheet("QFrame:hover { background: #f4f7fb; }")
+            row_widget.setCursor(Qt.CursorShape.PointingHandCursor)
+            row_widget.setStyleSheet(
+                "QFrame { border-bottom: 1px solid #e4edf4; }"
+                "QFrame:hover { background: #eaf4ff; }"
+            )
             row_layout = QGridLayout(row_widget)
             row_layout.setContentsMargins(0, 5, 0, 5)
             row_layout.setHorizontalSpacing(8)
-            arrow = QLabel("⌄" if key in self._expanded_rows else "›")
+            expanded = key in self._expanded_rows
+            arrow = _ClickableLabel("▼" if expanded else "▶")
             arrow.setObjectName("regexHelpExpandArrow")
-            arrow.setFixedWidth(14)
+            arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            arrow.setFixedSize(22, 22)
+            arrow.setCursor(Qt.CursorShape.PointingHandCursor)
+            arrow.setToolTip(
+                "收起示例 / Collapse example"
+                if expanded
+                else "点击展开示例 / Click to expand example"
+            )
+            arrow.setStyleSheet(
+                "QLabel { color: #1676bd; background: #eaf4ff; "
+                "border: 1px solid #b8d5e8; border-radius: 11px; "
+                "font-weight: 600; }"
+                "QLabel:hover { color: #ffffff; background: #1676bd; }"
+            )
+            arrow.clicked.connect(row_widget.clicked)
             purpose_label = _ClickableLabel(purpose)
             purpose_label.setWordWrap(True)
             purpose_label.clicked.connect(row_widget.clicked)

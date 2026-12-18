@@ -208,6 +208,7 @@ class RegexHelpPanelTests(unittest.TestCase):
             panel.close()
 
     def test_common_examples_use_three_columns_and_one_value_per_line(self) -> None:
+        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QLabel, QWidget
 
         from clinical_data_viewer.ui.regex_help_content import TABS
@@ -219,12 +220,28 @@ class RegexHelpPanelTests(unittest.TestCase):
             self.assertIn("Purpose", labels)
             self.assertIn("Viewer RE", labels)
             self.assertIn("SAS PRXMATCH", labels)
+            hint = panel.findChild(QLabel, "regexHelpExpandHint")
+            self.assertIsNotNone(hint)
+            self.assertIn("Click any row", hint.text())
+            arrow = panel.tabs.widget(1).findChild(QLabel, "regexHelpExpandArrow")
+            self.assertIsNotNone(arrow)
+            self.assertEqual(arrow.text(), "▶")
+            self.assertEqual(arrow.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+            self.assertIn("Click to expand", arrow.toolTip())
 
             first = TABS[1].sections[0].examples[0]
             key = (TABS[1].key, 0, first.row_id)
-            panel._toggle_row(key)
+            arrow.clicked.emit()
+            self.application.processEvents()
+            self.assertIn(key, panel._expanded_rows)
             detail = panel.findChild(QWidget, f"regexHelpDetail_{first.row_id}")
             self.assertIsNotNone(detail)
+            expanded_row = panel.tabs.widget(1).findChild(
+                QWidget,
+                f"regexHelpRow_{first.row_id}",
+            )
+            expanded_arrow = expanded_row.findChild(QLabel, "regexHelpExpandArrow")
+            self.assertEqual(expanded_arrow.text(), "▼")
             detail_text = "\n".join(
                 label.text() for label in detail.findChildren(QLabel)
             )
