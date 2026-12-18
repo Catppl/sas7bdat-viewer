@@ -1552,3 +1552,26 @@ external SAS, Windows, and large-cache validation remain pending.
 * Final full Viewer unittest suite: **671 passed, 2 skipped**.
 * Ruff, changed-file format check, compileall, and `git diff --check`: **passed**.
 * Real Base SAS execution remains **pending external validation**.
+
+## [2026-12-18 undefined model high] Review uploaded SAS WHERE function artifacts
+
+### Updated
+
+* Inspected the uploaded SAS 9.4 M8 / LATIN1 environment and character-function
+  artifacts from `origin/main`.
+* Confirmed the result CSV cannot enter the differential comparator: it omits
+  the stable `source_row_id` key and retains stale typed result values between
+  cases. The uploaded SAS7BDAT uses `src_row_id`, and the 720-byte XPT is
+  unreadable/partially written.
+* Corrected the standalone validation program to clear character/numeric result
+  columns before every case. The existing XPORT V5 `ROW_ID` alias and stable
+  `SOURCE_ROW_ID` SAS7BDAT/CSV contract remain explicit.
+
+### Status
+
+* Uploaded SAS environment metadata: **observed**.
+* SAS semantic differential validation: **BLOCKED; uploaded artifacts invalid**.
+* Phase 5 compatibility-profile freeze: **not complete**.
+* Production WHERE runtime semantics: **unchanged**.
+* Next required action: rerun the current validation program and upload all four
+  generated artifacts without manual variable renaming.

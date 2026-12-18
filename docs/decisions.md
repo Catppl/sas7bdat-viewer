@@ -924,3 +924,21 @@ executed in the target Base SAS version/maintenance/session encoding and its
 CSV is compared independently. Real SAS differential validation therefore
 remains an explicit external gate.
 
+## SAS WHERE character-function uploaded artifact review — 2026-12-18 undefined model high
+
+The uploaded SAS 9.4 M8 / LATIN1 environment metadata was recorded, but the
+associated character-function artifacts do not satisfy the frozen differential
+contract. The result CSV has 96 rows but omits the required `source_row_id`
+stable key, and its character/numeric result columns retain values from the
+previous case. The SAS7BDAT uses `src_row_id`, while the XPT is only 720 bytes
+and cannot be opened by either `pyreadstat` or the Viewer XPT reader. The SAS
+log's partial-XPT error is therefore confirmed by independent reader checks.
+
+The validation-only SAS program was corrected to clear typed result columns
+before every case and to emit an XPORT V5-safe `ROW_ID` only in the XPT copy;
+SAS7BDAT and CSV continue to use `SOURCE_ROW_ID`. The probe does not infer IDs
+or accept the manually shortened `src_row_id` alias. Phase 5 differential
+validation and compatibility-profile freeze remain blocked until the current
+program is rerun and all four valid artifacts are uploaded. No production WHERE
+runtime semantics were changed by this correction.
+

@@ -20,6 +20,12 @@ COLUMNS = (
     "source_missing",
     "source_hex",
 )
+VALIDATION_PROGRAM = (
+    Path(__file__).resolve().parents[1]
+    / "docs"
+    / "validation"
+    / "sas-where-functions-v1-validation.sas"
+)
 
 
 def _write(path: Path, result_character: str = "PAIN") -> None:
@@ -45,6 +51,20 @@ def _write(path: Path, result_character: str = "PAIN") -> None:
 
 
 class SasWhereFunctionValidationTests(unittest.TestCase):
+    def test_validation_program_clears_typed_result_columns_for_each_case(self) -> None:
+        program = VALIDATION_PROGRAM.read_text(encoding="utf-8")
+        self.assertEqual(
+            program.count("call missing(result_character, result_numeric);"), 12
+        )
+        self.assertIn(
+            "keep case_id function_name expression result_kind result_character",
+            program,
+        )
+        self.assertIn(
+            "set work.sas_where_function_fixture (rename=(source_row_id=row_id));",
+            program,
+        )
+
     def test_comparator_accepts_independent_matching_exports(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

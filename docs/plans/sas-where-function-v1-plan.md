@@ -922,3 +922,53 @@ external pending，而不是标记为 PASS。
 | 既有 WHERE/Regex/Builder/codegen regression | PASS | full suite **671 passed, 2 skipped** |
 | Ruff、format、compileall、diff-check | PASS | final static checks |
 | 目标 SAS version/maintenance/encoding profile freeze | BLOCKED | 必须使用真实 SAS 输出；不能由 Python 测试替代 |
+
+## 19. External SAS artifact review — 2026-12-18 undefined model high
+
+The uploaded commit `9e03ecc` was fetched from `origin/main` and inspected as
+the claimed Phase 5 evidence. The environment CSV is useful metadata evidence:
+it reports SAS 9.4 M8 (`9.04.01M8P02222023`) in a `latin1` session. It does not,
+however, make the function compatibility profile pass.
+
+The uploaded result CSV is not compatible with the committed comparison
+contract. It contains 96 rows (12 cases × 8 source rows), but it has no
+`source_row_id` column, so the required stable `(case_id, source_row_id)` key
+cannot be established. Its typed result columns also retain values from the
+previous case: character cases after `COUNTW` contain a stale numeric result,
+and numeric cases retain a stale character result. The uploaded SAS7BDAT uses
+`src_row_id` rather than the required `source_row_id`, which confirms that a
+manually modified or older validator copy was run rather than the current
+program in this checkout.
+
+The uploaded XPT is only 720 bytes. Both `pyreadstat.read_xport()` and the
+Viewer sequential XPT reader reject it (`Unable to allocate memory` / zero
+record length), consistent with the SAS log stating that the XPT was only
+partially opened and was not saved. It is therefore not a valid XPT fixture for
+reader or differential acceptance.
+
+The current validation program has been corrected before the next run: every
+case now clears `result_character` and `result_numeric` with `CALL MISSING`,
+and the XPORT V5 output renames only its fixture key to the eight-character-safe
+`ROW_ID`. The SAS7BDAT fixture and result CSV continue to use
+`SOURCE_ROW_ID`. The probe deliberately does not accept `src_row_id` or infer
+row IDs from row order, because doing so would weaken the independent stable-key
+contract.
+
+Current disposition:
+
+* SAS version/maintenance/session metadata: **observed, not sufficient for PASS**;
+* SAS semantic differential comparison: **BLOCKED** by invalid result schema;
+* SAS7BDAT fixture comparison: **BLOCKED** by missing stable key in the CSV;
+* XPT reader validation: **BLOCKED** by the partially written XPT;
+* Phase 5 profile freeze: **not complete**;
+* Python/SQLite/parser/AST/SAS-renderer implementation: **unchanged and locally
+  passing**.
+
+The required next run is the current repository program
+`docs/validation/sas-where-functions-v1-validation.sas`, without manual
+variable renaming. Upload all four outputs together:
+`sas_where_function_results.csv`, `sas_where_function_environment.csv`,
+`sas_where_function_fixture.sas7bdat`, and `sas_where_function_fixture.xpt`.
+The next review may then run the committed probe against both fixtures and the
+independent comparator. No compatibility claim is made from the rejected
+upload.

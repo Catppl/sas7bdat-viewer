@@ -72,52 +72,64 @@ data work.sas_where_function_results;
   source_hex=put(text,$hex160.);
 
   /* STRIP */
+  call missing(result_character, result_numeric);
   case_id='strip_source'; function_name='STRIP'; expression='STRIP(TEXT)';
   result_kind='character'; result_character=strip(text); output;
 
   /* SUBSTR: positive, one-based read-only WHERE expressions */
+  call missing(result_character, result_numeric);
   case_id='substr_first_three'; function_name='SUBSTR';
   expression='SUBSTR(TEXT,1,3)'; result_kind='character';
   result_character=substr(text,1,3); output;
 
+  call missing(result_character, result_numeric);
   case_id='substr_from_second'; function_name='SUBSTR';
   expression='SUBSTR(TEXT,2)'; result_kind='character';
   result_character=substr(text,2); output;
 
   /* SCAN / COUNTW explicit delimiter and negative word index */
+  call missing(result_character, result_numeric);
   case_id='scan_first_dash'; function_name='SCAN';
   expression="SCAN(TEXT,1,'-')"; result_kind='character';
   result_character=scan(text,1,'-'); output;
 
+  call missing(result_character, result_numeric);
   case_id='scan_last_dash'; function_name='SCAN';
   expression="SCAN(TEXT,-1,'-')"; result_kind='character';
   result_character=scan(text,-1,'-'); output;
 
+  call missing(result_character, result_numeric);
   case_id='scan_quoted_delimiter'; function_name='SCAN';
   expression="SCAN(TEXT,1,,'q')"; result_kind='character';
   result_character=scan(text,1,,'q'); output;
 
+  call missing(result_character, result_numeric);
   case_id='countw_dash'; function_name='COUNTW';
   expression="COUNTW(TEXT,'-')"; result_kind='numeric';
   result_numeric=countw(text,'-'); output;
 
+  call missing(result_character, result_numeric);
   case_id='countw_multiple'; function_name='COUNTW';
   expression="COUNTW(TEXT,'-','m')"; result_kind='numeric';
   result_numeric=countw(text,'-','m'); output;
 
   /* COMPRESS, including the omitted charlist contract. */
+  call missing(result_character, result_numeric);
   case_id='compress_blanks'; function_name='COMPRESS';
   expression='COMPRESS(VALUE)'; result_kind='character';
   result_character=compress(value); output;
 
+  call missing(result_character, result_numeric);
   case_id='compress_dash'; function_name='COMPRESS';
   expression="COMPRESS(VALUE,'-')"; result_kind='character';
   result_character=compress(value,'-'); output;
 
+  call missing(result_character, result_numeric);
   case_id='compress_keep_digits'; function_name='COMPRESS';
   expression="COMPRESS(VALUE,,'kd')"; result_kind='character';
   result_character=compress(value,,'kd'); output;
 
+  call missing(result_character, result_numeric);
   case_id='compress_keep_alpha'; function_name='COMPRESS';
   expression="COMPRESS(VALUE,,'ka')"; result_kind='character';
   result_character=compress(value,,'ka'); output;
