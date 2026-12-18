@@ -1546,3 +1546,24 @@ cache acceptance. The remaining release-gate items are explicitly external:
 
 No new Regex syntax or execution semantics were introduced by this audit.
 
+## 28. Representative ETFL cache benchmark — 2026-12-18 undefined model high
+
+The benchmark gate was extended from an in-memory synthetic SQLite table to an
+actual repository ETFL XPT fixture. `SasDatasetReader` copied and fully cached
+`validation_data/etfl/adam/ars-vs-t01/advs.xpt` (32,139 rows) in a temporary
+Viewer dataset directory. The production `FilterEngine` compiled
+`PARAMCD RE '(?i)bp'`, and the query ran through the registered SQLite
+PRXMATCH UDF against that real cache:
+
+| Fixture rows | Matched | Cache load | Query time | Throughput |
+| ---: | ---: | ---: | ---: | ---: |
+| 32,139 | 17,777 | 0.509 s | 0.146 s | 220,796 rows/s |
+
+This supersedes the representative-cache portion of the pending list in
+Section 27. It exercises source copying, XPT decoding, SQLite cache creation,
+production filter compilation, and the registered UDF together. It is not a
+claim about all clinical datasets or production-scale latency; a larger
+customer cache and real SAS UTF-8/other-encoding differential run still
+require the corresponding external evidence. No production Regex semantics
+were changed by this audit.
+

@@ -1661,3 +1661,21 @@ external SAS, Windows, and large-cache validation remain pending.
 * Synthetic 100k/1m benchmark: **recorded local baseline**.
 * UTF-8/other-encoding SAS evidence, representative clinical-cache benchmark,
   and manual Windows 11 launch: **pending external validation**.
+
+## [2026-12-18 undefined model high] Exercise a real ETFL Viewer cache
+
+* Copied and fully cached `validation_data/etfl/adam/ars-vs-t01/advs.xpt`
+  through `SasDatasetReader` (32,139 rows).
+* Ran the production `FilterEngine` and registered SQLite PRXMATCH UDF for
+  `PARAMCD RE '(?i)bp'`: 17,777 matches in 0.146 seconds, approximately
+  220,796 rows/second; cache creation took 0.509 seconds.
+* This closes the local representative ETFL-cache evidence item without
+  claiming customer-scale performance or SAS UTF-8/other-encoding parity.
+
+### Status
+
+* Focused Regex/reader/SQLite/DataStore/UI tests: **68 passed**.
+* Windows bundle verification tests: **10 passed**.
+* Full Viewer suite: **675 passed, 2 skipped**.
+* Remaining external gates: **SAS UTF-8/other-encoding differential evidence
+  and manual Windows 11 interactive acceptance**.

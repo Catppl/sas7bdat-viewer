@@ -1017,3 +1017,15 @@ Windows 11 launch remain release-gate items; the existing SAS 9.4 M8 / LATIN1
 profile and Windows CI packaging evidence are not generalized beyond their
 tested environments.
 
+## SAS WHERE V1 representative cache benchmark — 2026-12-18 undefined model high
+
+The release-gate audit additionally exercised the production cache path with
+the repository ETFL fixture `validation_data/etfl/adam/ars-vs-t01/advs.xpt`.
+`SasDatasetReader` created a complete temporary SQLite cache for 32,139 rows;
+`FilterEngine` compiled `PARAMCD RE '(?i)bp'` and the registered PRXMATCH UDF
+returned 17,777 matches in 0.146 seconds (about 220,796 rows/second), after a
+0.509-second cache load. This is evidence for a representative real Viewer
+cache, not a guarantee for every clinical dataset or a customer-scale latency
+SLA. UTF-8/other-encoding SAS differential evidence and manual Windows 11
+interactive acceptance remain external gates.
+
