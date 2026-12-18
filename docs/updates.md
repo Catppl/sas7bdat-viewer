@@ -1736,3 +1736,15 @@ external SAS, Windows, and large-cache validation remain pending.
   PROC MEANS, and Rule-Based flows, but dedicated AE/Worst Grade, Baseline,
   Shift, Change, and Efficacy route tests are still required.
 * No production code or tests were changed in this audit.
+
+## [2026-12-18 undefined model high] Close Builder Regex route coverage gap
+
+* Added independent route regression coverage in
+  `tests/test_regex_builder_routes.py` for AE, AE Worst Grade, Baseline,
+  Shift, Change from Baseline, Efficacy Continuous, and Efficacy Categorical.
+* The tests compile actual `RE` filters and execute the corresponding
+  production Builder Engines; focused result: **6 passed**.
+* Promoted the Section 17 Builder/Drill-down criterion from PARTIAL to PASS.
+* No production runtime behavior or statistics changed. SAS
+  UTF-8/other-encoding differential evidence and manual Windows acceptance
+  remain pending external validation.

@@ -1272,12 +1272,13 @@ unverified SAS encodings or manual Windows acceptance to release status.
   effective-value source for regex matching.
 * **[PARTIAL — LATIN1 evidence; other encodings pending]** Missing, trailing-space, Unicode, and encoding behavior is documented and
   supported only where evidence exists.
-* **[PARTIAL — generic and selected Builder coverage]** DataStore, pagination, sorting, find, distinct, compare, CSV, Excel, and
-  applicable Builder/Drill-down paths have regression coverage. Direct Regex
-  coverage is present for the shared routes and selected Builder paths
-  (including Listing, PROC MEANS, and Rule-Based), but dedicated Regex route
-  tests are still needed for AE/Worst Grade, Baseline, Shift, Change, and
-  Efficacy before this criterion can be promoted to full PASS.
+* **[PASS — generic and all currently scoped Builder coverage]** DataStore,
+  pagination, sorting, find, distinct, compare, CSV, Excel, and applicable
+  Builder/Drill-down paths have regression coverage. Direct Regex route
+  coverage is present for the shared routes and Builder paths, including
+  Listing, PROC MEANS, Rule-Based, AE/Worst Grade, Baseline, Shift, Change,
+  and Efficacy. The focused route tests are independent and exercise each
+  Builder Engine through its compiled Regex filter.
 * **[PASS — UI/copy regression tests]** Copy SAS WHERE emits canonical PRXMATCH; Copy Viewer WHERE preserves RE/raw
   applied text; dirty/unapplied input is not treated as successful state.
 * **[PASS — transactional Apply tests]** A candidate filter is committed only after its initial count/page succeeds;
@@ -1632,4 +1633,20 @@ The full Viewer regression was rerun after this audit: **675 tests passed, 2
 skipped**. This is the final local implementation evidence for the current
 checkout. It does not close the external SAS UTF-8/other-encoding differential
 or manual Windows 11 interactive gates.
+
+## 33. Builder route acceptance closure — 2026-12-18 undefined model high
+
+Added `tests/test_regex_builder_routes.py` with six independent tests covering
+the remaining direct Regex Builder routes: AE and AE Worst Grade, Baseline
+Characteristics, Shift Table, Change from Baseline, and Efficacy
+Continuous/Categorical. Each test compiles an actual `RE` predicate through
+`FilterEngine`, invokes the production Builder Engine, and asserts the
+filtered result. The focused module passed **6 tests**; the affected Builder
+set passed **71 tests**, and the complete Viewer suite passed **681 tests with
+2 skips** after the additions.
+
+Section 17's Builder/Drill-down criterion is therefore promoted to **PASS**.
+This closes only the local route-coverage gap. The separate SAS
+UTF-8/other-encoding differential and manual Windows 11 interactive gates
+remain external and are not promoted by these tests.
 

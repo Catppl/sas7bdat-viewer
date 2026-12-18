@@ -1076,3 +1076,14 @@ Shift, Change, and Efficacy still need dedicated route tests. The plan marks
 that criterion `PARTIAL` rather than inferring coverage from the green full
 suite.
 
+## SAS WHERE V1 Builder route coverage promoted — 2026-12-18 undefined model high
+
+Added `tests/test_regex_builder_routes.py` with independent production-Engine
+route checks for AE, AE Worst Grade, Baseline Characteristics, Shift Table,
+Change from Baseline, Efficacy Continuous, and Efficacy Categorical. Each test
+compiles a Regex filter through `FilterEngine`, runs the real Builder Engine,
+and asserts the filtered result rather than treating the full-suite result as
+a proxy. The focused module passes 6 tests, so Section 17's Builder/Drill-down
+criterion is now **PASS**. This does not change the remaining SAS
+UTF-8/other-encoding or manual Windows acceptance gates.
+
