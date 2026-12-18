@@ -1644,3 +1644,20 @@ external SAS, Windows, and large-cache validation remain pending.
 * Ruff, format, compileall, and `git diff --check`: **passed**.
 * SAS 9.4 M8 / LATIN1 V1 compatibility profile: **frozen for the validated
   fixture/signatures**; other versions/encodings remain outside scope.
+
+## [2026-12-18 undefined model high] Continue SAS WHERE V1 release-gate audit
+
+### Updated
+
+* Re-ran focused Regex/reader/SQLite/DataStore/UI coverage: **68 passed**.
+* Re-ran Windows bundle verification coverage: **10 passed**.
+* Ran the full Viewer suite: **675 passed, 2 skipped**.
+* Measured the production FilterEngine/SQLite PRXMATCH path on synthetic
+  100k/1m-row caches: **224,104 / 222,744 rows/s**, respectively.
+
+### Status
+
+* SAS 9.4 M8 / LATIN1 synthetic differential: **PASS**, as recorded earlier.
+* Synthetic 100k/1m benchmark: **recorded local baseline**.
+* UTF-8/other-encoding SAS evidence, representative clinical-cache benchmark,
+  and manual Windows 11 launch: **pending external validation**.

@@ -1519,3 +1519,30 @@ open until their respective evidence exists.
 | Regex engine | `regex`-backed Viewer engine matched all 570 rows; Windows CI packaging also passed | Confirmed for the tested matrix; manual Windows boot and other encodings remain pending |
 | Clinical-scale performance | No representative clinical-cache benchmark has been run | Pending |
 
+## 27. Current WHERE V1 release-gate audit — 2026-12-18 undefined model high
+
+The current checkout was revalidated against the approved WHERE plan. Focused
+Regex/reader/SQLite/DataStore/UI tests pass (**68 passed**), the Windows bundle
+verification tests pass (**10 passed**), and the full Viewer suite remains
+**675 passed, 2 skipped**. The SAS 9.4 M8 / LATIN1 synthetic differential is
+already recorded as 570/570 rows with zero differences in Section 26.
+
+The required synthetic query-size benchmark was also run through the production
+`FilterEngine` and SQLite UDF path with a non-matching `PRXMATCH` predicate:
+
+| Rows | Matched | Query time | Throughput |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 0 | 0.446 s | 224,104 rows/s |
+| 1,000,000 | 0 | 4.489 s | 222,744 rows/s |
+
+These are repeatable local synthetic baselines, not representative clinical
+cache acceptance. The remaining release-gate items are explicitly external:
+
+* UTF-8 and other session-encoding SAS differential evidence, including
+  non-ASCII position units;
+* a benchmark on a representative clinical-sized cache;
+* manual Windows 11 launch/interactive acceptance (Windows CI packaging is
+  already evidenced separately).
+
+No new Regex syntax or execution semantics were introduced by this audit.
+

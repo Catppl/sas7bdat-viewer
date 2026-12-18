@@ -1002,3 +1002,18 @@ therefore frozen for this SAS 9.4 M8 / LATIN1 fixture and the validated
 `STRIP`, `SUBSTR`, `SCAN`, `COUNTW`, and `COMPRESS` signatures/modifiers. No
 claim is made for untested SAS versions or encodings.
 
+## SAS WHERE V1 release-gate audit — 2026-12-18 undefined model high
+
+The current Regex/WHERE implementation was rechecked against its remaining
+acceptance gates. Focused Regex/reader/SQLite/DataStore/UI tests pass (68),
+Windows bundle verification tests pass (10), and the full Viewer suite passes
+with 675 tests and 2 skips. A production-path synthetic SQLite benchmark
+reported 224,104 rows/s at 100,000 rows and 222,744 rows/s at 1,000,000 rows
+for a non-matching PRXMATCH predicate.
+
+The benchmark is local synthetic evidence only. UTF-8/other-encoding SAS
+differential results, representative clinical-cache performance, and manual
+Windows 11 launch remain release-gate items; the existing SAS 9.4 M8 / LATIN1
+profile and Windows CI packaging evidence are not generalized beyond their
+tested environments.
+
