@@ -1069,3 +1069,10 @@ files, so the final formatting criterion is explicitly `PARTIAL`, not PASS.
 UTF-8/other-encoding SAS evidence and manual Windows 11 acceptance remain
 pending.
 
+The same audit found that the broad Builder/Drill-down regression criterion is
+not yet fully evidenced: generic routes and selected Listing/PROC MEANS/
+Rule-Based paths have direct Regex coverage, while AE/Worst Grade, Baseline,
+Shift, Change, and Efficacy still need dedicated route tests. The plan marks
+that criterion `PARTIAL` rather than inferring coverage from the green full
+suite.
+

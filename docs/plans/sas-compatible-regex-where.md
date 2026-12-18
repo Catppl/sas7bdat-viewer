@@ -1272,8 +1272,12 @@ unverified SAS encodings or manual Windows acceptance to release status.
   effective-value source for regex matching.
 * **[PARTIAL — LATIN1 evidence; other encodings pending]** Missing, trailing-space, Unicode, and encoding behavior is documented and
   supported only where evidence exists.
-* **[PASS — focused and full regression coverage]** DataStore, pagination, sorting, find, distinct, compare, CSV, Excel, and
-  applicable Builder/Drill-down paths have regression coverage.
+* **[PARTIAL — generic and selected Builder coverage]** DataStore, pagination, sorting, find, distinct, compare, CSV, Excel, and
+  applicable Builder/Drill-down paths have regression coverage. Direct Regex
+  coverage is present for the shared routes and selected Builder paths
+  (including Listing, PROC MEANS, and Rule-Based), but dedicated Regex route
+  tests are still needed for AE/Worst Grade, Baseline, Shift, Change, and
+  Efficacy before this criterion can be promoted to full PASS.
 * **[PASS — UI/copy regression tests]** Copy SAS WHERE emits canonical PRXMATCH; Copy Viewer WHERE preserves RE/raw
   applied text; dirty/unapplied input is not treated as successful state.
 * **[PASS — transactional Apply tests]** A candidate filter is committed only after its initial count/page succeeds;

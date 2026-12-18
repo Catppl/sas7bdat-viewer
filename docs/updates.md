@@ -1726,3 +1726,13 @@ external SAS, Windows, and large-cache validation remain pending.
 * Repository-wide `ruff format --check` reports 24 unrelated pre-existing
   files, so that criterion remains explicitly **PARTIAL**. No production code
   or tests were changed.
+
+## [2026-12-18 undefined model high] Correct Builder coverage acceptance status
+
+* Rechecked Regex references in Builder and Drill-down tests instead of using
+  the full-suite result as a proxy.
+* Kept the broad Builder/Drill-down acceptance criterion **PARTIAL**: direct
+  Regex route evidence exists for shared paths and selected Listing,
+  PROC MEANS, and Rule-Based flows, but dedicated AE/Worst Grade, Baseline,
+  Shift, Change, and Efficacy route tests are still required.
+* No production code or tests were changed in this audit.
