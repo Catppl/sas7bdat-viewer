@@ -1029,3 +1029,11 @@ cache, not a guarantee for every clinical dataset or a customer-scale latency
 SLA. UTF-8/other-encoding SAS differential evidence and manual Windows 11
 interactive acceptance remain external gates.
 
+## SAS WHERE V1 second ETFL cache data point — 2026-12-18 undefined model high
+
+The production cache benchmark was repeated with
+`validation_data/etfl/adam/ars-lb-t01/adlb.xpt` (37,132 rows). The complete
+cache handled `PARAMCD RE '(?i)alt'` in 0.165 seconds with 2,058 matches
+(approximately 224,949 rows/second). Together with the ADVS result recorded
+above, this is a two-domain local baseline rather than a production-scale SLA.
+

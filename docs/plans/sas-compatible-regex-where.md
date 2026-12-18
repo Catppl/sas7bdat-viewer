@@ -1,8 +1,8 @@
 # SAS-Compatible Regex WHERE Filtering V1 — Implementation Plan
 
 **Status:** Local implementation complete for the approved V1 boundary. The
-synthetic SAS 9.4 M8 LATIN1 differential and Windows CI packaging gates pass;
-UTF-8/other-encoding evidence, representative clinical-cache performance, and
+synthetic SAS 9.4 M8 LATIN1 differential, representative ETFL cache benchmark,
+and Windows CI packaging gates pass; SAS UTF-8/other-encoding evidence and
 manual Windows 11 launch acceptance remain external release-gate items.
 
 **Date:** 2026-12-14
@@ -1566,4 +1566,14 @@ claim about all clinical datasets or production-scale latency; a larger
 customer cache and real SAS UTF-8/other-encoding differential run still
 require the corresponding external evidence. No production Regex semantics
 were changed by this audit.
+
+## 29. Second ETFL cache data point — 2026-12-18 undefined model high
+
+The same production-path probe was repeated with the larger laboratory fixture
+`validation_data/etfl/adam/ars-lb-t01/adlb.xpt` (37,132 rows). `SasDatasetReader`
+created a complete temporary cache, and `PARAMCD RE '(?i)alt'` returned 2,058
+matches in 0.165 seconds (about 224,949 rows/second). This second fixture
+supports the representative-cache baseline across two real ETFL domains; it
+does not replace SAS session-encoding differential evidence or manual Windows
+11 acceptance.
 

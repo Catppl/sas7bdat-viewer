@@ -1679,3 +1679,12 @@ external SAS, Windows, and large-cache validation remain pending.
 * Full Viewer suite: **675 passed, 2 skipped**.
 * Remaining external gates: **SAS UTF-8/other-encoding differential evidence
   and manual Windows 11 interactive acceptance**.
+
+## [2026-12-18 undefined model high] Add second ETFL cache benchmark point
+
+* Repeated the production cache/FilterEngine/SQLite UDF benchmark with
+  `validation_data/etfl/adam/ars-lb-t01/adlb.xpt` (37,132 rows).
+* `PARAMCD RE '(?i)alt'` matched 2,058 rows in 0.165 seconds, approximately
+  224,949 rows/second.
+* This adds a second real ETFL domain to the local baseline; it does not claim
+  SAS UTF-8/other-encoding parity or manual Windows 11 acceptance.
