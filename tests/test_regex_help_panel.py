@@ -41,9 +41,14 @@ class RegexHelpContentTests(unittest.TestCase):
         expressions = {
             example.expression for example in (*QUICK_START_EXAMPLES, *COMMON_EXAMPLES)
         }
-        self.assertIn("AETERM NOT RE '(?i)headache|migraine'", expressions)
-        self.assertIn("AETERM RE '(?i)headache|migraine|dizziness'", expressions)
-        self.assertIn("PARAMCD RE '^(ALT|AST|ALP)$'", expressions)
+        self.assertIn("VARIABLE NOT RE 'headache|migraine'", expressions)
+        self.assertIn("VARIABLE RE 'headache|migraine|dizziness'", expressions)
+        self.assertIn("VARIABLE RE '^(ALT|AST|ALP)$'", expressions)
+        self.assertTrue(all("AETERM" not in expression for expression in expressions))
+        self.assertTrue(all("VALUE" not in expression for expression in expressions))
+        self.assertTrue(all("TEXT" not in expression for expression in expressions))
+        self.assertTrue(all("PARAMCD" not in expression for expression in expressions))
+        self.assertTrue(all("VISIT" not in expression for expression in expressions))
 
     def test_teaching_values_match_their_selected_labels(self) -> None:
         from clinical_data_viewer.prx_compat import prxmatch_position
@@ -90,15 +95,47 @@ class RegexHelpContentTests(unittest.TestCase):
                     actual = prxmatch_position(pattern, value) > 0
                     self.assertEqual(actual, expected, (example.expression, value))
 
+    def test_reviewed_teaching_values_are_preserved_per_tab(self) -> None:
+        from clinical_data_viewer.ui.regex_help_content import TABS
+
+        quick_word = TABS[0].sections[0].examples[-1]
+        common_word = TABS[1].sections[0].examples[6]
+        syntax_word = TABS[2].sections[0].examples[20]
+        syntax_exact_digits = TABS[2].sections[0].examples[11]
+        modifier_multiline = TABS[3].sections[0].examples[1]
+        modifier_combined = TABS[3].sections[0].examples[3]
+
+        self.assertEqual(
+            quick_word.selected_values, ("Chest pain", "pain in leg", "pain-related")
+        )
+        self.assertEqual(common_word.selected_values, quick_word.selected_values)
+        self.assertEqual(syntax_word.selected_values, ("pain", "chest pain"))
+        self.assertEqual(syntax_word.not_selected_values, ("painful", "backpain"))
+        self.assertEqual(syntax_exact_digits.selected_values, ("2024", "0000"))
+        self.assertEqual(syntax_exact_digits.not_selected_values, ("24", "20240"))
+        self.assertIn("INFO\\nERROR: failed", modifier_multiline.matches_zh)
+        self.assertIn("MY HEADACHE", modifier_combined.matches_zh)
+
     def test_quick_start_explains_viewer_sas_semantic_bridge(self) -> None:
         from clinical_data_viewer.ui.regex_help_content import TABS
 
-        section = TABS[0].sections[0]
-        for body in (section.body_zh, section.body_en):
+        quick_start = TABS[0].sections[0]
+        for body in (quick_start.body_zh, quick_start.body_en):
             self.assertIn("PRXMATCH", body)
             self.assertIn("RE", body)
             self.assertIn("NOT RE", body)
             self.assertIn("Copy", body)
+            self.assertIn("VARIABLE RE 'headache'", body)
+            self.assertIn("VARIABLE NOT RE 'headache'", body)
+            self.assertNotIn("Apply", body)
+        self.assertEqual(TABS[1].sections[0].body_zh, "")
+        self.assertEqual(TABS[1].sections[0].body_en, "")
+        self.assertEqual(TABS[2].sections[0].body_zh, "")
+        self.assertEqual(TABS[2].sections[0].body_en, "")
+        self.assertEqual(
+            TABS[3].sections[0].body_zh,
+            "当前只支持 i、m、s。修饰符会被规范化。未知或重复的修饰符会被拒绝。",
+        )
 
 
 @unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed")
@@ -160,7 +197,7 @@ class RegexHelpPanelTests(unittest.TestCase):
 
         panel = RegexHelpPanel()
         try:
-            expression = "AETERM NOT RE '(?i)headache|migraine'"
+            expression = "VARIABLE NOT RE 'headache|migraine'"
             copy_button = next(
                 button
                 for button in panel.findChildren(QPushButton)

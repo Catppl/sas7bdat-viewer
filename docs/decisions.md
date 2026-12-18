@@ -1092,3 +1092,15 @@ Drill-down tests remain green, and the new six tests prove Regex execution
 through each production Builder Engine. Engine-only results are not used as a
 substitute for Drill-down coverage.
 
+## Regex Help reviewed manual synchronization — 2026-12-18 undefined model high
+
+The four-tab Regex Help catalog was synchronized with the reviewed Notion
+manual. Copyable examples now use the neutral `VARIABLE` placeholder, the
+reviewed case-sensitivity patterns and teaching values are preserved, and the
+Quick Start, Common Examples, Syntax, and Modifiers wording matches the latest
+review decisions. Duplicate expressions that intentionally use different
+teaching values keep tab-specific overrides.
+
+This is a documentation/catalog change only. The WHERE parser, Regex V1
+matcher, SAS PRXMATCH renderer, and runtime Regex behavior were not changed.
+

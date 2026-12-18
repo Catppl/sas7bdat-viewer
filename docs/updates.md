@@ -1752,3 +1752,16 @@ external SAS, Windows, and large-cache validation remain pending.
 The acceptance evidence is intentionally two-layered: existing
 Builder-specific Drill-down tests plus the new direct Regex Engine-route
 tests; neither layer is used as a substitute for the other.
+
+## [2026-12-18 undefined model high] Synchronize reviewed Regex Help content
+
+* Updated `clinical_data_viewer/ui/regex_help_content.py` from the reviewed
+  four-tab Notion manual: neutral `VARIABLE` expressions, reviewed examples,
+  tab-specific teaching values, Quick Start line breaks, and final bilingual
+  wording.
+* Updated `tests/test_regex_help_panel.py` to validate the reviewed catalog,
+  exact tab-level teaching values, four-tab body text, and the absence of
+  retired example variable names.
+* Focused Regex Help/UI validation: **13 passed**.
+* No Regex parser, matcher, SAS conversion logic, or Windows/SAS acceptance
+  behavior was changed or claimed by this update.
