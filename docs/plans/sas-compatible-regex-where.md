@@ -1254,47 +1254,54 @@ implemented or SAS-validated.
 
 The implementation is complete only when all applicable criteria are evidenced:
 
-* RE and NOT RE parse without reserving a variable named `RE`.
-* Literal PRXMATCH parses with the documented dynamic-pattern exclusions.
-* RE and equivalent PRXMATCH produce one canonical AST and one execution path.
-* Backslashes, quotes, delimiters, and modifiers survive the complete pipeline.
-* PRXMATCH returns SAS-style 1-based position/zero semantics for every
+Verification status below reflects the current checkout on 2026-12-18. A
+`PASS` is limited to the evidence scope stated in its tag; it does not promote
+unverified SAS encodings or manual Windows acceptance to release status.
+
+* **[PASS — parser and focused regression tests]** RE and NOT RE parse without reserving a variable named `RE`.
+* **[PASS — parser/profile tests]** Literal PRXMATCH parses with the documented dynamic-pattern exclusions.
+* **[PASS — AST/runtime tests and 570-row comparator]** RE and equivalent PRXMATCH produce one canonical AST and one execution path.
+* **[PASS — focused escape/modifier tests]** Backslashes, quotes, delimiters, and modifiers survive the complete pipeline.
+* **[PASS — approved V1 boundary]** PRXMATCH returns SAS-style 1-based position/zero semantics for every
   advertised position context, or the exact approved V1 position boundary is
   enforced and unsupported contexts are rejected before execution.
-* Unsupported Python-specific or unverified SAS syntax is rejected before Apply.
-* All compiled-filter SQLite connections register the same UDF.
-* Patterns are bound parameters; no user regex is SQL-spliced.
-* Display encoding overlays and existing result execution snapshots remain the
+* **[PASS — profile rejection tests]** Unsupported Python-specific or unverified SAS syntax is rejected before Apply.
+* **[PASS — connection audit and SQLite tests]** All compiled-filter SQLite connections register the same UDF.
+* **[PASS — parameter-binding tests]** Patterns are bound parameters; no user regex is SQL-spliced.
+* **[PASS — overlay/snapshot regression tests]** Display encoding overlays and existing result execution snapshots remain the
   effective-value source for regex matching.
-* Missing, trailing-space, Unicode, and encoding behavior is documented and
+* **[PARTIAL — LATIN1 evidence; other encodings pending]** Missing, trailing-space, Unicode, and encoding behavior is documented and
   supported only where evidence exists.
-* DataStore, pagination, sorting, find, distinct, compare, CSV, Excel, and
+* **[PASS — focused and full regression coverage]** DataStore, pagination, sorting, find, distinct, compare, CSV, Excel, and
   applicable Builder/Drill-down paths have regression coverage.
-* Copy SAS WHERE emits canonical PRXMATCH; Copy Viewer WHERE preserves RE/raw
+* **[PASS — UI/copy regression tests]** Copy SAS WHERE emits canonical PRXMATCH; Copy Viewer WHERE preserves RE/raw
   applied text; dirty/unapplied input is not treated as successful state.
-* A candidate filter is committed only after its initial count/page succeeds;
+* **[PASS — transactional Apply tests]** A candidate filter is committed only after its initial count/page succeeds;
   failed, cancelled, superseded, and stale candidates preserve the prior
   committed filter, pages, column filters, analysis results, and history.
-* Post-commit page/sort/find/export failures do not roll back committed state,
+* **[PASS — post-commit failure tests]** Post-commit page/sort/find/export failures do not roll back committed state,
   and a valid zero-row candidate is distinct from an execution error.
-* Copy SAS Expression/Statement is rendered from committed manual AST plus the
+* **[PASS — structured composition tests]** Copy SAS Expression/Statement is rendered from committed manual AST plus the
   structured ColumnFilterSpec adapter; it never reparses display text as its
   sole semantic source.
-* `SAS_PRX_V1` is versioned with capability IDs and one validator shared by
+* **[PASS — profile/validator tests]** `SAS_PRX_V1` is versioned with capability IDs and one validator shared by
   RE, native PRXMATCH, and SAS rendering; unsupported or unverified syntax is
   rejected consistently.
-* Query/provenance read-only behavior is unchanged; no displayed provenance is
+* **[PASS — read-only provenance tests]** Query/provenance read-only behavior is unchanged; no displayed provenance is
   recompiled against a materialized result.
-* Existing Filter AST/configuration files and ordinary WHERE behavior remain
+* **[PASS — compatibility regressions]** Existing Filter AST/configuration files and ordinary WHERE behavior remain
   backward compatible.
-* SAS renderer output is tested; R explicitly supports or rejects the node.
-* Independent SAS differential evidence is either passed or explicitly marked
-  NOT RUN; local development may remain NOT RUN, but release acceptance for
+* **[PASS — renderer/codegen tests]** SAS renderer output is tested; R explicitly supports or rejects the node.
+* **[PASS — SAS 9.4 M8 LATIN1; other contexts pending]** Independent SAS differential evidence is either passed
+  or explicitly marked NOT RUN; local development may remain NOT RUN, but release acceptance for
   every advertised syntax, character policy, encoding, and position context
   requires real SAS differential evidence.
-* 100k/1m-row benchmark, timeout, cancellation, and cleanup evidence is recorded.
-* Focused tests, full Viewer tests, Ruff, format, compileall, and
-  `git diff --check` pass; Windows acceptance is claimed only if executed.
+* **[PASS — local benchmark/timeout/cancellation tests]** 100k/1m-row benchmark, timeout, cancellation, and cleanup evidence is recorded.
+* **[PARTIAL — full-suite format gate has pre-existing failures]** Focused tests, full Viewer tests, Ruff, format, compileall, and
+  `git diff --check` pass; Windows acceptance is claimed only if executed. The
+  focused Regex files are formatted and `ruff check`/compileall/diff checks
+  pass, but repository-wide `ruff format --check` currently reports 24
+  unrelated pre-existing files; manual Windows 11 acceptance remains pending.
 
 ## 18. Risks, assumptions, and open questions
 

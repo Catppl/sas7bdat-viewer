@@ -1714,3 +1714,15 @@ external SAS, Windows, and large-cache validation remain pending.
 * Re-ran the full Viewer unittest suite: **675 passed, 2 skipped**.
 * No production code or tests were changed; SAS UTF-8/other-encoding and
   manual Windows 11 acceptance remain external validation items.
+
+## [2026-12-18 undefined model high] Annotate WHERE V1 acceptance criteria
+
+* Added evidence-scoped PASS/PARTIAL/PENDING markers to Section 17 of the
+  Regex WHERE plan.
+* Focused Regex tests: **68 passed**; full Viewer suite: **675 passed, 2
+  skipped**; current SAS 9.4 M8 LATIN1 matrix: **570 rows, 0 differences**.
+* `ruff check`, relevant Regex-file format checks, compileall, and
+  `git diff --check`: **passed**.
+* Repository-wide `ruff format --check` reports 24 unrelated pre-existing
+  files, so that criterion remains explicitly **PARTIAL**. No production code
+  or tests were changed.

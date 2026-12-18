@@ -1057,3 +1057,15 @@ Viewer suite was rerun with **675 passed and 2 skipped**. This confirms the
 local checkout only and leaves SAS UTF-8/other-encoding and manual Windows 11
 acceptance as external gates.
 
+## SAS WHERE V1 acceptance-criteria status audit — 2026-12-18 undefined model high
+
+Section 17 of the implementation plan is now annotated criterion by criterion.
+The focused Regex/reader/SQLite/DataStore/UI set passed 68 tests, the complete
+Viewer suite passed 675 tests with 2 skips, and the current 570-row LATIN1
+production-engine comparison remains 0 differences. Ruff check and compileall
+passed; the relevant 18 Regex implementation/test files are formatted. The
+repository-wide Ruff format check still reports 24 unrelated pre-existing
+files, so the final formatting criterion is explicitly `PARTIAL`, not PASS.
+UTF-8/other-encoding SAS evidence and manual Windows 11 acceptance remain
+pending.
+
