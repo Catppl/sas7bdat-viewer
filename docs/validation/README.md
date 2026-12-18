@@ -160,6 +160,11 @@ matrix and source rows, but calculates Viewer values through the production
 FilterEngine and SQLite function registry; SAS result values are not used as
 the Viewer expected-value oracle.
 
+The XPORT V5 fixture uses `ROW_ID` instead of `SOURCE_ROW_ID` because the
+format limits variable names to eight characters. The probe maps that
+XPORT-only alias back to the stable `source_row_id` comparison key; the
+SAS7BDAT fixture and results CSV continue to use `source_row_id`.
+
 The comparator does not calculate expected values and does not treat either
 implementation as an oracle. Without a real SAS execution, this acceptance
 layer remains `pending external SAS validation`.

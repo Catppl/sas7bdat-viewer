@@ -81,12 +81,15 @@ def _columns(data: dict[str, list[object]]) -> dict[str, str]:
 def _source_rows(
     data: dict[str, list[object]], column_names: dict[str, str]
 ) -> dict[str, tuple[object, object]]:
-    required = {"source_row_id", "text", "value"}
+    row_id_column = column_names.get("source_row_id") or column_names.get("row_id")
+    required = {"text", "value"}
     missing = required - set(column_names)
+    if row_id_column is None:
+        missing.add("source_row_id (or row_id for XPORT V5)")
     if missing:
         raise ValueError("Fixture is missing columns: " + ", ".join(sorted(missing)))
     rows: dict[str, tuple[object, object]] = {}
-    for index, raw_id in enumerate(data[column_names["source_row_id"]]):
+    for index, raw_id in enumerate(data[row_id_column]):
         key = _row_key(raw_id)
         if key in rows:
             raise ValueError(f"Fixture contains duplicate source_row_id: {key}")

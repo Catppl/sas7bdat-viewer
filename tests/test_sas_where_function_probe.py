@@ -59,6 +59,42 @@ class SasWhereFunctionProbeTests(unittest.TestCase):
             self.assertEqual(rows["compress_keep_digits"]["result_character"], "12")
             self.assertEqual(rows["countw_dash"]["result_numeric"], "1")
 
+    def test_probe_accepts_xport_v5_safe_row_id_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / "fixture.xpt"
+            sas_csv = root / "sas.csv"
+            viewer_csv = root / "viewer.csv"
+            pyreadstat.write_xport(
+                pd.DataFrame(
+                    {
+                        "ROW_ID": [1],
+                        "TEXT": ["  PAIN  "],
+                        "VALUE": ["a1 2b"],
+                    }
+                ),
+                str(fixture),
+                table_name="FIXTURE",
+            )
+            with sas_csv.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=OUTPUT_COLUMNS)
+                writer.writeheader()
+                row = {column: "" for column in OUTPUT_COLUMNS}
+                row.update(
+                    case_id="strip_source",
+                    source_row_id="1",
+                    function_name="STRIP",
+                    expression="STRIP(TEXT)",
+                    result_kind="character",
+                )
+                writer.writerow(row)
+
+            self.assertEqual(probe(sas_csv, fixture, viewer_csv), 1)
+            with viewer_csv.open(newline="", encoding="utf-8") as stream:
+                row = next(csv.DictReader(stream))
+            self.assertEqual(row["source_row_id"], "1")
+            self.assertEqual(row["result_character"], "PAIN")
+
 
 if __name__ == "__main__":
     unittest.main()

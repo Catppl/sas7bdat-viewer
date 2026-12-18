@@ -14,7 +14,9 @@
 
    This is a validation fixture, not production Viewer code.  The Viewer
    comparator must compare the stable (case_id, source_row_id) keys and the
-   returned value/type columns independently.
+   returned value/type columns independently.  The XPORT V5 format limits
+   variable names to eight characters, so its copy uses ROW_ID for the
+   source-row key; the SAS7BDAT copy keeps SOURCE_ROW_ID.
 */
 
 %let output_dir=%sysfunc(pathname(work));
@@ -53,7 +55,7 @@ run;
 
 libname xpt xport "&output_dir./sas_where_function_fixture.xpt";
 data xpt.fixture;
-  set work.sas_where_function_fixture;
+  set work.sas_where_function_fixture (rename=(source_row_id=row_id));
 run;
 libname xpt clear;
 
