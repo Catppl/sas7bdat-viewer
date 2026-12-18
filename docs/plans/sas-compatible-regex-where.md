@@ -1646,7 +1646,12 @@ set passed **71 tests**, and the complete Viewer suite passed **681 tests with
 2 skips** after the additions.
 
 Section 17's Builder/Drill-down criterion is therefore promoted to **PASS**.
-This closes only the local route-coverage gap. The separate SAS
+The evidence has two complementary layers: the repository's existing
+Builder-specific Drill-down tests remain green, while the new tests establish
+that each corresponding production Engine executes an actual compiled Regex
+filter. No single Engine-only assertion is being used as a substitute for the
+separate Drill-down coverage. This closes only the local route-coverage gap.
+The separate SAS
 UTF-8/other-encoding differential and manual Windows 11 interactive gates
 remain external and are not promoted by these tests.
 

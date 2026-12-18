@@ -1748,3 +1748,7 @@ external SAS, Windows, and large-cache validation remain pending.
 * No production runtime behavior or statistics changed. SAS
   UTF-8/other-encoding differential evidence and manual Windows acceptance
   remain pending external validation.
+
+The acceptance evidence is intentionally two-layered: existing
+Builder-specific Drill-down tests plus the new direct Regex Engine-route
+tests; neither layer is used as a substitute for the other.

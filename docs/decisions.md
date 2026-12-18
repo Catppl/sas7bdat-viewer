@@ -1087,3 +1087,8 @@ a proxy. The focused module passes 6 tests, so Section 17's Builder/Drill-down
 criterion is now **PASS**. This does not change the remaining SAS
 UTF-8/other-encoding or manual Windows acceptance gates.
 
+The PASS combines two separate evidence layers: the existing Builder-specific
+Drill-down tests remain green, and the new six tests prove Regex execution
+through each production Builder Engine. Engine-only results are not used as a
+substitute for Drill-down coverage.
+
