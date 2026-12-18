@@ -1048,3 +1048,12 @@ does not generalize to UTF-8/other SAS encodings or manual Windows 11
 interaction. Those remain open release gates until their own evidence is
 uploaded and independently compared.
 
+## SAS WHERE V1 final local consumer audit — 2026-12-18 undefined model high
+
+The SQLite connection inventory found no new Regex execution bypass. Compiled
+WHERE consumers use the shared registered connection helpers; direct
+connections are limited to result metadata lookups or writers. The full
+Viewer suite was rerun with **675 passed and 2 skipped**. This confirms the
+local checkout only and leaves SAS UTF-8/other-encoding and manual Windows 11
+acceptance as external gates.
+

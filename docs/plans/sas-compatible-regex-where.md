@@ -1608,3 +1608,17 @@ The current evidence-backed state is consolidated here so that historical
 The supported release claim remains limited to the tested LATIN1 profile until
 an independently generated SAS run proves another session encoding.
 
+## 32. Final local consumer audit — 2026-12-18 undefined model high
+
+The production SQLite connection inventory was rechecked. Regex-bearing WHERE
+queries in the DatasetTab/DataStore, statistics, export, listing, and Builder
+execution paths use the shared read-only/attachment connection helpers that
+register the SAS WHERE functions. Remaining direct `sqlite3.connect` calls are
+result-map lookups or result-database writers and do not execute compiled WHERE
+predicates; no new Regex execution bypass was found.
+
+The full Viewer regression was rerun after this audit: **675 tests passed, 2
+skipped**. This is the final local implementation evidence for the current
+checkout. It does not close the external SAS UTF-8/other-encoding differential
+or manual Windows 11 interactive gates.
+

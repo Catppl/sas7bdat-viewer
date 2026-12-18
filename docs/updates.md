@@ -1706,3 +1706,11 @@ external SAS, Windows, and large-cache validation remain pending.
 * Kept UTF-8/other-encoding SAS differential validation and manual Windows 11
   interactive acceptance explicitly open.
 * No production code or tests were changed.
+
+## [2026-12-18 undefined model high] Complete local WHERE consumer audit
+
+* Re-audited production SQLite connections and confirmed no compiled WHERE
+  query bypasses the shared SAS WHERE function registration path.
+* Re-ran the full Viewer unittest suite: **675 passed, 2 skipped**.
+* No production code or tests were changed; SAS UTF-8/other-encoding and
+  manual Windows 11 acceptance remain external validation items.
