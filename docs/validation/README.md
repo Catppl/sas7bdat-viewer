@@ -164,6 +164,9 @@ The XPORT V5 fixture uses `ROW_ID` instead of `SOURCE_ROW_ID` because the
 format limits variable names to eight characters. The probe maps that
 XPORT-only alias back to the stable `source_row_id` comparison key; the
 SAS7BDAT fixture and results CSV continue to use `source_row_id`.
+The results CSV also includes `result_character_hex` so leading/trailing
+blanks in character-function results remain observable despite CSV exporters
+trimming displayed character fields.
 
 The comparator does not calculate expected values and does not treat either
 implementation as an oracle. Without a real SAS execution, this acceptance

@@ -972,3 +972,80 @@ variable renaming. Upload all four outputs together:
 The next review may then run the committed probe against both fixtures and the
 independent comparator. No compatibility claim is made from the rejected
 upload.
+
+## 20. Second external SAS artifact review — 2026-12-18 undefined model high
+
+The second upload from `origin/main` (`fb8fad2`) corrected the transport and
+stable-key defects: the results CSV contains `source_row_id`, the SAS7BDAT has
+the same key, and both `pyreadstat` and the Viewer XPT reader can open the
+approximately 2.5 KB XPT with its XPORT-safe `ROW_ID` column. The environment
+again reports SAS 9.4 M8 / LATIN1.
+
+It still does not represent a clean run of the current validator. The CSV
+retains stale typed result values, producing 56 comparison differences before
+normalization. After removing only those serialization residues for diagnosis,
+12 differences remain. They identify two local validation-boundary defects,
+not unexplained SAS function behavior:
+
+* the probe inserted pyreadstat-trimmed character values instead of the
+  declared fixed-width SAS values, changing SCAN/COUNTW behavior around
+  leading/trailing blanks;
+* the runtime treated an omitted SCAN/COUNTW charlist with a modifier as if the
+  platform default delimiters were still active, whereas SAS starts that form
+  with no delimiters and lets modifiers add delimiter classes.
+
+The probe now inserts fixed-width values before execution, and the production
+FilterEngine wraps source-variable arguments to these functions with the
+metadata-width fixed-character adapter before SQLite evaluation. The runtime
+also applies the omitted-charlist rule, and the SAS fixture/result contract
+includes `result_character_hex` so CSV whitespace trimming cannot hide leading
+or trailing character semantics. These changes are local implementation
+changes; the second upload was generated before them and has not been rerun
+through the new contract.
+
+Current disposition:
+
+* artifact transport and reader opening: **PASS for the second upload**;
+* SAS metadata: **observed**;
+* differential result comparison: **BLOCKED until rerun with the current
+  validator**;
+* `STRIP/SUBSTR/SCAN/COUNTW/COMPRESS` compatibility freeze: **not complete**;
+* no production Builder/statistics/Regex behavior was changed.
+
+## 21. Local corrections after second-upload diagnostics — 2026-12-18 undefined model high
+
+The second-upload comparison established that the uploaded files were readable,
+but they were generated before the latest validation-boundary corrections. The
+current checkout now applies SAS fixed-width character semantics at the
+function boundary: character arguments to `STRIP`, `SUBSTR`, `SCAN`, `COUNTW`,
+and `COMPRESS` are restored to their declared metadata width before SQLite
+evaluation through the central `sas_fixed_character` UDF. The SCAN/COUNTW
+omitted-charlist rule is also explicit: when modifiers are present, omitted
+charlist starts with no default delimiters.
+
+The validation probe now pads fixture inputs before execution and emits a
+fixed-width `result_character_hex` field. The SAS program resets both typed
+result fields before every case, so stale values cannot cross case boundaries.
+Focused local tests cover the fixed-width and omitted-charlist behavior, the
+probe output contract, and the SAS program reset contract.
+
+Current disposition:
+
+* local correction tests: **passed**;
+* full Viewer regression: **pending rerun in this update**;
+* clean real-SAS differential comparison: **pending** until the current SAS
+  program is rerun and all four artifacts are uploaded again;
+* compatibility-profile freeze: **not complete**.
+
+## 22. Local verification after corrections — 2026-12-18 undefined model high
+
+The corrected checkout passes the complete local Viewer suite: **675 tests
+passed, 2 skipped**. Changed-file Ruff checks, format checks, compileall, and
+`git diff --check` also pass. This verifies the local fixed-width execution,
+omitted-charlist semantics, probe output, and validation-program contracts.
+
+The GitHub-uploaded CSV currently still has the pre-correction schema (it does
+not contain `result_character_hex`), so the real SAS differential gate remains
+open. No compatibility profile or SAS semantic-equivalence claim is made until
+the current validation program is rerun and the four updated artifacts are
+reviewed together.

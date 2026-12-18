@@ -157,6 +157,7 @@ def register_sas_where_functions(
     connection.create_function("sas_scan", 4, sas_scan)
     connection.create_function("sas_countw", 3, sas_countw)
     connection.create_function("sas_compress", 3, sas_compress)
+    connection.create_function("sas_fixed_character", 2, sas_fixed_character)
 
 
 def _character(value: object) -> str:
@@ -165,6 +166,16 @@ def _character(value: object) -> str:
     if not isinstance(value, str):
         raise TypeError("SAS WHERE character function requires a character value")
     return value
+
+
+def sas_fixed_character(value: object, width: object) -> str:
+    """Restore a SAS fixed-width character value for function evaluation."""
+
+    if isinstance(width, bool) or not isinstance(width, (int, float)):
+        raise TypeError("SAS character width must be numeric")
+    if int(width) < 0 or int(width) != width:
+        raise ValueError("SAS character width must be a nonnegative integer")
+    return _character(value).ljust(int(width))[: int(width)]
 
 
 def sas_strip(value: object) -> str:
@@ -198,8 +209,14 @@ _SPACE_CHARS = frozenset(" \t\n\r\f\v")
 def _scanner_delimiters(
     charlist: object | None, modifiers: str, *, default: bool
 ) -> tuple[set[str], bool]:
-    if charlist is None:
+    # SAS uses the platform default delimiter list only when both the
+    # charlist and modifier arguments are omitted.  An omitted charlist with
+    # a modifier (for example SCAN(x, 1, , 'q')) starts with no delimiters and
+    # lets the modifier add any delimiter classes it defines.
+    if charlist is None and not modifiers:
         delimiters = set(_DEFAULT_DELIMITERS) if default else set()
+    elif charlist is None:
+        delimiters = set()
     else:
         if not isinstance(charlist, str):
             raise ValueError("SCAN/COUNTW charlist must be character text")
@@ -314,6 +331,7 @@ __all__ = [
     "register_sas_where_functions",
     "sas_compress",
     "sas_countw",
+    "sas_fixed_character",
     "sas_scan",
     "sas_strip",
     "sas_substr",

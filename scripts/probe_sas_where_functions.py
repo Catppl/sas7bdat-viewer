@@ -37,12 +37,14 @@ OUTPUT_COLUMNS = (
     "expression",
     "result_kind",
     "result_character",
+    "result_character_hex",
     "result_numeric",
     "source_lengthc",
     "source_lengthn",
     "source_missing",
     "source_hex",
 )
+RESULT_CHARACTER_WIDTH = 200
 
 
 def _read_fixture(path: Path) -> tuple[dict[str, list[object]], object]:
@@ -186,10 +188,12 @@ def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
                 raise ValueError(
                     f"SAS case references unknown source row: {key}"
                 ) from error
+            fixed_text = _fixed_character(text, widths["text"])
+            fixed_value = _fixed_character(value, widths["value"])
             connection.execute("DELETE FROM dataset")
             connection.execute(
                 "INSERT INTO dataset VALUES (?, ?, ?)",
-                (float(key), text, value),
+                (float(key), fixed_text, fixed_value),
             )
             parsed = parse_where(f"{case['expression']} = 0")
             if not isinstance(parsed.left, FunctionOperand):
@@ -201,11 +205,19 @@ def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
                 f"SELECT {sql} FROM dataset", parameters
             ).fetchone()[0]
 
-            fixed_text = _fixed_character(text, widths["text"])
             row = {column: case[column] for column in OUTPUT_COLUMNS}
+            result_character = (
+                _result_text(actual) if case["result_kind"] == "character" else ""
+            )
             row.update(
-                result_character=(
-                    _result_text(actual) if case["result_kind"] == "character" else ""
+                result_character=result_character,
+                result_character_hex=(
+                    _fixed_character(result_character, RESULT_CHARACTER_WIDTH)
+                    .encode(encoding)
+                    .hex()
+                    .upper()
+                    if case["result_kind"] == "character"
+                    else ""
                 ),
                 result_numeric=(
                     _result_number(actual) if case["result_kind"] == "numeric" else ""

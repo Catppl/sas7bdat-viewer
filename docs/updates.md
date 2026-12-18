@@ -1575,3 +1575,53 @@ external SAS, Windows, and large-cache validation remain pending.
 * Production WHERE runtime semantics: **unchanged**.
 * Next required action: rerun the current validation program and upload all four
   generated artifacts without manual variable renaming.
+
+## [2026-12-18 undefined model high] Refine SAS function differential boundary
+
+### Updated
+
+* Reviewed the second uploaded artifact set: stable `source_row_id` and valid
+  SAS7BDAT/XPT readers are now present, but the CSV still contains stale typed
+  result values from the pre-reset validator.
+* Updated the validation boundary to preserve `result_character_hex`, restore
+  fixed-width SAS character padding before Viewer execution, and apply SAS's
+  omitted-charlist behavior when SCAN/COUNTW modifiers are present.
+* Added focused regression coverage for fixed-width word scanning and the
+  validation-program result reset contract.
+
+### Status
+
+* Second-upload transport/reader checks: **passed**.
+* Local runtime/probe corrections: **implemented and focused-tested**.
+* SAS differential comparison: **pending rerun with the current validator**.
+* Compatibility-profile freeze: **not complete**.
+
+## [2026-12-18 undefined model high] Apply fixed-width SAS function corrections
+
+### Updated
+
+* Added the metadata-width fixed-character adapter used by the production
+  FilterEngine for the V1 character functions.
+* Corrected omitted SCAN/COUNTW charlist handling when modifiers are present.
+* Updated the validation probe and SAS program to preserve fixed-width inputs,
+  reset typed result fields per case, and emit `result_character_hex`.
+* Added focused regression coverage for the runtime and validation contracts.
+
+### Status
+
+* Focused correction tests: **passed**.
+* Full Viewer unittest suite: **pending rerun in this update**.
+* Clean real-SAS differential comparison and compatibility-profile freeze:
+  **pending a rerun of the current validator and a new four-file upload**.
+
+## [2026-12-18 undefined model high] Complete local verification after SAS function corrections
+
+### Status
+
+* Full Viewer unittest suite: **675 passed, 2 skipped**.
+* Changed-file Ruff, format check, compileall, and `git diff --check`:
+  **passed**.
+* Latest uploaded CSV: **still pre-correction** because it lacks
+  `result_character_hex`.
+* Real SAS differential comparison and compatibility-profile freeze:
+  **pending a clean rerun with the current validator**.

@@ -19,6 +19,7 @@ COMPARE_COLUMNS = (
     "expression",
     "result_kind",
     "result_character",
+    "result_character_hex",
     "result_numeric",
     "source_lengthc",
     "source_lengthn",

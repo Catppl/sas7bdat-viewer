@@ -942,3 +942,47 @@ validation and compatibility-profile freeze remain blocked until the current
 program is rerun and all four valid artifacts are uploaded. No production WHERE
 runtime semantics were changed by this correction.
 
+## SAS WHERE character-function second upload review — 2026-12-18 undefined model high
+
+The second upload fixes the artifact transport boundary: `source_row_id` is
+present in the CSV and SAS7BDAT, the XPT contains the eight-character-safe
+`ROW_ID`, and both local readers open it successfully. It is still not a clean
+run of the current validator because typed result columns retain previous-case
+values, creating 56 false comparison differences.
+
+The remaining diagnostic differences exposed two implementation corrections:
+the Viewer probe must restore declared SAS fixed-width character padding before
+execution, and an omitted SCAN/COUNTW charlist with a modifier must not activate
+the platform default delimiter list. Both corrections are now implemented.
+The validator also emits a fixed-width `result_character_hex` field so CSV
+serialization cannot erase meaningful character padding. The second upload was
+generated before these corrections; compatibility-profile freeze remains
+blocked until it is rerun with the current validator.
+
+## SAS WHERE fixed-width function runtime correction — 2026-12-18 undefined model high
+
+The second upload exposed a validation-boundary issue: pyreadstat-trimmed
+character values cannot be used as the execution input for SAS fixed-width
+functions. The approved correction is narrow and centralized. The production
+FilterEngine restores declared character width before evaluating the five V1
+character functions through `sas_fixed_character`; it does not copy complete
+datasets or alter ordinary column storage. SCAN/COUNTW with an omitted
+charlist and modifiers use no implicit default delimiters, matching the SAS
+function contract.
+
+The validation probe pads fixture inputs before execution, and both the SAS
+program and probe expose `result_character_hex` so trailing blanks remain
+observable. The SAS case matrix clears typed result fields before each output.
+These corrections are locally tested, but the external SAS differential gate
+remains open until the updated program is executed and its four artifacts are
+uploaded.
+
+## SAS WHERE function correction verification — 2026-12-18 undefined model high
+
+The corrected local implementation passes **675 tests with 2 skipped**, plus
+changed-file Ruff, format, compileall, and `git diff --check`. This is local
+evidence only. The latest uploaded CSV still predates `result_character_hex`
+and therefore cannot close the real-SAS differential gate. A clean SAS rerun
+using the current validation program remains required before freezing the V1
+compatibility profile.
+

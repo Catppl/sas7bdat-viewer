@@ -56,6 +56,9 @@ class SasWhereFunctionProbeTests(unittest.TestCase):
             with viewer_csv.open(newline="", encoding="utf-8") as stream:
                 rows = {row["case_id"]: row for row in csv.DictReader(stream)}
             self.assertEqual(rows["strip_source"]["result_character"], "PAIN")
+            self.assertTrue(
+                rows["strip_source"]["result_character_hex"].startswith("5041494E")
+            )
             self.assertEqual(rows["compress_keep_digits"]["result_character"], "12")
             self.assertEqual(rows["countw_dash"]["result_numeric"], "1")
 

@@ -9,6 +9,8 @@ from clinical_data_viewer.filter_ast import serialize_filter_ast
 from clinical_data_viewer.filter_engine import FilterEngine, WhereValidationError
 from clinical_data_viewer.sas_where_functions import (
     register_sas_where_functions,
+    sas_countw,
+    sas_scan,
 )
 from clinical_data_viewer.sqlite_access import connect_attachment_workspace
 from clinical_data_viewer.where_parser import parse_where
@@ -18,6 +20,11 @@ VARIABLES = (
     VariableMetadata("TEXT", kind="character"),
     VariableMetadata("USUBJID", kind="character"),
     VariableMetadata("PARAMCD", kind="character"),
+)
+
+FIXED_WIDTH_VARIABLES = (
+    VariableMetadata("TEXT", kind="character", length=8),
+    VariableMetadata("VALUE", kind="character", length=8),
 )
 
 
@@ -164,6 +171,35 @@ class SasWhereFunctionTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual(row, ("C", "C", 3, 3))
+
+    def test_word_scanner_matches_sas_fixed_width_and_omitted_charlist_rules(
+        self,
+    ) -> None:
+        padded = "-A-B-".ljust(8)
+        self.assertEqual(sas_countw(padded, "-"), 3)
+        self.assertEqual(sas_countw("".ljust(8), "-"), 1)
+        self.assertEqual(sas_scan(padded, -1, "-"), "   ")
+        self.assertEqual(sas_scan("A-B-C".ljust(8), 1, None, "q"), "A-B-C   ")
+
+    def test_filter_engine_restores_fixed_width_before_character_functions(
+        self,
+    ) -> None:
+        engine = FilterEngine(FIXED_WIDTH_VARIABLES)
+        compiled = engine.compile("COUNTW(TEXT, '-') = 3")
+        self.assertIn("sas_fixed_character", compiled.sql)
+        connection = sqlite3.connect(":memory:")
+        try:
+            register_sas_where_functions(connection)
+            connection.execute('CREATE TABLE dataset ("TEXT" TEXT)')
+            connection.execute("INSERT INTO dataset VALUES (?)", ("-A-B-",))
+            self.assertEqual(
+                connection.execute(
+                    f"SELECT {compiled.sql} FROM dataset", compiled.parameters
+                ).fetchone()[0],
+                1,
+            )
+        finally:
+            connection.close()
 
     def test_substr_rejects_unverified_nonpositive_positions(self) -> None:
         with self.assertRaisesRegex(WhereValidationError, "positive integer"):

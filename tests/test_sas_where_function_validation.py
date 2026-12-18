@@ -14,6 +14,7 @@ COLUMNS = (
     "expression",
     "result_kind",
     "result_character",
+    "result_character_hex",
     "result_numeric",
     "source_lengthc",
     "source_lengthn",
@@ -54,7 +55,10 @@ class SasWhereFunctionValidationTests(unittest.TestCase):
     def test_validation_program_clears_typed_result_columns_for_each_case(self) -> None:
         program = VALIDATION_PROGRAM.read_text(encoding="utf-8")
         self.assertEqual(
-            program.count("call missing(result_character, result_numeric);"), 12
+            program.count(
+                "call missing(result_character, result_character_hex, result_numeric);"
+            ),
+            12,
         )
         self.assertIn(
             "keep case_id function_name expression result_kind result_character",

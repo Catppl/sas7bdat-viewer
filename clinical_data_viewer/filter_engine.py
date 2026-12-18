@@ -44,6 +44,10 @@ def quote_identifier(value: str) -> str:
 
 
 class FilterEngine:
+    _FIXED_WIDTH_FUNCTIONS = frozenset(
+        {"COMPRESS", "COUNTW", "SCAN", "STRIP", "SUBSTR"}
+    )
+
     def __init__(
         self, variables: tuple[VariableMetadata, ...] | list[VariableMetadata]
     ) -> None:
@@ -195,6 +199,14 @@ class FilterEngine:
                 compiled.append((*self._expression(argument),))
                 continue
             sql, parameters, metadata = self._operand(None, expected_kind, argument)
+            if (
+                index == 0
+                and name in self._FIXED_WIDTH_FUNCTIONS
+                and metadata is not None
+                and metadata.kind == "character"
+                and metadata.length is not None
+            ):
+                sql = f"sas_fixed_character({sql}, {int(metadata.length)})"
             compiled.append((sql, parameters, metadata, expected_kind))
 
             if index == spec.modifier_position and isinstance(argument, LiteralOperand):
