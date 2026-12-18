@@ -35,6 +35,12 @@ class SasWhereFunctionProbeTests(unittest.TestCase):
                 for case_id, function_name, expression, result_kind in (
                     ("strip_source", "STRIP", "STRIP(TEXT)", "character"),
                     (
+                        "substr_first_three",
+                        "SUBSTR",
+                        "SUBSTR(TEXT,1,3)",
+                        "character",
+                    ),
+                    (
                         "compress_keep_digits",
                         "COMPRESS",
                         "COMPRESS(VALUE,,'kd')",
@@ -52,12 +58,16 @@ class SasWhereFunctionProbeTests(unittest.TestCase):
                     )
                     writer.writerow(row)
 
-            self.assertEqual(probe(sas_csv, fixture, viewer_csv), 3)
+            self.assertEqual(probe(sas_csv, fixture, viewer_csv), 4)
             with viewer_csv.open(newline="", encoding="utf-8") as stream:
                 rows = {row["case_id"]: row for row in csv.DictReader(stream)}
             self.assertEqual(rows["strip_source"]["result_character"], "PAIN")
             self.assertTrue(
                 rows["strip_source"]["result_character_hex"].startswith("5041494E")
+            )
+            self.assertEqual(rows["substr_first_three"]["result_character"], "P")
+            self.assertTrue(
+                rows["substr_first_three"]["result_character_hex"].startswith("202050")
             )
             self.assertEqual(rows["compress_keep_digits"]["result_character"], "12")
             self.assertEqual(rows["countw_dash"]["result_numeric"], "1")

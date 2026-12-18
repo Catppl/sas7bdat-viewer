@@ -180,6 +180,7 @@ class SasWhereFunctionTests(unittest.TestCase):
         self.assertEqual(sas_countw("".ljust(8), "-"), 1)
         self.assertEqual(sas_scan(padded, -1, "-"), "   ")
         self.assertEqual(sas_scan("A-B-C".ljust(8), 1, None, "q"), "A-B-C   ")
+        self.assertEqual(sas_scan('A-"B-C"-D'.ljust(8), 1, None, "q"), 'A-"B-C"-D')
 
     def test_filter_engine_restores_fixed_width_before_character_functions(
         self,

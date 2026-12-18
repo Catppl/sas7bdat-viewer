@@ -258,9 +258,11 @@ def _word_values(
         if quoted and char in "'\"":
             if quote is None:
                 quote = char
+                current.append(char)
                 continue
             if quote == char:
                 quote = None
+                current.append(char)
                 continue
         if quote is None and is_delimiter(char):
             if multiple or current:

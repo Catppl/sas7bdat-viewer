@@ -1049,3 +1049,31 @@ not contain `result_character_hex`), so the real SAS differential gate remains
 open. No compatibility profile or SAS semantic-equivalence claim is made until
 the current validation program is rerun and the four updated artifacts are
 reviewed together.
+
+## 23. Real SAS differential validation complete — 2026-12-18 undefined model high
+
+The next upload (`origin/main` commit `7fbdf1b`) is a clean run of the current
+validator. Its environment artifact records SAS `9.04.01M8P022223`, maintenance
+`9.04.01M8P02222023`, and `latin1` session encoding. The results CSV contains
+the required `result_character_hex` column and 96 rows; the SAS7BDAT and XPT
+fixtures are both readable by the independent local readers.
+
+The production Viewer probe and independent comparator now report **96 SAS
+rows, 96 Viewer rows, 0 differences** for both the SAS7BDAT fixture and the
+XPT fixture. The only implementation correction exposed by this run was that
+SAS `SCAN(...,,'q')` preserves quotation marks in the returned word; the
+Viewer scanner now preserves them. The probe compares SAS CSV's trimmed
+display column while retaining fixed-width leading/trailing blanks in
+`result_character_hex`.
+
+Final Phase 5 disposition:
+
+* SAS7BDAT differential: **PASS**;
+* XPT differential: **PASS**;
+* SAS 9.4 M8 / LATIN1 compatibility evidence: **PASS for the validated V1
+  fixture and signatures**;
+* full Viewer regression: **675 passed, 2 skipped**;
+* compatibility profile: **frozen for the validated fixture/profile**.
+
+This evidence does not generalize the profile to other SAS maintenance levels
+or encodings; those remain outside this run's claim boundary.

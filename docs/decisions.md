@@ -986,3 +986,19 @@ and therefore cannot close the real-SAS differential gate. A clean SAS rerun
 using the current validation program remains required before freezing the V1
 compatibility profile.
 
+## SAS WHERE character-function compatibility profile frozen — 2026-12-18 undefined model high
+
+The clean SAS upload at `origin/main` commit `7fbdf1b` supplies the required
+independent evidence. The environment is SAS 9.4 M8 (`9.04.01M8P022223`,
+maintenance `9.04.01M8P02222023`) with `latin1` session encoding. The results
+CSV has 96 rows and `result_character_hex`; both the SAS7BDAT and XPT fixtures
+open successfully.
+
+Using the production Viewer probe and independent comparator, both fixture
+formats produce **96/96 rows with 0 differences**. The q-modifier behavior was
+corrected to preserve quotation marks, while the raw fixed-width result remains
+independently checked through the hex column. The V1 compatibility profile is
+therefore frozen for this SAS 9.4 M8 / LATIN1 fixture and the validated
+`STRIP`, `SUBSTR`, `SCAN`, `COUNTW`, and `COMPRESS` signatures/modifiers. No
+claim is made for untested SAS versions or encodings.
+

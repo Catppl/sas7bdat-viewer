@@ -145,7 +145,20 @@ def _fixed_character(value: object, width: int) -> str:
 
 
 def _result_text(value: object) -> str:
-    return "" if value is None else str(value)
+    # PROC EXPORT's CSV representation removes leading/trailing SAS blanks
+    # from character fields.  The companion result_character_hex column keeps
+    # the fixed-width result independently observable.
+    return "" if value is None else str(value).strip(" ")
+
+
+def _result_character_hex(value: object, encoding: str) -> str:
+    raw_text = "" if value is None else str(value)
+    return (
+        _fixed_character(raw_text, RESULT_CHARACTER_WIDTH)
+        .encode(encoding)
+        .hex()
+        .upper()
+    )
 
 
 def _result_number(value: object) -> str:
@@ -212,10 +225,7 @@ def probe(sas_csv: Path, fixture: Path, output: Path) -> int:
             row.update(
                 result_character=result_character,
                 result_character_hex=(
-                    _fixed_character(result_character, RESULT_CHARACTER_WIDTH)
-                    .encode(encoding)
-                    .hex()
-                    .upper()
+                    _result_character_hex(actual, encoding)
                     if case["result_kind"] == "character"
                     else ""
                 ),

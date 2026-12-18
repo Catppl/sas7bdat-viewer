@@ -1625,3 +1625,22 @@ external SAS, Windows, and large-cache validation remain pending.
   `result_character_hex`.
 * Real SAS differential comparison and compatibility-profile freeze:
   **pending a clean rerun with the current validator**.
+
+## [2026-12-18 undefined model high] Complete SAS WHERE function differential validation
+
+### Updated
+
+* Reviewed the new SAS upload from `origin/main` commit `7fbdf1b`.
+* Confirmed SAS 9.4 M8 / maintenance `9.04.01M8P02222023` / `latin1` session
+  metadata, 96 result rows, and readable SAS7BDAT/XPT fixtures.
+* Corrected `SCAN(...,,'q')` to preserve quotation marks and kept the probe's
+  display-column trimming separate from fixed-width `result_character_hex`.
+
+### Status
+
+* SAS7BDAT differential: **96 rows, 0 differences**.
+* XPT differential: **96 rows, 0 differences**.
+* Full Viewer suite: **675 passed, 2 skipped**.
+* Ruff, format, compileall, and `git diff --check`: **passed**.
+* SAS 9.4 M8 / LATIN1 V1 compatibility profile: **frozen for the validated
+  fixture/signatures**; other versions/encodings remain outside scope.
