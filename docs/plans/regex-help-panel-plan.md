@@ -922,3 +922,132 @@ changed. No Regex rule, execution path, or general WHERE behavior was changed.
 
 Native Windows drag/resize/DPI visual acceptance was not run in this
 environment and remains unclaimed.
+
+## Open UI issue — Chevron does not expand examples on Windows — 2026-12-18
+
+[2026-12-18 undefined model high] A Windows user reported that clicking the
+blue Chevron expand control beside a Regex Help example did not open the
+teaching example. The screenshot confirms that the four-tab panel renders the
+blue control and the row-level expansion affordance, but the observed click
+does not produce the expected expanded detail.
+
+### Expected behavior
+
+Clicking the blue Chevron, or another non-Copy area of the same example row,
+must expand that row in place. The Chevron must change from `▶` to `▼`, and
+the teaching detail must appear below the row. Copy buttons must remain
+independent and must not toggle expansion.
+
+### Current status and follow-up boundary
+
+This is an open Windows UI interaction issue, not a Regex V1 execution issue.
+The root cause has not been established; the next implementation review should
+inspect Qt mouse-event delivery through the clickable label, row container,
+and nested cell layouts on the supported Windows build. The existing offscreen
+test only verifies the connected signal path and is not evidence of native
+Windows mouse hit-testing.
+
+No production code or tests were changed while recording this issue. Any fix
+must remain limited to Regex Help row interaction and preserve the existing
+catalog, Copy behavior, four-tab contract, and Regex V1 semantics.
+
+## Open UI issue — Chinese language button text is not visible on Windows — 2026-12-18
+
+[2026-12-18 undefined model high] A Windows screenshot shows the Regex Help
+panel's upper-right language controls with the `English` label visible, while
+the adjacent Chinese-language button appears as a blank button. The control is
+present in the expected position, but the user cannot see the `中文` label.
+
+### Expected behavior
+
+The two language controls must visibly display `中文` and `English` at the
+same time, with the selected-state styling preserved. Clicking either control
+must continue to switch only the Regex Help panel language and must not change
+the WHERE text, active tab, or query state.
+
+### Current status and follow-up boundary
+
+This is an open Windows rendering/UI issue. The screenshot alone does not
+establish whether the cause is button geometry, font/glyph rendering, palette
+contrast, or another native Qt style interaction. The next implementation
+review should inspect the actual button text, size hint, font, stylesheet, and
+the supported Windows DPI/style environment. No fallback to system-locale
+selection or Regex/content change is intended.
+
+No production code or tests were changed while recording this issue. Any fix
+must remain limited to Regex Help language-button presentation and preserve the
+fixed English initial state, session language behavior, and Regex V1 semantics.
+
+## Open UI issue — Chinese expansion hint remains visible in English mode — 2026-12-18
+
+[2026-12-18 undefined model high] A Windows screenshot shows the Regex Help
+panel in English mode: the tab titles, section heading, and example content are
+English, but the row-expansion hint still contains the Chinese text
+`点击任意行查看示例 / Click any row to view examples`.
+
+### Expected behavior
+
+English mode should display the English hint only:
+
+```text
+Click any row to view examples
+```
+
+Chinese mode should display the Chinese hint only:
+
+```text
+点击任意一行查看示例
+```
+
+Language-specific panel text should not remain bilingual in one mode unless a
+specific bilingual title is part of the approved contract. Switching language
+must update this hint together with the other panel content while preserving
+the current tab, expansion state, geometry, WHERE text, and query state.
+
+### Current status and follow-up boundary
+
+This is a documentation/presentation consistency issue in Regex Help. It is
+separate from the earlier missing Chinese button-label issue and the Chevron
+click issue. The next UI review should audit all newly added hints, tooltips,
+and control labels for language-conditional rendering. No Regex V1 parser,
+matcher, SAS renderer, or execution behavior is involved.
+
+No production code or tests were changed while recording this issue.
+
+## UI localization refinement implementation — 2026-12-18
+
+[2026-12-18 undefined model high] Updated the Regex Help panel's remaining
+mixed-language presentation strings. The row-expansion hint, Chevron
+expand/collapse tooltip, Viewer Copy tooltip, SAS Copy tooltip, and clipboard
+success status now each render in the panel's active language. Switching
+language also refreshes an already-visible `Copied` status instead of leaving
+the previous language behind.
+
+The language button labels remain `中文` and `English` because they identify
+the two language choices. The DatasetTab `RE` button keeps its approved fixed
+tooltip `Regex Help / 正则表达式帮助`; it is outside the panel-local language
+content contract. Regex Help title, tab labels, section text, teaching labels,
+and the newly localized controls remain synchronized with the selected panel
+language.
+
+Focused Regex Help tests: **13 passed**. Full Viewer suite: **684 passed, 2
+skipped**. Ruff, format, compileall, and `git diff --check` passed. No Regex
+V1 parser, matcher, SAS renderer, or execution behavior changed.
+
+## UI refinement implementation — language-specific title and blue language bar — 2026-12-18
+
+[2026-12-18 undefined model high] Implemented the approved narrow presentation
+refinement for the Regex Help panel. The default English session now uses the
+window title `Regex Help`; switching the panel to Chinese changes the title to
+`正则表达式帮助`. Switching back to English restores the English title.
+
+The internal language-control bar at the top of the panel now uses the blue
+accent treatment, while the `中文` and `English` controls retain their
+selected-state contrast. Language state remains panel-local and session-only;
+WHERE text, active tab, expansion state, geometry, and query execution are
+unchanged. The native operating-system title-bar frame remains owned by the
+platform Qt window style and is not replaced with a custom frame.
+
+Focused Regex Help tests cover the English/Chinese window-title transition;
+the full Viewer suite passed with **684 tests passed, 2 skipped**. No Regex V1
+parser, matcher, SAS renderer, or execution behavior was changed.

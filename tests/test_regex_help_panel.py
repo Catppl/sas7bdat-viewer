@@ -151,6 +151,7 @@ class RegexHelpPanelTests(unittest.TestCase):
         self,
     ) -> None:
         from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
 
         from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
 
@@ -159,6 +160,7 @@ class RegexHelpPanelTests(unittest.TestCase):
             panel.setGeometry(20, 30, 760, 540)
             panel.tabs.setCurrentIndex(3)
             self.assertEqual(panel.language, "en")
+            self.assertEqual(panel.windowTitle(), "Regex Help")
             self.assertEqual(panel.tabs.currentIndex(), 3)
             self.assertFalse(panel.isModal())
             self.assertEqual(panel.windowModality(), Qt.WindowModality.NonModal)
@@ -167,9 +169,12 @@ class RegexHelpPanelTests(unittest.TestCase):
             panel.set_language("zh")
 
             self.assertEqual(panel.language, "zh")
+            self.assertEqual(panel.windowTitle(), "正则表达式帮助")
             self.assertEqual(panel.tabs.currentIndex(), 3)
             self.assertEqual(panel.geometry(), geometry)
             self.assertEqual(panel.tabs.tabText(3), "修饰符")
+            hint = panel.findChild(QLabel, "regexHelpExpandHint")
+            self.assertEqual(hint.text(), "点击任意一行查看示例")
         finally:
             panel.close()
 
@@ -207,7 +212,17 @@ class RegexHelpPanelTests(unittest.TestCase):
             copy_button.click()
             self.application.processEvents()
             self.assertEqual(QApplication.clipboard().text(), expression)
-            self.assertEqual(panel.copy_status.text(), "已复制 / Copied")
+            self.assertEqual(copy_button.toolTip(), "Copy Viewer expression")
+            self.assertEqual(panel.copy_status.text(), "Copied")
+            panel.set_language("zh")
+            self.assertEqual(panel.copy_status.text(), "已复制")
+            zh_copy_button = next(
+                button
+                for button in panel.tabs.widget(0).findChildren(QPushButton)
+                if button.objectName() == "regexHelpCopyButton"
+                and button.property("expression") == expression
+            )
+            self.assertEqual(zh_copy_button.toolTip(), "复制 Viewer 表达式")
         finally:
             panel.close()
 

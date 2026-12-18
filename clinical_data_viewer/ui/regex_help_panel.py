@@ -69,6 +69,18 @@ QDialog#regexHelpPanel QPushButton:checked {
     background-color: #1676bd;
     color: #ffffff;
 }
+QDialog#regexHelpPanel #regexHelpLanguageBar {
+    background-color: #1676bd;
+    border-radius: 4px;
+}
+QDialog#regexHelpPanel #regexHelpLanguageBar QPushButton {
+    background-color: #ffffff;
+    border-color: #c8deef;
+}
+QDialog#regexHelpPanel #regexHelpLanguageBar QPushButton:checked {
+    background-color: #0f4f78;
+    color: #ffffff;
+}
 """
 
 
@@ -187,7 +199,7 @@ class RegexHelpPanel(QDialog):
             | Qt.WindowType.WindowMinMaxButtonsHint,
         )
         self.setObjectName("regexHelpPanel")
-        self.setWindowTitle("正则表达式帮助 / Regex Help")
+        self.setWindowTitle("Regex Help")
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
@@ -201,7 +213,10 @@ class RegexHelpPanel(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 8)
         root.setSpacing(8)
-        language_row = QHBoxLayout()
+        language_bar = QWidget()
+        language_bar.setObjectName("regexHelpLanguageBar")
+        language_row = QHBoxLayout(language_bar)
+        language_row.setContentsMargins(8, 4, 8, 4)
         language_row.addStretch(1)
         self.chinese_button = QPushButton("中文")
         self.chinese_button.setObjectName("regexHelpChineseButton")
@@ -213,7 +228,7 @@ class RegexHelpPanel(QDialog):
         self.english_button.setCheckable(True)
         self.english_button.clicked.connect(lambda: self.set_language("en"))
         language_row.addWidget(self.english_button)
-        root.addLayout(language_row)
+        root.addWidget(language_bar)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("regexHelpTabs")
@@ -242,6 +257,11 @@ class RegexHelpPanel(QDialog):
     def _sync_language_buttons(self) -> None:
         self.chinese_button.setChecked(self._language == "zh")
         self.english_button.setChecked(self._language == "en")
+        self.setWindowTitle(
+            "正则表达式帮助" if self._language == "zh" else "Regex Help"
+        )
+        if self.copy_status.text() in {"已复制 / Copied", "已复制", "Copied"}:
+            self.copy_status.setText("已复制" if self._language == "zh" else "Copied")
 
     def _capture_scroll_values(self) -> None:
         self._scroll_values = {
@@ -307,7 +327,11 @@ class RegexHelpPanel(QDialog):
         headers = ("用途", "Viewer RE", "SAS PRXMATCH")
         if self._language == "en":
             headers = ("Purpose", "Viewer RE", "SAS PRXMATCH")
-        hint = QLabel("点击任意一行查看示例 / Click any row to view examples")
+        hint = QLabel(
+            "点击任意一行查看示例"
+            if self._language == "zh"
+            else "Click any row to view examples"
+        )
         hint.setObjectName("regexHelpExpandHint")
         hint.setStyleSheet("color: #4f6b7a; padding: 2px 2px 6px;")
         grid.addWidget(hint, 0, 0, 1, 3)
@@ -342,11 +366,16 @@ class RegexHelpPanel(QDialog):
             arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
             arrow.setFixedSize(22, 22)
             arrow.setCursor(Qt.CursorShape.PointingHandCursor)
-            arrow.setToolTip(
-                "收起示例 / Collapse example"
-                if expanded
-                else "点击展开示例 / Click to expand example"
-            )
+            if expanded:
+                arrow.setToolTip(
+                    "收起示例" if self._language == "zh" else "Collapse example"
+                )
+            else:
+                arrow.setToolTip(
+                    "点击展开示例"
+                    if self._language == "zh"
+                    else "Click to expand example"
+                )
             arrow.setStyleSheet(
                 "QLabel { color: #1676bd; background: #eaf4ff; "
                 "border: 1px solid #b8d5e8; border-radius: 11px; "
@@ -428,11 +457,15 @@ class RegexHelpPanel(QDialog):
         button.setObjectName("regexHelpCopyButton")
         button.setText("⧉")
         button.setFixedWidth(30)
-        button.setToolTip(
-            "复制 Viewer 表达式 / Copy Viewer expression"
-            if kind == "Viewer"
-            else "复制 SAS WHERE / Copy SAS WHERE"
-        )
+        if kind == "Viewer":
+            tooltip = (
+                "复制 Viewer 表达式"
+                if self._language == "zh"
+                else "Copy Viewer expression"
+            )
+        else:
+            tooltip = "复制 SAS WHERE" if self._language == "zh" else "Copy SAS WHERE"
+        button.setToolTip(tooltip)
         button.setProperty("expression", value)
         button.setProperty("copyKind", kind)
         button.clicked.connect(lambda _checked=False, value=value: self._copy(value))
@@ -492,7 +525,7 @@ class RegexHelpPanel(QDialog):
 
     def _copy(self, expression: str) -> None:
         QApplication.clipboard().setText(expression)
-        self.copy_status.setText("已复制 / Copied")
+        self.copy_status.setText("已复制" if self._language == "zh" else "Copied")
 
     def showEvent(self, event) -> None:
         screen = self.screen() or QGuiApplication.primaryScreen()
