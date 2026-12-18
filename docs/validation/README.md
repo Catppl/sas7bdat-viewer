@@ -58,6 +58,33 @@ V1 profile. This confirms the uploaded SAS 9.4 M8 LATIN1 evidence for the
 synthetic fixture; it does not generalize the result to UTF-8 or another SAS
 maintenance level.
 
+### Re-run for an additional SAS session encoding
+
+To extend the evidence without replacing the frozen LATIN1 artifacts, run the
+same program in the target SAS session with a new, empty output directory. The
+session encoding is selected by the SAS installation/session configuration;
+the program records it but does not change it. For example, use a directory
+named `sas-prxmatch-v1-utf8` for a UTF-8 session and change only the macro
+assignment near the top of the program:
+
+```sas
+%let output_dir = C:\temp\sas-prxmatch-v1-utf8;
+```
+
+Return these four files from that directory:
+
+* `sas_prxmatch_environment.csv`;
+* `sas_prxmatch_results.csv`;
+* `sas_prxmatch_fixture.sas7bdat`;
+* `sas_prxmatch_fixture.xpt`.
+
+The environment CSV must show the actual SAS version, maintenance level, and
+session encoding. Do not rename a LATIN1 result as UTF-8 and do not mix fixture
+and result files from different runs. The existing `--engine viewer` probe and
+`compare_sas_prxmatch_validation.py` commands above can then be run against
+the returned SAS7BDAT fixture and results CSV; the comparison is recorded as a
+separate encoding-specific result rather than merged into the LATIN1 matrix.
+
 The validator source now uses explicit DATA step assignments for unsupported
 patterns and the SAS `DSD` input option for valid pattern readers. This
 preserves empty modifier fields and prevents embedded semicolons from shifting

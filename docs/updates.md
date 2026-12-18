@@ -1688,3 +1688,12 @@ external SAS, Windows, and large-cache validation remain pending.
   224,949 rows/second.
 * This adds a second real ETFL domain to the local baseline; it does not claim
   SAS UTF-8/other-encoding parity or manual Windows 11 acceptance.
+
+## [2026-12-18 undefined model high] Prepare encoding-specific SAS rerun handoff
+
+* Added explicit README instructions for running the unchanged PRXMATCH
+  validator in a separate SAS session encoding and separate output directory.
+* The required return set is the matching environment CSV, results CSV,
+  SAS7BDAT fixture, and XPT fixture from one run; existing LATIN1 artifacts
+  must not be renamed or mixed into the new evidence.
+* No production Regex behavior or existing validation artifact was changed.

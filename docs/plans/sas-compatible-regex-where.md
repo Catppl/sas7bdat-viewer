@@ -1577,3 +1577,14 @@ supports the representative-cache baseline across two real ETFL domains; it
 does not replace SAS session-encoding differential evidence or manual Windows
 11 acceptance.
 
+## 30. External encoding rerun instructions — 2026-12-18 undefined model high
+
+The validation README now defines the safe handoff for the remaining SAS
+encoding gate: run the unchanged standalone program in the requested SAS
+session, set a new empty output directory such as `sas-prxmatch-v1-utf8`, and
+return the environment CSV, results CSV, SAS7BDAT fixture, and XPT fixture from
+that same run. The environment CSV must prove the actual session encoding;
+renaming or mixing the existing LATIN1 artifacts is explicitly invalid. The
+returned matrix will be compared separately with the production Viewer probe,
+without changing the frozen LATIN1 profile.
+
