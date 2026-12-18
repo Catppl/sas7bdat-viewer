@@ -645,67 +645,6 @@ TABS: Final[tuple[RegexHelpTab, ...]] = (
             ),
         ),
     ),
-    RegexHelpTab(
-        "sas_prxmatch",
-        "SAS PRXMATCH",
-        "SAS PRXMATCH",
-        (
-            RegexHelpSection(
-                "Viewer 与 SAS",
-                "Viewer and SAS",
-                "匹配成功时 PRXMATCH 返回第一个匹配位置；未匹配返回 0。RE、NOT RE 和 literal PRXMATCH 使用同一个 V1 compatibility engine。当前帮助主要说明 Boolean match/no-match 语义，不扩大 UTF-8 或非 ASCII position 结论。",
-                "PRXMATCH returns the first match position on success and 0 on no match. RE, NOT RE, and literal PRXMATCH use the same V1 compatibility engine. This help focuses on Boolean match/no-match semantics and does not broaden UTF-8 or non-ASCII position claims.",
-                (
-                    _example(
-                        "AETERM RE '(?i)headache'",
-                        "匹配成功",
-                        "Match",
-                        "PRXMATCH('/headache/i', AETERM) > 0",
-                        "PRXMATCH('/headache/i', AETERM) > 0",
-                    ),
-                    _example(
-                        "AETERM NOT RE '(?i)headache'",
-                        "排除匹配",
-                        "Exclude match",
-                        "PRXMATCH('/headache/i', AETERM) = 0",
-                        "PRXMATCH('/headache/i', AETERM) = 0",
-                    ),
-                ),
-            ),
-        ),
-    ),
-    RegexHelpTab(
-        "unsupported",
-        "暂不支持",
-        "Unsupported",
-        (
-            RegexHelpSection(
-                "V1 whitelist",
-                "V1 whitelist",
-                "这不是完整 Python Regex。除非属于经过 SAS compatibility validation 的 V1 子集，否则底层库支持的语法也会被 Viewer 拒绝。",
-                "This is not a complete Python Regex reference. Syntax supported by the underlying library is still rejected unless it belongs to the SAS-validated V1 subset.",
-            ),
-            RegexHelpSection(
-                "明确拒绝",
-                "Explicitly rejected",
-                "(?:...)、(?=...)、(?!...)、(?<=...)、(?<!...)、\\1/\\2 backreference、(?P<name>...)、\\p{...}、\\P{...}、\\X、\\G；dynamic PRX pattern、Perl code execution、/g、/e、/c、unsupported local modifiers 和未经验证的 Unicode-specific constructs。",
-                "(?:...), (?=...), (?!...), (?<=...), (?<!...), \\1/\\2 backreferences, (?P<name>...), \\p{...}, \\P{...}, \\X, \\G; dynamic PRX patterns, Perl code execution, /g, /e, /c, unsupported local modifiers, and unverified Unicode-specific constructs.",
-            ),
-        ),
-    ),
-    RegexHelpTab(
-        "tips",
-        "使用技巧",
-        "Tips",
-        (
-            RegexHelpSection(
-                "实用提示",
-                "Practical tips",
-                ". 代表任意字符；真正的点号使用 \\.。^ 和 $ 表示开头和结尾；完整值可用 ^ABC$。推荐使用 ^(ALT|AST)$，避免 ^ALT|AST$ 的优先级歧义。完整单词使用 \\bpain\\b，忽略大小写使用 (?i)。不要无意义堆叠 .*；单次 match 有时间保护，整个 Regex query 还有 deadline/cancellation，复杂表达式可能被终止。",
-                ". means any character; use \\. for a literal period. ^ and $ anchor the beginning and end; use ^ABC$ for an exact value. Prefer ^(ALT|AST)$ over the ambiguous ^ALT|AST$. Use \\bpain\\b for a complete word and (?i) for case-insensitivity. Keep .* purposeful; matches are bounded and the whole Regex query has a deadline/cancellation boundary, so unnecessary complexity may be terminated.",
-            ),
-        ),
-    ),
 )
 
 

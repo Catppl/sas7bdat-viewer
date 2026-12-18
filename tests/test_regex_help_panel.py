@@ -10,7 +10,7 @@ PYSIDE_AVAILABLE = importlib.util.find_spec("PySide6") is not None
 
 
 class RegexHelpContentTests(unittest.TestCase):
-    def test_catalog_has_seven_tabs_and_valid_complete_expressions(self) -> None:
+    def test_catalog_has_four_tabs_and_valid_complete_expressions(self) -> None:
         from clinical_data_viewer.ui.regex_help_content import (
             COMMON_EXAMPLES,
             TABS,
@@ -18,11 +18,15 @@ class RegexHelpContentTests(unittest.TestCase):
         )
         from clinical_data_viewer.where_parser import parse_where
 
-        self.assertEqual(len(TABS), 7)
+        self.assertEqual(len(TABS), 4)
+        self.assertEqual(
+            [tab.key for tab in TABS],
+            ["quick_start", "common_examples", "syntax", "modifiers"],
+        )
         self.assertEqual(TABS[1].key, "common_examples")
         self.assertEqual(len(COMMON_EXAMPLES), 25)
         examples = all_copyable_examples()
-        self.assertEqual(len(examples), 64)
+        self.assertEqual(len(examples), 62)
         for example in examples:
             self.assertNotIn("&#124;", example.expression)
             self.assertNotIn(r"\|", example.expression)
@@ -116,9 +120,9 @@ class RegexHelpPanelTests(unittest.TestCase):
         panel = RegexHelpPanel()
         try:
             panel.setGeometry(20, 30, 760, 540)
-            panel.tabs.setCurrentIndex(4)
+            panel.tabs.setCurrentIndex(3)
             self.assertEqual(panel.language, "en")
-            self.assertEqual(panel.tabs.currentIndex(), 4)
+            self.assertEqual(panel.tabs.currentIndex(), 3)
             self.assertFalse(panel.isModal())
             self.assertEqual(panel.windowModality(), Qt.WindowModality.NonModal)
 
@@ -126,9 +130,26 @@ class RegexHelpPanelTests(unittest.TestCase):
             panel.set_language("zh")
 
             self.assertEqual(panel.language, "zh")
-            self.assertEqual(panel.tabs.currentIndex(), 4)
+            self.assertEqual(panel.tabs.currentIndex(), 3)
             self.assertEqual(panel.geometry(), geometry)
-            self.assertEqual(panel.tabs.tabText(4), "SAS PRXMATCH")
+            self.assertEqual(panel.tabs.tabText(3), "修饰符")
+        finally:
+            panel.close()
+
+    def test_panel_exposes_only_the_four_supported_help_tabs(self) -> None:
+        from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
+
+        panel = RegexHelpPanel()
+        try:
+            self.assertEqual(panel.tabs.count(), 4)
+            titles = [panel.tabs.tabText(index) for index in range(panel.tabs.count())]
+            self.assertEqual(
+                titles,
+                ["Quick Start", "Common Examples", "Syntax", "Modifiers"],
+            )
+            self.assertNotIn("SAS PRXMATCH", titles)
+            self.assertNotIn("Unsupported", titles)
+            self.assertNotIn("Tips", titles)
         finally:
             panel.close()
 
