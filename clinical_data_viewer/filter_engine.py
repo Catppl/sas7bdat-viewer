@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from .domain import VariableMetadata
 from .prx_compat import PrxPattern, sas_prx_literal
 from .sas_value_formatter import SasTemporalLiteral, sas_temporal_literal_value
+from .sas_where_functions import (
+    SasWhereFunctionSpec,
+    get_function_spec,
+    validate_modifiers,
+)
 from .where_parser import (
     BetweenPredicate,
     BooleanExpression,
@@ -17,6 +22,7 @@ from .where_parser import (
     LikePredicate,
     LiteralOperand,
     MissingPredicate,
+    OmittedArgumentOperand,
     UnaryNot,
     VariableOperand,
     parse_where,
@@ -119,58 +125,153 @@ class FilterEngine:
             return quote_identifier(variable.name), [], variable, variable.kind
         name = expression.name.upper()
         arguments = expression.arguments
-        if name in {"UPCASE", "LOWCASE"}:
-            if len(arguments) != 1:
-                raise WhereValidationError(f"{name}() requires exactly one argument.")
-            sql, parameters, _metadata = self._operand(None, "character", arguments[0])
-            function = "upper" if name == "UPCASE" else "lower"
-            return f"{function}(COALESCE({sql}, ''))", parameters, None, "character"
-        if name in {"INDEX", "FIND"}:
-            if len(arguments) != 2:
-                raise WhereValidationError(f"{name}() requires exactly two arguments.")
-            left_sql, left_parameters, _left_metadata = self._operand(
-                None, "character", arguments[0]
+        try:
+            spec = get_function_spec(name)
+        except ValueError as error:
+            raise WhereValidationError(str(error)) from error
+        if not spec.min_args <= len(arguments) <= spec.max_args:
+            if spec.min_args == spec.max_args:
+                count_name = {
+                    1: "one",
+                    2: "two",
+                    3: "three",
+                    4: "four",
+                }.get(spec.min_args, str(spec.min_args))
+                suffix = "argument" if spec.min_args == 1 else "arguments"
+                message = f"{name}() requires exactly {count_name} {suffix}."
+            else:
+                message = (
+                    f"{name}() requires between {spec.min_args} and "
+                    f"{spec.max_args} arguments."
+                )
+            raise WhereValidationError(message)
+
+        if spec.strategy == "prxmatch":
+            return self._compile_prxmatch(expression, spec)
+
+        compiled: list[
+            tuple[str, list[object], VariableMetadata | None, str | None]
+        ] = []
+        for index, argument in enumerate(arguments):
+            expected_kind = (
+                spec.argument_kinds[index] if index < len(spec.argument_kinds) else None
             )
-            right_sql, right_parameters, _right_metadata = self._operand(
-                None, "character", arguments[1]
-            )
-            return (
-                f"instr(COALESCE({left_sql}, ''), COALESCE({right_sql}, ''))",
-                [*left_parameters, *right_parameters],
-                None,
-                "numeric",
-            )
-        if name == "PRXMATCH":
-            if len(arguments) != 2:
-                raise WhereValidationError("PRXMATCH() requires exactly two arguments.")
-            pattern_operand, source_operand = arguments
-            if not isinstance(pattern_operand, LiteralOperand) or not isinstance(
-                pattern_operand.value, PrxPattern
+            if isinstance(argument, OmittedArgumentOperand):
+                if index not in spec.omitted_positions:
+                    raise WhereValidationError(
+                        f"{name}() does not allow an omitted argument at position "
+                        f"{index + 1}."
+                    )
+                compiled.append(("NULL", [], None, None))
+                continue
+            if index in spec.literal_positions and not isinstance(
+                argument, LiteralOperand
             ):
                 raise WhereValidationError(
-                    "PRXMATCH requires a literal slash-delimited pattern."
+                    f"{name}() argument {index + 1} must be a literal."
                 )
-            if not isinstance(source_operand, VariableOperand):
-                raise WhereValidationError(
-                    "PRXMATCH source must be a character variable."
-                )
-            source_sql, source_parameters, source_metadata, source_kind = (
-                self._expression(source_operand)
-            )
-            if source_kind != "character":
-                raise WhereValidationError(
-                    "PRXMATCH can only be used with a character variable."
-                )
+            if isinstance(argument, LiteralOperand):
+                constraint = dict(spec.integer_constraints).get(index)
+                if constraint is not None:
+                    value = argument.value
+                    valid_integer = (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and int(value) == value
+                    )
+                    valid_range = valid_integer and (
+                        value > 0 if constraint == "positive" else value != 0
+                    )
+                    if not valid_integer or not valid_range:
+                        requirement = (
+                            "a positive integer"
+                            if constraint == "positive"
+                            else "a nonzero integer"
+                        )
+                        raise WhereValidationError(
+                            f"{name}() argument {index + 1} must be {requirement}."
+                        )
+            if expected_kind is None:
+                compiled.append((*self._expression(argument),))
+                continue
+            sql, parameters, metadata = self._operand(None, expected_kind, argument)
+            compiled.append((sql, parameters, metadata, expected_kind))
+
+            if index == spec.modifier_position and isinstance(argument, LiteralOperand):
+                if not isinstance(argument.value, str):
+                    raise WhereValidationError(
+                        f"{name}() modifiers must be a quoted string."
+                    )
+                try:
+                    validate_modifiers(name, argument.value, spec.supported_modifiers)
+                except ValueError as error:
+                    raise WhereValidationError(str(error)) from error
+
+        sql_arguments = [item[0] for item in compiled]
+        parameters = [parameter for item in compiled for parameter in item[1]]
+        if spec.strategy == "upper":
             return (
-                f"sas_prxmatch(?, {source_sql})",
-                [sas_prx_literal(pattern_operand.value), *source_parameters],
-                source_metadata,
-                "numeric",
+                f"upper(COALESCE({sql_arguments[0]}, ''))",
+                parameters,
+                None,
+                spec.return_kind,
             )
-        raise WhereValidationError(
-            f"Unsupported WHERE function: {expression.name}. "
-            "Supported functions are INDEX(), FIND(), UPCASE(), LOWCASE(), "
-            "and PRXMATCH()."
+        if spec.strategy == "lower":
+            return (
+                f"lower(COALESCE({sql_arguments[0]}, ''))",
+                parameters,
+                None,
+                spec.return_kind,
+            )
+        if spec.strategy == "instr":
+            return (
+                (
+                    f"instr(COALESCE({sql_arguments[0]}, ''), "
+                    f"COALESCE({sql_arguments[1]}, ''))"
+                ),
+                parameters,
+                None,
+                spec.return_kind,
+            )
+        if spec.sqlite_arity is None:
+            raise WhereValidationError(
+                f"No execution strategy is registered for {name}()."
+            )
+        while len(sql_arguments) < spec.sqlite_arity:
+            sql_arguments.append("NULL")
+        return (
+            f"sas_{name.casefold()}({', '.join(sql_arguments)})",
+            parameters,
+            None,
+            spec.return_kind,
+        )
+
+    def _compile_prxmatch(
+        self,
+        expression: FunctionOperand,
+        spec: SasWhereFunctionSpec,
+    ) -> tuple[str, list[object], VariableMetadata | None, str]:
+        pattern_operand, source_operand = expression.arguments
+        if not isinstance(pattern_operand, LiteralOperand) or not isinstance(
+            pattern_operand.value, PrxPattern
+        ):
+            raise WhereValidationError(
+                "PRXMATCH requires a literal slash-delimited pattern."
+            )
+        if not isinstance(source_operand, VariableOperand):
+            raise WhereValidationError("PRXMATCH source must be a character variable.")
+        source_sql, source_parameters, source_metadata, source_kind = self._expression(
+            source_operand
+        )
+        if source_kind != "character":
+            raise WhereValidationError(
+                "PRXMATCH can only be used with a character variable."
+            )
+        return (
+            f"sas_prxmatch(?, {source_sql})",
+            [sas_prx_literal(pattern_operand.value), *source_parameters],
+            source_metadata,
+            "numeric",
         )
 
     def _compile(self, expression: Expression) -> tuple[str, list[object]]:

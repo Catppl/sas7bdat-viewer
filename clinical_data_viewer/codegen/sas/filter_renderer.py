@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from ...prx_compat import PrxPattern, sas_prx_literal
+from ...sas_where_functions import FUNCTION_SPECS
 
 _SAS_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -21,12 +22,14 @@ def sas_name(value: object) -> str:
 def sas_filter_operand(operand: dict[str, object]) -> str:
     if operand["type"] == "variable":
         return sas_name(operand["name"])
+    if operand["type"] == "omitted_argument":
+        return ""
     if operand["type"] == "function":
         name = str(operand["name"]).upper()
         arguments = ", ".join(
             sas_filter_operand(argument) for argument in operand["arguments"]
         )
-        if name not in {"INDEX", "FIND", "UPCASE", "LOWCASE", "PRXMATCH"}:
+        if name not in FUNCTION_SPECS:
             raise ValueError(f"Unsupported SAS WHERE function: {name}")
         return f"{name}({arguments})"
     value = operand["value"]

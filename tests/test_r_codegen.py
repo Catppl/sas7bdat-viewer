@@ -119,6 +119,20 @@ class RProcMeansGeneratorTests(unittest.TestCase):
                     code = RProcMeansGenerator().generate(configuration)
                     self.assertIn(expected, code)
 
+    def test_unmapped_sas_where_function_is_rejected_at_r_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = self.make_source(Path(directory))
+            configuration = build_proc_means_configuration(
+                source,
+                ProcMeansConfig(
+                    ("AVAL",),
+                    statistics=("mean",),
+                    filter_text='STRIP(PARAMCD) = "ALB"',
+                ),
+            )
+            with self.assertRaisesRegex(ValueError, "Unsupported R WHERE function"):
+                RProcMeansGenerator().generate(configuration)
+
     def test_dynamic_source_path_and_output_object(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             source = self.make_source(Path(directory), dataset_name="ADAE")

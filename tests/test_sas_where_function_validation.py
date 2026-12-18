@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.compare_sas_where_functions import compare
+
+COLUMNS = (
+    "case_id",
+    "source_row_id",
+    "function_name",
+    "expression",
+    "result_kind",
+    "result_character",
+    "result_numeric",
+    "source_lengthc",
+    "source_lengthn",
+    "source_missing",
+    "source_hex",
+)
+
+
+def _write(path: Path, result_character: str = "PAIN") -> None:
+    row = {column: "" for column in COLUMNS}
+    row.update(
+        {
+            "case_id": "strip_source",
+            "source_row_id": "1",
+            "function_name": "STRIP",
+            "expression": "STRIP(TEXT)",
+            "result_kind": "character",
+            "result_character": result_character,
+            "source_lengthc": "80",
+            "source_lengthn": "4",
+            "source_missing": "0",
+            "source_hex": "5041494E",
+        }
+    )
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerow(row)
+
+
+class SasWhereFunctionValidationTests(unittest.TestCase):
+    def test_comparator_accepts_independent_matching_exports(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sas = root / "sas.csv"
+            viewer = root / "viewer.csv"
+            _write(sas)
+            _write(viewer)
+            self.assertEqual(compare(sas, viewer), [])
+
+    def test_comparator_reports_value_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sas = root / "sas.csv"
+            viewer = root / "viewer.csv"
+            _write(sas)
+            _write(viewer, result_character="WRONG")
+            differences = compare(sas, viewer)
+            self.assertEqual(len(differences), 1)
+            self.assertIn("result_character", differences[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

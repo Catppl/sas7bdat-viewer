@@ -15,6 +15,7 @@ from .where_parser import (
     LikePredicate,
     LiteralOperand,
     MissingPredicate,
+    OmittedArgumentOperand,
     Operand,
     UnaryNot,
     VariableOperand,
@@ -72,6 +73,8 @@ class FilterAstSerializer:
                     self._operand(argument) for argument in operand.arguments
                 ],
             }
+        if isinstance(operand, OmittedArgumentOperand):
+            return {"type": "omitted_argument"}
         value = operand.value
         if isinstance(value, SasTemporalLiteral):
             return {

@@ -905,3 +905,22 @@ The compact RE help button uses the same blue primary visual treatment as
 Apply, while remaining in the WHERE header and retaining the fixed bilingual
 tooltip and global panel-toggle behavior.
 
+## SAS WHERE character-function framework — 2026-12-17 undefined model high
+
+The WHERE implementation now uses one `SAS_WHERE_FUNCTION_V1` registry and one
+SQLite registration entry point for the existing functions plus the local
+candidate runtime for `STRIP`, `SUBSTR`, `SCAN`, `COUNTW`, and `COMPRESS`.
+Omitted positional arguments are represented by a dedicated AST operand and are
+kept distinct from explicit empty strings, missing values, and SQLite `NULL`.
+The SAS renderer preserves those argument slots, while the R generator rejects
+new functions without an established R mapping instead of silently changing the
+filter.
+
+This is an execution/framework change only: Regex V1, statistics, Builder
+business semantics, and persisted legacy AST shapes remain unchanged. Local
+Python/SQLite and Viewer regression evidence is complete, but the new function
+compatibility profile is not frozen until the standalone synthetic program is
+executed in the target Base SAS version/maintenance/session encoding and its
+CSV is compared independently. Real SAS differential validation therefore
+remains an explicit external gate.
+

@@ -130,3 +130,36 @@ The helper prepares and compares artifacts but does not execute SAS. Until
 the generated programs are run in Base SAS, the acceptance status remains
 `Automated generator regression: passed` and `Real SAS differential
 validation: pending`.
+
+## SAS WHERE character-function differential validation
+
+`sas-where-functions-v1-validation.sas` is a standalone synthetic Base SAS
+program for the planned `STRIP`, `COMPRESS`, `SCAN`, `SUBSTR`, and `COUNTW`
+profile. It records SAS version, maintenance level, and session encoding, and
+writes a SAS7BDAT fixture, an XPT fixture, a structured results CSV, and an
+environment CSV. Set `output_dir` near the top of the program when a durable
+output directory is preferred; the default is the current SAS `WORK`
+directory.
+
+After running it in the target SAS session, produce an independently generated
+Viewer CSV with the same `(case_id, source_row_id)` keys and compare the two
+exports with:
+
+```text
+python scripts/probe_sas_where_functions.py \
+  --sas /path/to/sas_where_function_results.csv \
+  --fixture /path/to/sas_where_function_fixture.sas7bdat \
+  --output /path/to/viewer_where_function_results.csv
+python scripts/compare_sas_where_functions.py \
+  --sas /path/to/sas_where_function_results.csv \
+  --viewer /path/to/viewer_where_function_results.csv
+```
+
+The probe also accepts the generated `.xpt` fixture. It reads the SAS case
+matrix and source rows, but calculates Viewer values through the production
+FilterEngine and SQLite function registry; SAS result values are not used as
+the Viewer expected-value oracle.
+
+The comparator does not calculate expected values and does not treat either
+implementation as an oracle. Without a real SAS execution, this acceptance
+layer remains `pending external SAS validation`.

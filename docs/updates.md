@@ -1510,3 +1510,45 @@ external SAS, Windows, and large-cache validation remain pending.
 * Focused Copy SAS / Regex / WHERE / UI tests: **63 passed**.
 * Full Viewer unittest suite: **655 passed, 2 skipped**.
 * Ruff, format, compileall, and `git diff --check`: **passed**.
+
+## [2026-12-17 undefined model high] Implement SAS WHERE character-function framework
+
+### Updated
+
+* Added the shared `SAS_WHERE_FUNCTION_V1` registry/runtime and central SQLite
+  registration for `STRIP`, `SUBSTR`, `SCAN`, `COUNTW`, and `COMPRESS`, while
+  preserving the existing `UPCASE`, `LOWCASE`, `INDEX`, `FIND`, and `PRXMATCH`
+  paths.
+* Added omitted positional argument AST support, SAS renderer slot preservation,
+  explicit R-generator unsupported handling, synthetic SAS7BDAT/XPT validation
+  output, a Viewer-side SAS7BDAT/XPT probe, and an independent CSV comparison
+  script.
+* Added focused runtime, AST, renderer, comparator, and R-boundary regression
+  coverage. No statistics, Builder semantics, or Regex V1 behavior was changed.
+
+### Status
+
+* Focused WHERE/function/SQLite/R-boundary tests: **passed**.
+* Full Viewer unittest suite: **669 passed, 2 skipped**.
+* Ruff, changed-file format check, compileall, and `git diff --check`: **passed**.
+* Real Base SAS execution of the new character-function fixture and final
+  version/maintenance/encoding compatibility freeze: **pending external SAS
+  validation**; no SAS executable was available in this environment.
+
+## [2026-12-17 undefined model high] Add Viewer-side SAS function probe
+
+### Updated
+
+* Added `scripts/probe_sas_where_functions.py` to read the SAS-generated
+  SAS7BDAT/XPT fixture and case matrix, evaluate each expression through the
+  production Function Registry/SQLite path, and produce the Viewer CSV consumed
+  by the independent comparator.
+* Added an XPT probe regression using synthetic data; the probe remains
+  validation-only and does not alter WHERE runtime behavior.
+
+### Status
+
+* Final focused function/probe/R/WHERE/SQLite tests: **58 passed**.
+* Final full Viewer unittest suite: **671 passed, 2 skipped**.
+* Ruff, changed-file format check, compileall, and `git diff --check`: **passed**.
+* Real Base SAS execution remains **pending external validation**.

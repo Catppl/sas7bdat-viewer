@@ -54,7 +54,12 @@ class FunctionOperand:
     arguments: tuple[Operand, ...]
 
 
-Operand = LiteralOperand | VariableOperand | FunctionOperand
+@dataclass(frozen=True, slots=True)
+class OmittedArgumentOperand:
+    """An intentionally empty positional function argument (for example `,,`)."""
+
+
+Operand = LiteralOperand | VariableOperand | FunctionOperand | OmittedArgumentOperand
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,10 +615,15 @@ class Parser:
             )
         arguments: list[Operand] = []
         if self.current.kind is not TokenKind.RPAREN:
-            arguments.append(self._operand())
-            while self.current.kind is TokenKind.COMMA:
-                self._advance()
-                arguments.append(self._operand())
+            while True:
+                if self.current.kind in {TokenKind.COMMA, TokenKind.RPAREN}:
+                    arguments.append(OmittedArgumentOperand())
+                else:
+                    arguments.append(self._operand())
+                if self.current.kind is TokenKind.COMMA:
+                    self._advance()
+                    continue
+                break
         self._expect(TokenKind.RPAREN, "Expected ')' after function arguments")
         return FunctionOperand(name, tuple(arguments))
 

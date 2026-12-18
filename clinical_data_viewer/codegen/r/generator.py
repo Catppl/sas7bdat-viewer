@@ -48,11 +48,10 @@ def _r_column(name: object) -> str:
 def _r_filter_operand(operand: dict[str, object]) -> str:
     if operand["type"] == "variable":
         return _r_column(operand["name"])
+    if operand["type"] == "omitted_argument":
+        raise ValueError("R generation does not support omitted SAS WHERE arguments.")
     if operand["type"] == "function":
         name = str(operand["name"]).casefold()
-        arguments = ", ".join(
-            _r_filter_operand(argument) for argument in operand["arguments"]
-        )
         functions = {
             "upcase": "toupper",
             "lowcase": "tolower",
@@ -65,6 +64,9 @@ def _r_filter_operand(operand: dict[str, object]) -> str:
             )
         if name not in functions:
             raise ValueError(f"Unsupported R WHERE function: {name}")
+        arguments = ", ".join(
+            _r_filter_operand(argument) for argument in operand["arguments"]
+        )
         return f"{functions[name]}({arguments})"
     temporal = str(operand.get("value_type", ""))
     literal_formats = {

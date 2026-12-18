@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from .prx_compat import current_regex_query_context, register_sqlite_prxmatch
+from .sas_where_functions import register_sas_where_functions
 
 _ATTACH_ALIAS = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -22,9 +22,8 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
 
     _require_database_file(path, stage="open_read_only_database")
     connection = sqlite3.connect(database_uri(path, mode="ro"), uri=True)
-    register_sqlite_prxmatch(
+    register_sas_where_functions(
         connection,
-        context=current_regex_query_context(),
         install_progress=False,
     )
     return connection
@@ -40,9 +39,8 @@ def connect_result_database(path: Path) -> sqlite3.Connection:
         )
     try:
         connection = sqlite3.connect(database_uri(path, mode="rwc"), uri=True)
-        register_sqlite_prxmatch(
+        register_sas_where_functions(
             connection,
-            context=current_regex_query_context(),
             install_progress=False,
         )
         return connection
@@ -56,9 +54,8 @@ def connect_attachment_workspace() -> sqlite3.Connection:
     """Create a URI-enabled in-memory connection suitable for ATTACH."""
 
     connection = sqlite3.connect("file::memory:?cache=private", uri=True)
-    register_sqlite_prxmatch(
+    register_sas_where_functions(
         connection,
-        context=current_regex_query_context(),
         install_progress=False,
     )
     return connection
