@@ -113,9 +113,7 @@ class EfficacyContinuousConfig:
         ):
             raise TypeError("Section selections must be boolean values.")
         if not self.include_summary and not self.include_analysis:
-            raise ValueError(
-                "Select Summary Statistics, Unadjusted Analysis, or both."
-            )
+            raise ValueError("Select Summary Statistics, Unadjusted Analysis, or both.")
 
         def validate_statistics(
             selected: tuple[str, ...],
@@ -127,9 +125,7 @@ class EfficacyContinuousConfig:
                 raise ValueError(f"{label} contains duplicate display items.")
             unsupported = [value for value in selected if value not in allowed]
             if unsupported:
-                raise ValueError(
-                    f"Unsupported {label} display item: {unsupported[0]}."
-                )
+                raise ValueError(f"Unsupported {label} display item: {unsupported[0]}.")
             if enabled and not selected:
                 raise ValueError(f"Select at least one {label} display item.")
 

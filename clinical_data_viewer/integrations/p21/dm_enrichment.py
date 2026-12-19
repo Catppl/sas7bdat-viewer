@@ -112,9 +112,7 @@ def build_dm_plan(
     )
 
 
-def _find_variable(
-    dataset: DatasetHandle, name: str
-) -> VariableMetadata | None:
+def _find_variable(dataset: DatasetHandle, name: str) -> VariableMetadata | None:
     folded = name.casefold()
     return next(
         (
@@ -149,9 +147,7 @@ def attached_dm_database(
     yield _DM_ALIAS
 
 
-def validate_dm_usubjid(
-    connection: sqlite3.Connection, plan: DMEnrichmentPlan
-) -> None:
+def validate_dm_usubjid(connection: sqlite3.Connection, plan: DMEnrichmentPlan) -> None:
     if not plan.can_join:
         return
     column = quote_identifier(plan.dm_usubjid)
@@ -167,12 +163,10 @@ def validate_dm_usubjid(
         )
 
 
-def dm_select_columns(
-    plan: DMEnrichmentPlan, alias: str = "dm"
-) -> tuple[str, ...]:
+def dm_select_columns(plan: DMEnrichmentPlan, alias: str = "dm") -> tuple[str, ...]:
     return tuple(
         (
-            f'{alias}.{quote_identifier(variable.source_name)}'
+            f"{alias}.{quote_identifier(variable.source_name)}"
             if variable.available and plan.can_join and variable.source_name
             else f"NULL AS {quote_identifier(variable.output_name)}"
         )

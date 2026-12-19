@@ -422,10 +422,14 @@ class SasRuleBasedGenerator:
             if denominator_type == "population"
             else sas_name(treatment_variable)
         )
-        population_counts = [
-            {"macro": f"n{level['order']}", "literal": level["literal"]}
-            for level in levels
-        ] if denominator_type == "population" else []
+        population_counts = (
+            [
+                {"macro": f"n{level['order']}", "literal": level["literal"]}
+                for level in levels
+            ]
+            if denominator_type == "population"
+            else []
+        )
 
         return {
             "version": 1,

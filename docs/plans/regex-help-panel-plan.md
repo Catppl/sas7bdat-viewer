@@ -1051,3 +1051,40 @@ platform Qt window style and is not replaced with a custom frame.
 Focused Regex Help tests cover the English/Chinese window-title transition;
 the full Viewer suite passed with **684 tests passed, 2 skipped**. No Regex V1
 parser, matcher, SAS renderer, or execution behavior was changed.
+
+## UI correction implementation — light-blue language bar, Chinese label, and expansion latency — 2026-12-18
+
+[2026-12-18 undefined model high] Corrected the follow-up presentation and
+interaction issues reported from Windows. The internal language-control bar
+was restored to the approved light-blue treatment rather than the darker blue
+accent. The `中文` and `English` controls now have explicit minimum widths and
+foreground styling so the Chinese label remains visible in English mode as
+well as Chinese mode.
+
+Row expansion no longer rebuilds every Regex Help tab. After a row or section
+Expand all / Collapse all action, only the active tab page is refreshed, the
+current scroll position is restored, and SAS expression rendering is cached by
+complete Viewer expression. This keeps the existing stable row IDs, expansion
+state, language behavior, and Copy payloads while removing the unnecessary
+full-panel rebuild from the click path.
+
+Focused Regex Help tests: **13 passed**. A local offscreen timing probe changed
+the representative toggle from approximately **0.129s** to **0.044s** after
+construction. Full Viewer regression and final static checks remain required
+before commit/push; Windows native visual confirmation remains an external
+acceptance step.
+
+## UI correction — remove language-bar background — 2026-12-18
+
+[2026-12-18 undefined model high] The language controls remain available, but
+the full-width colored strip behind them was removed. The language-bar
+container is now transparent so it no longer creates a separate blue band at
+the top of the panel; button-level selected styling and language behavior are
+unchanged.
+
+## UI correction — soften language-bar background — 2026-12-18
+
+[2026-12-18 undefined model high] Replaced the transparent language-bar
+background with the low-contrast light-blue `#f4faff` panel color. The bar now
+has a gentle visual grouping without the abrupt saturated-blue strip; language
+buttons and all panel behavior remain unchanged.

@@ -200,7 +200,9 @@ class SasBaselineCharacteristicsGenerator:
             population_is_source = True
         else:
             population_block = _mapping(population_block, "population")
-            population_input = _mapping(population_block.get("input"), "population.input")
+            population_input = _mapping(
+                population_block.get("input"), "population.input"
+            )
             if population_input.get("kind") != "sas":
                 raise ValueError("population.input.kind must be 'sas'.")
             population_format = str(population_input.get("format") or "").casefold()
@@ -220,15 +222,22 @@ class SasBaselineCharacteristicsGenerator:
                 population_block.get("variable_metadata"),
                 "population.variable_metadata",
             )
-            population_filter = _mapping(population_block.get("filter"), "population.filter")
-            if population_filter.get("language") != "sas_like" or "ast" not in population_filter:
+            population_filter = _mapping(
+                population_block.get("filter"), "population.filter"
+            )
+            if (
+                population_filter.get("language") != "sas_like"
+                or "ast" not in population_filter
+            ):
                 raise ValueError("population.filter must contain a sas_like AST.")
             try:
                 population_where_expression = sas_filter_expression(
                     population_filter.get("ast"), compact_and=True
                 )
             except (KeyError, TypeError, ValueError) as error:
-                raise ValueError(f"Unsupported population.filter AST: {error}") from error
+                raise ValueError(
+                    f"Unsupported population.filter AST: {error}"
+                ) from error
             population_member = str(population_input.get("dataset") or "")
             if not population_member:
                 raise ValueError("population.input.dataset is required.")
@@ -246,8 +255,7 @@ class SasBaselineCharacteristicsGenerator:
         )
 
         population_metadata_names = {
-            str(name).casefold(): str(name)
-            for name in population_variable_metadata
+            str(name).casefold(): str(name) for name in population_variable_metadata
         }
         if subject_requested.casefold() not in population_metadata_names:
             raise ValueError(
@@ -266,7 +274,9 @@ class SasBaselineCharacteristicsGenerator:
             else None
         )
         if treatment_requested and treatment_name is None:
-            raise ValueError(f"Treatment variable does not exist: {treatment_requested}.")
+            raise ValueError(
+                f"Treatment variable does not exist: {treatment_requested}."
+            )
         if treatment_requested and population_treatment_name is None:
             raise ValueError(
                 "Population treatment variable does not exist in population input: "
@@ -314,7 +324,9 @@ class SasBaselineCharacteristicsGenerator:
                             value,
                             str(
                                 _mapping(
-                                    population_variable_metadata[population_treatment_name],
+                                    population_variable_metadata[
+                                        population_treatment_name
+                                    ],
                                     f"population.variable_metadata.{population_treatment_name}",
                                 ).get("type")
                             ),
@@ -390,7 +402,10 @@ class SasBaselineCharacteristicsGenerator:
                 prepared["custom_levels"] = [
                     {
                         "rank": rank,
-                        "display": str(labels_by_value.get(value) or ("Missing" if value is None else value)),
+                        "display": str(
+                            labels_by_value.get(value)
+                            or ("Missing" if value is None else value)
+                        ),
                         "literal": _literal(
                             value, kind, f"items[{position}].level_order.values[{rank}]"
                         ),
@@ -410,11 +425,14 @@ class SasBaselineCharacteristicsGenerator:
                         f"Percent decimals for {name} must be between 0 and 4."
                     )
             else:
-                raw_statistics = item.get("statistics", [
-                    "n", "mean", "std", "median", "q1", "q3", "min", "max"
-                ])
+                raw_statistics = item.get(
+                    "statistics",
+                    ["n", "mean", "std", "median", "q1", "q3", "min", "max"],
+                )
                 if not isinstance(raw_statistics, list) or not raw_statistics:
-                    raise ValueError(f"Statistics for {name} must be a non-empty array.")
+                    raise ValueError(
+                        f"Statistics for {name} must be a non-empty array."
+                    )
                 if any(
                     statistic
                     not in {"n", "mean", "std", "median", "q1", "q3", "min", "max"}
@@ -444,13 +462,9 @@ class SasBaselineCharacteristicsGenerator:
                 prepared["statistic_decimals"] = decimals
             items.append(prepared)
 
-        continuous_items = [
-            item for item in items if item.get("role") == "continuous"
-        ]
+        continuous_items = [item for item in items if item.get("role") == "continuous"]
         continuous_statistics = (
-            list(continuous_items[0]["statistics"])
-            if continuous_items
-            else []
+            list(continuous_items[0]["statistics"]) if continuous_items else []
         )
         if any(
             set(item["statistics"]) != set(continuous_statistics)

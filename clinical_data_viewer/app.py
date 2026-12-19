@@ -350,7 +350,9 @@ def prompt_for_sas7bdat_association(window: MainWindow, settings: AppSettings) -
         or is_default_sas_application()
     ):
         return
-    box = QMessageBox(QMessageBox.Question, "Set Default Application", "", parent=window)
+    box = QMessageBox(
+        QMessageBox.Question, "Set Default Application", "", parent=window
+    )
     box.setText(
         "SASDataViewer is not the default application for .sas7bdat and .xpt files."
     )
@@ -400,9 +402,7 @@ def main() -> int:
     window = MainWindow(settings, temp_manager, history, favorites)
     apply_startup_navigation_mode(window, startup_request)
     window.show()
-    QTimer.singleShot(
-        0, lambda: prompt_for_sas7bdat_association(window, settings)
-    )
+    QTimer.singleShot(0, lambda: prompt_for_sas7bdat_association(window, settings))
     if startup_request.workspace_path is not None:
         QTimer.singleShot(
             0,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+from functools import lru_cache
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QKeySequence, QShortcut
@@ -70,12 +71,12 @@ QDialog#regexHelpPanel QPushButton:checked {
     color: #ffffff;
 }
 QDialog#regexHelpPanel #regexHelpLanguageBar {
-    background-color: #1676bd;
-    border-radius: 4px;
+    background-color: #f4faff;
 }
 QDialog#regexHelpPanel #regexHelpLanguageBar QPushButton {
     background-color: #ffffff;
     border-color: #c8deef;
+    color: #0f4f78;
 }
 QDialog#regexHelpPanel #regexHelpLanguageBar QPushButton:checked {
     background-color: #0f4f78;
@@ -162,6 +163,7 @@ def _highlight_sas_expression(expression: str) -> str:
     return output
 
 
+@lru_cache(maxsize=128)
 def _sas_expression(expression: str) -> str:
     """Render the catalog expression through the production SAS renderer."""
 
@@ -220,11 +222,13 @@ class RegexHelpPanel(QDialog):
         language_row.addStretch(1)
         self.chinese_button = QPushButton("中文")
         self.chinese_button.setObjectName("regexHelpChineseButton")
+        self.chinese_button.setMinimumWidth(72)
         self.chinese_button.setCheckable(True)
         self.chinese_button.clicked.connect(lambda: self.set_language("zh"))
         language_row.addWidget(self.chinese_button)
         self.english_button = QPushButton("English")
         self.english_button.setObjectName("regexHelpEnglishButton")
+        self.english_button.setMinimumWidth(72)
         self.english_button.setCheckable(True)
         self.english_button.clicked.connect(lambda: self.set_language("en"))
         language_row.addWidget(self.english_button)
@@ -506,8 +510,7 @@ class RegexHelpPanel(QDialog):
             self._expanded_rows.remove(key)
         else:
             self._expanded_rows.add(key)
-        self._capture_scroll_values()
-        self._render_content(current_index=self.tabs.currentIndex())
+        self._refresh_tab_page(self.tabs.currentIndex())
 
     def _set_all_expanded(
         self, tab: RegexHelpTab, section_index: int, expanded: bool
@@ -520,8 +523,22 @@ class RegexHelpPanel(QDialog):
             self._expanded_rows.update(keys)
         else:
             self._expanded_rows.difference_update(keys)
-        self._capture_scroll_values()
-        self._render_content(current_index=self.tabs.currentIndex())
+        self._refresh_tab_page(self.tabs.currentIndex())
+
+    def _refresh_tab_page(self, index: int) -> None:
+        """Refresh only the active tab after an expansion change."""
+
+        if not 0 <= index < len(TABS):
+            return
+        scroll = self.tabs.widget(index)
+        if not isinstance(scroll, QScrollArea):
+            return
+        scroll_value = scroll.verticalScrollBar().value()
+        old_page = scroll.takeWidget()
+        if old_page is not None:
+            old_page.deleteLater()
+        scroll.setWidget(self._build_tab_page(TABS[index]))
+        scroll.verticalScrollBar().setValue(scroll_value)
 
     def _copy(self, expression: str) -> None:
         QApplication.clipboard().setText(expression)

@@ -218,7 +218,12 @@ class BaselineCharacteristicsBuilder(QWidget):
         self.run_button.clicked.connect(self._run)
         action_grid = QGridLayout()
         for index, button in enumerate(
-            (self.preview_button, self.sas_code_button, self.clear_button, self.run_button)
+            (
+                self.preview_button,
+                self.sas_code_button,
+                self.clear_button,
+                self.run_button,
+            )
         ):
             action_grid.addWidget(button, index // 2, index % 2)
         action_grid.setColumnStretch(0, 1)
@@ -264,7 +269,9 @@ class BaselineCharacteristicsBuilder(QWidget):
         self.categorical_label.editingFinished.connect(self._save_selected_editor)
         self.categorical_sort.currentIndexChanged.connect(self._save_selected_editor)
         self.categorical_order.textChanged.connect(self._save_selected_editor)
-        self.categorical_include_missing.stateChanged.connect(self._save_selected_editor)
+        self.categorical_include_missing.stateChanged.connect(
+            self._save_selected_editor
+        )
         self.percent_digits.valueChanged.connect(self._save_selected_editor)
         return box
 
@@ -296,7 +303,9 @@ class BaselineCharacteristicsBuilder(QWidget):
         for row, (key, label) in enumerate(labels):
             check = QCheckBox(label)
             check.setChecked(True)
-            check.stateChanged.connect(lambda _state, changed=key: self._statistic_changed(changed))
+            check.stateChanged.connect(
+                lambda _state, changed=key: self._statistic_changed(changed)
+            )
             self._statistic_checks[key] = check
             combo = MouseOnlyComboBox()
             for digits in range(5):
@@ -355,7 +364,11 @@ class BaselineCharacteristicsBuilder(QWidget):
             else "If not selected, the source dataset will be used for Population N after a warning."
         )
         self._refresh_treatment_variables()
-        if metadata is not None and not previous and not self._population_filter_initialized:
+        if (
+            metadata is not None
+            and not previous
+            and not self._population_filter_initialized
+        ):
             self.population_filter_editor.setText(filter_text)
             self._population_filter_initialized = True
         self._update_enabled()
@@ -388,9 +401,7 @@ class BaselineCharacteristicsBuilder(QWidget):
                 if variable.name.casefold() == "usubjid":
                     continue
                 self.population_treatment_variable.addItem(variable.name, variable.name)
-        index = self.population_treatment_variable.findData(
-            population_selected or ""
-        )
+        index = self.population_treatment_variable.findData(population_selected or "")
         self.population_treatment_variable.setCurrentIndex(max(0, index))
         self.population_treatment_variable.blockSignals(False)
 
@@ -612,7 +623,9 @@ class BaselineCharacteristicsBuilder(QWidget):
                 if key != "n"
             )
             statistics = tuple(
-                key for key, check in self._statistic_checks.items() if check.isChecked()
+                key
+                for key, check in self._statistic_checks.items()
+                if check.isChecked()
             )
             self._items[row] = BaselineContinuousItem(
                 item.variable,

@@ -67,9 +67,7 @@ def _query_default_command(winreg: Any, extension: str) -> str | None:
 
     if not prog_id:
         try:
-            with winreg.OpenKey(
-                winreg.HKEY_CLASSES_ROOT, extension
-            ) as key:
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, extension) as key:
                 prog_id = str(winreg.QueryValueEx(key, "")[0])
         except OSError:
             return None

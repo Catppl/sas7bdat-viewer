@@ -161,6 +161,8 @@ class RegexHelpPanelTests(unittest.TestCase):
             panel.tabs.setCurrentIndex(3)
             self.assertEqual(panel.language, "en")
             self.assertEqual(panel.windowTitle(), "Regex Help")
+            self.assertEqual(panel.chinese_button.text(), "中文")
+            self.assertGreaterEqual(panel.chinese_button.minimumWidth(), 72)
             self.assertEqual(panel.tabs.currentIndex(), 3)
             self.assertFalse(panel.isModal())
             self.assertEqual(panel.windowModality(), Qt.WindowModality.NonModal)

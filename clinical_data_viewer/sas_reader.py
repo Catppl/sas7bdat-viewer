@@ -196,7 +196,9 @@ class SasDatasetReader:
         generated SAS programs continue to reference the original source data.
         """
         if handle.temporary_path.suffix.lower() != ".sas7bdat":
-            raise ValueError("Column encoding overrides are supported for SAS7BDAT files only.")
+            raise ValueError(
+                "Column encoding overrides are supported for SAS7BDAT files only."
+            )
         metadata = next(
             (item for item in handle.metadata.variables if item.name == variable),
             None,
@@ -245,16 +247,21 @@ class SasDatasetReader:
                     "INSERT INTO display_encoding_overrides "
                     "(_source_row, variable, value, encoding) VALUES (?, ?, ?, ?)",
                     (
-                        (source_row + index + 1, variable, normalize_value(value), encoding)
+                        (
+                            source_row + index + 1,
+                            variable,
+                            normalize_value(value),
+                            encoding,
+                        )
                         for index, value in enumerate(values)
                     ),
                 )
                 source_row += len(values)
-                notify(f'Decoding column {variable} as {encoding}… {source_row:,} rows')
+                notify(f"Decoding column {variable} as {encoding}… {source_row:,} rows")
             if handle.metadata.row_count and source_row != handle.metadata.row_count:
                 raise ValueError(
                     f'Column "{variable}" returned {source_row:,} rows; '
-                    f'expected {handle.metadata.row_count:,}.'
+                    f"expected {handle.metadata.row_count:,}."
                 )
             connection.commit()
         except BaseException:
@@ -406,7 +413,9 @@ class SasDatasetReader:
                 self._insert_rows(connection, names, self._mapping_rows(chunk, names))
                 cached_rows += chunk_length
                 self._commit_cache_progress(connection, cached_rows)
-                self._report_cache_progress(notify, report_cache, cached_rows, total_hint)
+                self._report_cache_progress(
+                    notify, report_cache, cached_rows, total_hint
+                )
 
         try:
             source_encoding = handle.metadata.file_encoding

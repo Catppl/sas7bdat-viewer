@@ -236,9 +236,7 @@ class SasReaderTests(unittest.TestCase):
             ):
                 reader = SasDatasetReader(manager, chunk_size=2)
                 handle = reader.load_initial(source)
-                reader.apply_column_encoding_override(
-                    handle, "USUBJID", "SHIFT_JIS"
-                )
+                reader.apply_column_encoding_override(handle, "USUBJID", "SHIFT_JIS")
             with closing(sqlite3.connect(handle.database_path)) as connection:
                 rows = connection.execute(
                     "SELECT _source_row, variable, value, encoding "

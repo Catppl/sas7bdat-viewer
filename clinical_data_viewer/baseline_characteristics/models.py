@@ -183,11 +183,15 @@ class BaselineCharacteristicsConfig:
                 raise ValueError("Statistic decimals must be between 0 and 4.")
             statistics = tuple(item.statistics)
             if not statistics:
-                raise ValueError(f'Select at least one statistic for "{item.variable}".')
+                raise ValueError(
+                    f'Select at least one statistic for "{item.variable}".'
+                )
             if any(statistic not in CONTINUOUS_STATISTICS for statistic in statistics):
                 raise ValueError(f'Unsupported statistic for "{item.variable}".')
             if len(set(statistics)) != len(statistics):
-                raise ValueError(f'Statistics for "{item.variable}" contain duplicates.')
+                raise ValueError(
+                    f'Statistics for "{item.variable}" contain duplicates.'
+                )
             if ("q1" in statistics) != ("q3" in statistics):
                 raise ValueError("Q1 and Q3 must be selected together.")
             if ("min" in statistics) != ("max" in statistics):
@@ -207,7 +211,7 @@ class BaselineCharacteristicsConfig:
         population_subject = population_known.get(self.subject_id_variable.casefold())
         if population_subject is None:
             raise ValueError(
-                f'{self.subject_id_variable} is required in the Population Dataset.'
+                f"{self.subject_id_variable} is required in the Population Dataset."
             )
         if self.population_treatment_variable.strip():
             population_treatment = population_known.get(
@@ -218,7 +222,10 @@ class BaselineCharacteristicsConfig:
                     "Population Treatment Variable "
                     f'"{self.population_treatment_variable}" does not exist.'
                 )
-            if population_treatment.name.casefold() == population_subject.name.casefold():
+            if (
+                population_treatment.name.casefold()
+                == population_subject.name.casefold()
+            ):
                 raise ValueError("Population Treatment Variable cannot be USUBJID.")
 
 

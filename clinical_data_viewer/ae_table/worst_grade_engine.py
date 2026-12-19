@@ -94,9 +94,7 @@ class AeWorstGradeEngine:
                 "type": "missing",
                 "rank": None,
                 "label": config.missing_label,
-                "order": max(
-                    [fatal_order, *(item["order"] for item in thresholds)]
-                )
+                "order": max([fatal_order, *(item["order"] for item in thresholds)])
                 + 1,
             },
         )
@@ -221,19 +219,13 @@ class AeWorstGradeEngine:
                         soc_worst.get(soc_scope_key), state
                     )
                     pt_scope_key = (soc_key, pt_key, count_key, subject_key)
-                    pt_worst[pt_scope_key] = _better(
-                        pt_worst.get(pt_scope_key), state
-                    )
+                    pt_worst[pt_scope_key] = _better(pt_worst.get(pt_scope_key), state)
 
         overall_grade_counts = self._grade_counts(overall_worst, rules, 0)
         soc_grade_counts = self._grade_counts(soc_worst, rules, 1)
         pt_grade_counts = self._grade_counts(pt_worst, rules, 2)
-        soc_labels = {
-            key: _display(value) for key, value in soc_raw.items()
-        }
-        pt_labels = {
-            key: _display(value) for key, value in pt_raw.items()
-        }
+        soc_labels = {key: _display(value) for key, value in soc_raw.items()}
+        pt_labels = {key: _display(value) for key, value in pt_raw.items()}
         soc_order = sorted(
             soc_labels,
             key=lambda key: (
@@ -299,7 +291,10 @@ class AeWorstGradeEngine:
                     "indent": 2,
                     "counts": {
                         treatment_key: subjects
-                        for (rule_key, treatment_key), subjects in overall_grade_counts.items()
+                        for (
+                            rule_key,
+                            treatment_key,
+                        ), subjects in overall_grade_counts.items()
                         if rule_key == _rule_key(rule)
                     },
                 }
@@ -331,7 +326,10 @@ class AeWorstGradeEngine:
                     "indent": 1,
                     "counts": {
                         treatment_key: subjects
-                        for (current_soc, treatment_key), subjects in soc_any_pt_counts.items()
+                        for (
+                            current_soc,
+                            treatment_key,
+                        ), subjects in soc_any_pt_counts.items()
                         if current_soc == soc_key
                     },
                 }
@@ -403,11 +401,7 @@ class AeWorstGradeEngine:
                         }
                     )
         resolved_hierarchy = [
-            {
-                key: value
-                for key, value in row.items()
-                if key not in {"counts"}
-            }
+            {key: value for key, value in row.items() if key not in {"counts"}}
             for row in rows_out
         ]
         subject_scope_rows = []

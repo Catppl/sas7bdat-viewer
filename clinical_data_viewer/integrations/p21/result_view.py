@@ -82,47 +82,47 @@ class P21ResultBuilder:
                     closing(sqlite3.connect(source_uri, uri=True)) as input_connection,
                     attached_dm_database(input_connection, dm_source, dm_plan),
                 ):
-                        input_connection.execute(
-                            "CREATE TEMP TABLE selected_source_rows "
-                            "(ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL)"
+                    input_connection.execute(
+                        "CREATE TEMP TABLE selected_source_rows "
+                        "(ordinal INTEGER PRIMARY KEY, source_row INTEGER NOT NULL)"
+                    )
+                    for offset in range(0, len(source_rows), 2_000):
+                        if cancelled is not None and cancelled():
+                            raise RuntimeError("P21 result creation cancelled.")
+                        input_connection.executemany(
+                            "INSERT INTO selected_source_rows VALUES (?, ?)",
+                            (
+                                (ordinal, source_row)
+                                for ordinal, source_row in enumerate(
+                                    source_rows[offset : offset + 2_000],
+                                    start=offset + 1,
+                                )
+                            ),
                         )
-                        for offset in range(0, len(source_rows), 2_000):
-                            if cancelled is not None and cancelled():
-                                raise RuntimeError("P21 result creation cancelled.")
-                            input_connection.executemany(
-                                "INSERT INTO selected_source_rows VALUES (?, ?)",
-                                (
-                                    (ordinal, source_row)
-                                    for ordinal, source_row in enumerate(
-                                        source_rows[offset : offset + 2_000],
-                                        start=offset + 1,
-                                    )
-                                ),
-                            )
-                        cursor = input_connection.execute(
-                            f"SELECT selected.ordinal, {selected_columns} "
-                            "FROM dataset AS source "
-                            "INNER JOIN selected_source_rows AS selected "
-                            "ON selected.source_row = source._source_row "
-                            f"{dm_join_clause(dm_plan)} "
-                            "ORDER BY selected.ordinal"
+                    cursor = input_connection.execute(
+                        f"SELECT selected.ordinal, {selected_columns} "
+                        "FROM dataset AS source "
+                        "INNER JOIN selected_source_rows AS selected "
+                        "ON selected.source_row = source._source_row "
+                        f"{dm_join_clause(dm_plan)} "
+                        "ORDER BY selected.ordinal"
+                    )
+                    insert = (
+                        "INSERT INTO dataset VALUES ("
+                        + ", ".join("?" for _ in range(len(output_variables) + 1))
+                        + ")"
+                    )
+                    while rows := cursor.fetchmany(2_000):
+                        if cancelled is not None and cancelled():
+                            raise RuntimeError("P21 result creation cancelled.")
+                        target.executemany(
+                            insert,
+                            ((row[0], *row[1:]) for row in rows),
                         )
-                        insert = (
-                            "INSERT INTO dataset VALUES ("
-                            + ", ".join("?" for _ in range(len(output_variables) + 1))
-                            + ")"
-                        )
-                        while rows := cursor.fetchmany(2_000):
-                            if cancelled is not None and cancelled():
-                                raise RuntimeError("P21 result creation cancelled.")
-                            target.executemany(
-                                insert,
-                                ((row[0], *row[1:]) for row in rows),
-                            )
-                            row_count += len(rows)
-                            if progress is not None:
-                                progress(row_count)
-                        cursor.close()
+                        row_count += len(rows)
+                        if progress is not None:
+                            progress(row_count)
+                    cursor.close()
                 if row_count != len(source_rows):
                     raise RuntimeError(
                         "Current data changed while building the P21 result view; "

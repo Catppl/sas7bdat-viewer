@@ -142,9 +142,7 @@ def _section(
             f"Unsupported display.sections.{label} statistic: {unsupported[0]}."
         )
     if enabled and not selected:
-        raise ValueError(
-            f"display.sections.{label} requires at least one statistic."
-        )
+        raise ValueError(f"display.sections.{label} requires at least one statistic.")
     selected_set = set(selected)
     return enabled, tuple(item for item in allowed if item in selected_set)
 

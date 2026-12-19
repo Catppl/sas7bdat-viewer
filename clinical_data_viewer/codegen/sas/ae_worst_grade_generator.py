@@ -87,9 +87,7 @@ class SasAeWorstGradeGenerator(SasAeTableGenerator):
             )
 
         fatal_block = _mapping(grade_block.get("fatal"), "grade.fatal")
-        fatal = _variable(
-            fatal_block.get("variable"), "Fatal variable", variables
-        )
+        fatal = _variable(fatal_block.get("variable"), "Fatal variable", variables)
         fatal_kind = ctx["types"][fatal.casefold()]
         fatal_rank = fatal_block.get("rank")
         if isinstance(fatal_rank, bool) or not isinstance(fatal_rank, int):
@@ -131,9 +129,7 @@ class SasAeWorstGradeGenerator(SasAeTableGenerator):
             {
                 "grade": grade,
                 "fatal": fatal,
-                "grade_levels": sorted(
-                    prepared_levels, key=lambda item: item["order"]
-                ),
+                "grade_levels": sorted(prepared_levels, key=lambda item: item["order"]),
                 "fatal_literal": _sas_literal(fatal_block.get("value"), fatal_kind),
                 "fatal_label": str(fatal_block.get("label") or "Fatal"),
                 "fatal_rank": fatal_rank,
@@ -150,9 +146,7 @@ class SasAeWorstGradeGenerator(SasAeTableGenerator):
     def generate(self, configuration: Mapping[str, object]) -> str:
         ctx = self._prepare(configuration)
         try:
-            return self.environment.get_template("ae_worst_grade.sas.j2").render(
-                **ctx
-            )
+            return self.environment.get_template("ae_worst_grade.sas.j2").render(**ctx)
         except (OSError, TemplateError) as error:
             raise ValueError(
                 f"Unable to render the AE Worst Grade SAS template: {error}"

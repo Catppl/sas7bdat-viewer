@@ -453,8 +453,7 @@ class SasProcMeansVerticalGenerator:
                 {
                     "keys": row["keys"],
                     "decimals": [
-                        analysis["display_decimals"].get(key)
-                        for key in row["keys"]
+                        analysis["display_decimals"].get(key) for key in row["keys"]
                     ],
                 }
                 for row in statistic_rows

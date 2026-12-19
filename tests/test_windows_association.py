@@ -15,8 +15,11 @@ from clinical_data_viewer.windows_association import (
 
 class WindowsAssociationTests(unittest.TestCase):
     def test_frozen_command_quotes_executable_and_file_argument(self) -> None:
-        with patch.object(sys, "frozen", True, create=True), patch.object(
-            sys, "executable", r"C:\Program Files\SASDataViewer\SASDataViewer.exe"
+        with (
+            patch.object(sys, "frozen", True, create=True),
+            patch.object(
+                sys, "executable", r"C:\Program Files\SASDataViewer\SASDataViewer.exe"
+            ),
         ):
             self.assertEqual(
                 application_command(),
@@ -24,9 +27,11 @@ class WindowsAssociationTests(unittest.TestCase):
             )
 
     def test_source_command_includes_run_script(self) -> None:
-        with patch.object(sys, "frozen", False, create=True), patch.object(
-            sys, "executable", r"C:\Python\python.exe"
-        ), patch.object(sys, "argv", [r"C:\viewer\run.py"]):
+        with (
+            patch.object(sys, "frozen", False, create=True),
+            patch.object(sys, "executable", r"C:\Python\python.exe"),
+            patch.object(sys, "argv", [r"C:\viewer\run.py"]),
+        ):
             self.assertEqual(
                 application_command(),
                 r'"C:\Python\python.exe" '

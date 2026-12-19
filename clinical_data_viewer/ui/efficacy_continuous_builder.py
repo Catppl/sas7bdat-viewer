@@ -342,7 +342,9 @@ class EfficacyContinuousBuilder(QWidget):
             self.population_filter_editor.toPlainText().strip(),
             self.summary_section.isChecked(),
             tuple(
-                key for key, checkbox in self.summary_items.items() if checkbox.isChecked()
+                key
+                for key, checkbox in self.summary_items.items()
+                if checkbox.isChecked()
             ),
             self.analysis_section.isChecked(),
             tuple(

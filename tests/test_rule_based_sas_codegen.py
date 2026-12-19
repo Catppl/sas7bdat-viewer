@@ -168,15 +168,8 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
         self.generator = SasRuleBasedGenerator()
 
     def test_review_fixture_matches_the_formal_generator(self) -> None:
-        fixture_dir = (
-            Path(__file__).parent
-            / "fixtures"
-            / "sas_codegen"
-            / "rule_based"
-        )
-        configuration = json.loads(
-            (fixture_dir / "rule_based_config.json").read_text()
-        )
+        fixture_dir = Path(__file__).parent / "fixtures" / "sas_codegen" / "rule_based"
+        configuration = json.loads((fixture_dir / "rule_based_config.json").read_text())
         expected = (fixture_dir / "rule_based_generated.sas").read_text()
 
         self.assertEqual(self.generator.generate(configuration), expected)
@@ -208,8 +201,8 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
         self.assertIn("array col {*} $200 col1-col4;", code)
         self.assertIn("keep item col1-col4;", code)
         self.assertIn(
-            'col{i} = "   " || strip(put(cnt{i}, best.)) || \' (\' || '
-            'strip(put(round(_pct, 0.1), 5.1)) || \')\';',
+            "col{i} = \"   \" || strip(put(cnt{i}, best.)) || ' (' || "
+            "strip(put(round(_pct, 0.1), 5.1)) || ')';",
             code,
         )
         self.assertIn("if den{i} = 0 then col{i} = '0 (—)';", code)
@@ -241,7 +234,9 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
         self.assertTrue(count_lines)
         self.assertTrue(all("end)) as" in line for line in count_lines))
 
-    def test_population_denominator_selects_big_n_macros_from_population_dataset(self) -> None:
+    def test_population_denominator_selects_big_n_macros_from_population_dataset(
+        self,
+    ) -> None:
         code = self.generator.generate(_population_configuration())
 
         self.assertIn("data adsl_pop;", code)
@@ -266,7 +261,9 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
             "select count(distinct USUBJID) into :nt trimmed from adsl_pop where not missing(TRT01A);",
             code,
         )
-        self.assertNotIn("Population denominator contains missing treatment values", code)
+        self.assertNotIn(
+            "Population denominator contains missing treatment values", code
+        )
         self.assertIn('col1 = "Drug B (N=&n1) n (%)"', code)
         self.assertIn('col4 = "Total (N=&nt) n (%)"', code)
 

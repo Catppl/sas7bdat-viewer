@@ -67,7 +67,9 @@ class BaselineCharacteristicsController(AnalysisModuleController):
 
     @property
     def population(self) -> DatasetTab | None:
-        if self._population is None or not self._host.is_open_dataset_tab(self._population):
+        if self._population is None or not self._host.is_open_dataset_tab(
+            self._population
+        ):
             return None
         return self._population
 
@@ -121,7 +123,11 @@ class BaselineCharacteristicsController(AnalysisModuleController):
             self._population = None
             self._set_population_dataset(None)
             return
-        if not isinstance(tab, DatasetTab) or not is_analysis_dataset(tab.handle) or not tab.cache_complete:
+        if (
+            not isinstance(tab, DatasetTab)
+            or not is_analysis_dataset(tab.handle)
+            or not tab.cache_complete
+        ):
             return
         self._population = tab
         self._set_population_dataset(tab)
@@ -260,7 +266,9 @@ class BaselineCharacteristicsController(AnalysisModuleController):
             result_tab = self._host.create_analysis_result_tab(handle)
             self._host.retain_analysis_directory(source.temporary_path.parent)
             if population is not None:
-                self._host.retain_analysis_directory(population.handle.temporary_path.parent)
+                self._host.retain_analysis_directory(
+                    population.handle.temporary_path.parent
+                )
             self._results[result_tab] = BaselineCharacteristicsResultContext(
                 source, config, population.handle if population else None
             )

@@ -155,12 +155,8 @@ class AeTableBuilder(QWidget):
         self.fatal_label = QLineEdit("Fatal")
         gf.addRow("Fatal label", self.fatal_label)
         self.grade_thresholds = QPlainTextEdit()
-        self.grade_thresholds.setPlaceholderText(
-            "Rank=label, one threshold per line"
-        )
-        self.grade_thresholds.setPlainText(
-            "2=Grade ≥ 2\n3=Grade ≥ 3\n4=Grade ≥ 4"
-        )
+        self.grade_thresholds.setPlaceholderText("Rank=label, one threshold per line")
+        self.grade_thresholds.setPlainText("2=Grade ≥ 2\n3=Grade ≥ 3\n4=Grade ≥ 4")
         self.grade_thresholds.setMaximumHeight(86)
         gf.addRow("Threshold rows", self.grade_thresholds)
         self.grade_missing_label = QLineEdit("Missing")

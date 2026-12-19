@@ -29,7 +29,13 @@ def _value(xml: ET.Element, cell_ref: str) -> str | None:
         return None
     inline = cell.find("x:is/x:t", _NS)
     number = cell.find("x:v", _NS)
-    return inline.text if inline is not None else number.text if number is not None else None
+    return (
+        inline.text
+        if inline is not None
+        else number.text
+        if number is not None
+        else None
+    )
 
 
 def _dataset(
@@ -42,8 +48,7 @@ def _dataset(
     directory.mkdir()
     database = directory / "dataset.sqlite"
     definitions = ", ".join(
-        f'"{variable.name}" '
-        f"{'REAL' if variable.kind == 'numeric' else 'TEXT'}"
+        f'"{variable.name}" {"REAL" if variable.kind == "numeric" else "TEXT"}'
         for variable in metadata.variables
     )
     with closing(sqlite3.connect(database)) as connection:
@@ -168,9 +173,7 @@ class P21DMEnrichmentTests(unittest.TestCase):
             with self.assertRaisesRegex(DMEnrichmentError, "duplicate USUBJID"):
                 P21ResultBuilder(TempManager(root / "temp")).build(
                     source,
-                    P21ResultSpec(
-                        "AE", "CT2002", (1,), (), dm_variables=("RFICDTC",)
-                    ),
+                    P21ResultSpec("AE", "CT2002", (1,), (), dm_variables=("RFICDTC",)),
                     dm_source=dm_source,
                 )
 
