@@ -95,7 +95,10 @@ _EXAMPLE_VALUES: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     r"VARIABLE RE '^[A-Z0-9]+$'": (("AB12", "123"), ("Ab12", "AB-12")),
     r"VARIABLE RE '^\w+$'": (("A_123", "ABC"), ("A-123", "A B")),
     r"VARIABLE RE '^\d+\.\d+$'": (("12.34", "0.5"), ("12", "12.")),
-    "VARIABLE RE '^A{2,4}$'": (("AA", "AAA", "AAAA"), ("A", "AAAAA")),
+    "VARIABLE RE '^A{2,4}$'": (
+        ("AA", "AAA", "AAAA"),
+        ("A", "AAAAA", "SAA", "AAAB"),
+    ),
     "VARIABLE RE 'abnormal$'": (
         ("abnormal", "severe abnormal"),
         ("normal", "abnormal value"),
@@ -330,15 +333,15 @@ COMMON_EXAMPLES: Final[tuple[RegexHelpExample, ...]] = (
         "VARIABLE RE 'colou?r'",
         "可选字符",
         "Optional character",
-        "匹配 color 或 colour",
-        "Matches color or colour",
+        "匹配 color 或 colour。? 表示前面的字符可出现 0 次或 1 次。",
+        "Matches color or colour. ? makes the preceding character optional: it may appear zero or one time.",
     ),
     _example(
         "VARIABLE RE '^A{2,4}$'",
         "重复次数",
         "Repetition count",
-        "匹配连续 2 到 4 个 A",
-        "Matches 2 to 4 consecutive A characters",
+        "匹配连续 2 到 4 个 A。^ 表示从值的开头开始，$ 表示匹配必须延伸到值的结尾，因此整个值只能是 2 到 4 个 A。",
+        "Matches 2 to 4 consecutive A characters. ^ anchors the match at the start and $ at the end, so the entire value must contain only 2 to 4 A characters.",
     ),
     _example(
         "VARIABLE RE '[A-Z]'",
@@ -349,10 +352,10 @@ COMMON_EXAMPLES: Final[tuple[RegexHelpExample, ...]] = (
     ),
     _example(
         r"VARIABLE RE '[^0-9]'",
-        "排除数字字符",
-        "Exclude digits",
-        "匹配一个非数字字符",
-        "Matches one non-digit character",
+        "匹配非数字字符",
+        "Match a non-digit character",
+        "匹配值中任意位置的一个非数字字符；这不表示整个值不能包含数字。",
+        "Matches one non-digit character anywhere in the value; it does not mean the entire value contains no digits.",
     ),
     _example(
         "VARIABLE RE '^(ALT|AST|ALP)$'",
@@ -431,8 +434,8 @@ SYNTAX_EXAMPLES: Final[tuple[RegexHelpExample, ...]] = (
         r"VARIABLE RE '[^0-9]'",
         "排除集合",
         "Negated set",
-        "值中出现一个非数字字符",
-        "Matches a non-digit character anywhere in the value",
+        "值中出现一个非数字字符。注意：^ 在 [] 外表示从值开头匹配；在 [] 的第一个位置表示排除集合中的字符。因此 [^0-9] 不是‘以数字开头’，而是一个非数字字符；^[^0-9] 才表示以非数字字符开头。",
+        "Matches a non-digit character anywhere in the value. Note: ^ outside [] anchors the match at the start; at the first position inside [], it negates the character set. Therefore [^0-9] does not mean ‘starts with a digit’; it matches one non-digit character, while ^[^0-9] means starts with a non-digit character.",
     ),
     _example(
         "VARIABLE RE 'A*'",

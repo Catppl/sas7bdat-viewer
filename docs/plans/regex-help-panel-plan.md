@@ -1088,3 +1088,19 @@ unchanged.
 background with the low-contrast light-blue `#f4faff` panel color. The bar now
 has a gentle visual grouping without the abrupt saturated-blue strip; language
 buttons and all panel behavior remain unchanged.
+
+## Follow-up — row click and teaching wording — 2026-12-22
+
+[2026-12-22 gpt-6-sol undefined reasoning level] A real Qt mouse click on the
+Chevron emitted the row toggle twice: once through the clickable label and
+again through the parent row's mouse release. Accepting the handled left-click
+event makes a click expand once, and a second click collapse once. A real
+`QTest.mouseClick` regression covers this path; the existing signal-only test
+had not exposed the event propagation.
+
+The Common Examples explanations now clarify `?` as zero or one preceding
+character, `^A{2,4}$` as an entire-value match, and `[^0-9]` as finding a
+non-digit anywhere. `SAA` and `AAAB` are added as anchored repetition negative
+examples. The Syntax negated-set entry distinguishes `^` outside brackets
+from `^` at the first position inside brackets. Regex V1 matching and SAS
+rendering are unchanged. Windows native click confirmation remains pending.

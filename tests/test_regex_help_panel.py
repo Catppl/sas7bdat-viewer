@@ -116,6 +116,56 @@ class RegexHelpContentTests(unittest.TestCase):
         self.assertIn("INFO\\nERROR: failed", modifier_multiline.matches_zh)
         self.assertIn("MY HEADACHE", modifier_combined.matches_zh)
 
+        optional = next(
+            example
+            for section in TABS[1].sections
+            for example in section.examples
+            if example.expression == "VARIABLE RE 'colou?r'"
+        )
+        self.assertIn("匹配 color 或 colour", optional.matches_zh)
+        self.assertIn("? 表示前面的字符可出现 0 次或 1 次", optional.matches_zh)
+        self.assertIn("Matches color or colour", optional.matches_en)
+        self.assertIn("preceding character optional", optional.matches_en)
+
+        repetition = next(
+            example
+            for section in TABS[1].sections
+            for example in section.examples
+            if example.expression == "VARIABLE RE '^A{2,4}$'"
+        )
+        self.assertIn("^ 表示从值的开头开始", repetition.matches_zh)
+        self.assertIn("$ 表示匹配必须延伸到值的结尾", repetition.matches_zh)
+        self.assertIn("anchors the match at the start", repetition.matches_en)
+        self.assertIn("at the end", repetition.matches_en)
+        self.assertEqual(
+            repetition.not_selected_values,
+            ("A", "AAAAA", "SAA", "AAAB"),
+        )
+
+        negated_set = next(
+            example
+            for section in TABS[1].sections
+            for example in section.examples
+            if example.expression == r"VARIABLE RE '[^0-9]'"
+        )
+        self.assertEqual(negated_set.purpose_zh, "匹配非数字字符")
+        self.assertEqual(negated_set.purpose_en, "Match a non-digit character")
+        self.assertIn("任意位置的一个非数字字符", negated_set.matches_zh)
+        self.assertIn(
+            "does not mean the entire value contains no digits", negated_set.matches_en
+        )
+
+        syntax_negated_set = TABS[2].sections[0].examples[7]
+        self.assertIn("^ 在 [] 外表示从值开头匹配", syntax_negated_set.matches_zh)
+        self.assertIn("^[^0-9] 才表示以非数字字符开头", syntax_negated_set.matches_zh)
+        self.assertIn(
+            "outside [] anchors the match at the start", syntax_negated_set.matches_en
+        )
+        self.assertIn(
+            "^[^0-9] means starts with a non-digit character",
+            syntax_negated_set.matches_en,
+        )
+
     def test_quick_start_explains_viewer_sas_semantic_bridge(self) -> None:
         from clinical_data_viewer.ui.regex_help_content import TABS
 
@@ -301,6 +351,39 @@ class RegexHelpPanelTests(unittest.TestCase):
             )
             self.assertNotIn("、", detail_text)
             self.assertIn("Chest pain\npainful", detail_text)
+        finally:
+            panel.close()
+
+    def test_real_mouse_click_on_arrow_toggles_one_time(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLabel, QWidget
+
+        from clinical_data_viewer.ui.regex_help_content import TABS
+        from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
+
+        panel = RegexHelpPanel()
+        try:
+            panel.show()
+            self.application.processEvents()
+            example = TABS[1].sections[0].examples[0]
+            key = (TABS[1].key, 0, example.row_id)
+            arrow = panel.tabs.widget(1).findChild(QLabel, "regexHelpExpandArrow")
+
+            QTest.mouseClick(arrow, Qt.MouseButton.LeftButton)
+            self.application.processEvents()
+
+            self.assertIn(key, panel._expanded_rows)
+            self.assertIsNotNone(
+                panel.findChild(QWidget, f"regexHelpDetail_{example.row_id}")
+            )
+
+            expanded_arrow = panel.tabs.widget(1).findChild(
+                QLabel, "regexHelpExpandArrow"
+            )
+            QTest.mouseClick(expanded_arrow, Qt.MouseButton.LeftButton)
+            self.application.processEvents()
+            self.assertNotIn(key, panel._expanded_rows)
         finally:
             panel.close()
 

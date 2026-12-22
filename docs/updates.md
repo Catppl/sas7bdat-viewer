@@ -1765,3 +1765,15 @@ tests; neither layer is used as a substitute for the other.
 * Focused Regex Help/UI validation: **13 passed**.
 * No Regex parser, matcher, SAS conversion logic, or Windows/SAS acceptance
   behavior was changed or claimed by this update.
+
+## [2026-12-22 gpt-6-sol undefined reasoning level] Correct Regex Help row clicks and examples
+
+* Fixed a real mouse click on an example Chevron toggling twice through label
+  and parent-row event handling; added a `QTest.mouseClick` regression in
+  `tests/test_regex_help_panel.py`.
+* Clarified bilingual `?`, `^A{2,4}$`, and `[^0-9]` teaching text in
+  `clinical_data_viewer/ui/regex_help_content.py`; added `SAA` and `AAAB` as
+  negative anchored repetition examples.
+* `clinical_data_viewer/ui/regex_help_panel.py` only changes the click event
+  handling. Regex V1 execution and SAS rendering are unchanged. Windows native
+  interaction has not been rechecked in this local run.

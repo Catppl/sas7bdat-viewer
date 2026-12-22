@@ -177,6 +177,8 @@ class _ClickableLabel(QLabel):
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
+            event.accept()
+            return
         super().mouseReleaseEvent(event)
 
 
@@ -186,6 +188,8 @@ class _ExampleRow(QFrame):
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
+            event.accept()
+            return
         super().mouseReleaseEvent(event)
 
 

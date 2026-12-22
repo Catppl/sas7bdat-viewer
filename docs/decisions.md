@@ -1104,3 +1104,13 @@ teaching values keep tab-specific overrides.
 This is a documentation/catalog change only. The WHERE parser, Regex V1
 matcher, SAS PRXMATCH renderer, and runtime Regex behavior were not changed.
 
+## Regex Help row click and syntax teaching clarification — 2026-12-22
+
+[2026-12-22 gpt-6-sol undefined reasoning level] The Chevron and other
+clickable example labels handle a left-click once and stop its propagation to
+the parent row. This preserves the approved row-level expansion interaction
+while avoiding a double toggle. The help catalog explains the existing V1
+meaning of optional characters, full-value anchors, and a negated character
+set. These are UI and teaching-content corrections, not Regex language changes.
+Native Windows interaction remains for user confirmation.
+
