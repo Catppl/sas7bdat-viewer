@@ -1820,3 +1820,27 @@ tests; neither layer is used as a substitute for the other.
   changed files, compileall, and `git diff --check` passed.
 * Full Core lifecycle, frozen-package/resource verification, Windows build, and
   manual Windows acceptance remain incomplete; no such acceptance is claimed.
+
+## [2026-12-22 gpt-6.1-sol high] Implement Core lifecycle and packaging slices
+
+Core direct analysis routes now return an explicit capability error, while
+reload/close/late-worker cleanup and row comparison remain independent of the
+removed AnalysisController. Added synthetic Core WHERE/row-comparison coverage
+and packaging verifier negatives.
+
+Added the Core requirements/spec/build script and a manual Windows Core
+workflow. The verifier now inspects directory/ZIP resources and embedded frozen
+PYZ module names for table/analysis/P21 residue. Existing Base/P21 build and
+main-push workflow were not changed.
+
+Focused evidence: 9 Core tests, packaging tests, Ruff, format, compileall and
+diff checks passed; local macOS PyInstaller Core build and isolation verification
+passed. Windows packaging/manual acceptance remains pending.
+
+## [2026-12-22 gpt-6.1-sol high] Complete local Core verification
+
+The corrected Core isolation regression now passes. Focused Core and packaging
+tests: **18 passed**. Full Viewer unittest suite: **696 passed, 2 skipped**.
+Ruff, changed-file format, compileall, `git diff --check`, and Core directory/ZIP
+isolation verification passed. The available PyInstaller build was macOS-only;
+Windows build, frozen smoke, and Windows 11 manual acceptance remain pending.

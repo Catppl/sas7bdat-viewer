@@ -1151,3 +1151,30 @@ affected Base/P21, WHERE, Regex Help, workspace, and UI regressions. Frozen
 archive/resource isolation, complete lifecycle coverage, Windows packaging, and
 manual acceptance are still pending.
 
+## Core Phase 2/3 lifecycle and packaging implementation — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Continued the approved Core plan. Removed-feature
+host routes now reject explicitly when called under Core; they do not import a
+dummy analysis controller. Core reload/close and delayed cleanup remain on the
+shared lifecycle, and row comparison uses the extracted presentation panel with
+the existing DataStore calculation.
+
+The first Core package contract is now represented by an independent requirements
+set, onedir spec, PowerShell build script, and manual `workflow_dispatch` GitHub
+workflow. The bundle verifier checks both denied resources and embedded
+PyInstaller PYZ/CArchive module names. Jinja2, statsmodels, table implementations,
+and P21 are excluded from the Core spec; the shared SAS filter renderer remains
+allowed. This does not change the existing Base/P21 spec or push workflow.
+
+Status: lifecycle and local packaging checks passed. Windows build/frozen smoke
+and no-Python Windows manual acceptance are still pending evidence.
+
+## Core implementation verification — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Local verification completed: 18 focused Core and
+packaging tests passed; the full Viewer suite passed 696 tests with 2 skips;
+Ruff, changed-file format, compileall, `git diff --check`, and Core directory/ZIP
+isolation checks passed. The local PyInstaller build was macOS-only. Windows
+build/frozen smoke and Windows 11 no-Python manual acceptance remain external
+validation gates.
+

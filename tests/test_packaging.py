@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import unittest
+import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts.verify_windows_bundle import verify_core_bundle
 
 
 class PackagingConfigurationTests(unittest.TestCase):
@@ -105,6 +109,42 @@ class PackagingConfigurationTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("regex>=2024.11.6,<2027", runtime_requirements)
+
+    def test_core_packaging_contract_is_explicit(self) -> None:
+        spec = (self.root / "SASDataViewerCore.spec").read_text(encoding="utf-8")
+        requirements = (self.root / "requirements-core.txt").read_text(encoding="utf-8")
+        build_script = (self.root / "scripts/build_windows_core.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('["run_core.py"]', spec)
+        self.assertIn('name="SASDataViewer-Core"', spec)
+        self.assertIn("clinical_data_viewer.codegen.sas.generator", spec)
+        self.assertIn('"jinja2"', spec)
+        self.assertIn('"statsmodels"', spec)
+        self.assertNotIn("Jinja2", requirements)
+        self.assertNotIn("statsmodels", requirements)
+        self.assertIn(".venv-core", build_script)
+        self.assertIn("SASDataViewer-Core-Windows-x64.zip", build_script)
+        self.assertIn("--edition core", build_script)
+
+    def test_core_verifier_rejects_denied_directory_and_zip_resources(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "bundle"
+            denied = bundle / "_internal" / "clinical_data_viewer" / "assets" / "shells"
+            denied.mkdir(parents=True)
+            (denied / "shell.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Core-denied"):
+                verify_core_bundle(bundle)
+
+            archive = root / "bundle.zip"
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr(
+                    "SASDataViewer-Core/_internal/clinical_data_viewer/assets/shells/x",
+                    "x",
+                )
+            with self.assertRaisesRegex(ValueError, "Core-denied"):
+                verify_core_bundle(archive)
 
 
 if __name__ == "__main__":

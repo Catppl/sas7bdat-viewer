@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -14,8 +15,15 @@ from PySide6.QtCore import QPoint
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication
 
-from clinical_data_viewer.domain import DatasetHandle, DatasetMetadata, VariableMetadata
+from clinical_data_viewer.domain import (
+    ComparedRow,
+    DatasetHandle,
+    DatasetMetadata,
+    RowComparisonResult,
+    VariableMetadata,
+)
 from clinical_data_viewer.edition import BASE_CAPABILITIES, CORE_CAPABILITIES
+from clinical_data_viewer.filter_engine import FilterEngine
 from clinical_data_viewer.filter_history import FilterHistory
 from clinical_data_viewer.settings import AppSettings
 from clinical_data_viewer.temp_manager import TempManager
@@ -191,6 +199,158 @@ with tempfile.TemporaryDirectory() as temporary:
             finally:
                 window.close()
                 self.application.processEvents()
+
+    def test_core_rejects_direct_analysis_routes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = MainWindow(
+                TestSettings(),
+                TempManager(root / "temp"),
+                FilterHistory(root / "history.sqlite"),
+                WorkspaceFavoritesStore(root / "favorites.sqlite"),
+                capabilities=CORE_CAPABILITIES,
+            )
+            try:
+                with self.assertRaisesRegex(RuntimeError, "Core"):
+                    window.show_ae_table_builder()
+                with self.assertRaisesRegex(RuntimeError, "Core"):
+                    window.show_settings()
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_core_row_comparison_panel_renders_shared_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = MainWindow(
+                TestSettings(),
+                TempManager(root / "temp"),
+                FilterHistory(root / "history.sqlite"),
+                WorkspaceFavoritesStore(root / "favorites.sqlite"),
+                capabilities=CORE_CAPABILITIES,
+            )
+            try:
+                metadata = DatasetMetadata(
+                    "ADAE",
+                    2,
+                    (
+                        VariableMetadata("USUBJID"),
+                        VariableMetadata("AVAL", kind="numeric"),
+                    ),
+                )
+                result = RowComparisonResult(
+                    (
+                        ComparedRow(0, ("01", 1)),
+                        ComparedRow(1, ("01", 2)),
+                    ),
+                    ("AVAL",),
+                )
+                window.row_comparison_panel.show_comparison(result, metadata)
+                self.assertEqual(window.row_comparison_panel.table.rowCount(), 1)
+                self.assertEqual(
+                    window.row_comparison_panel.table.item(0, 0).text(), "AVAL"
+                )
+                self.assertIn(
+                    "1 variables differ", window.row_comparison_panel.scope.text()
+                )
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_core_where_and_row_comparison_use_shared_datastore_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "temp" / "adae" / "adae.sqlite"
+            database.parent.mkdir(parents=True)
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "CREATE TABLE dataset (_source_row INTEGER, USUBJID TEXT, ARM TEXT, AVAL REAL)"
+                )
+                connection.executemany(
+                    "INSERT INTO dataset VALUES (?, ?, ?, ?)",
+                    ((0, "01", "A", 1), (1, "02", "A", 2), (2, "03", "B", 3)),
+                )
+            window = MainWindow(
+                TestSettings(),
+                TempManager(root / "temp"),
+                FilterHistory(root / "history.sqlite"),
+                WorkspaceFavoritesStore(root / "favorites.sqlite"),
+                capabilities=CORE_CAPABILITIES,
+            )
+            handle = DatasetHandle(
+                root / "adae.sas7bdat",
+                root / "temp" / "adae" / "adae.tmp",
+                database,
+                DatasetMetadata(
+                    "ADAE",
+                    3,
+                    (
+                        VariableMetadata("USUBJID"),
+                        VariableMetadata("ARM"),
+                        VariableMetadata("AVAL", kind="numeric"),
+                    ),
+                ),
+                3,
+                True,
+            )
+            tab = window._make_dataset_tab(handle)
+            tab.compiled_filter = FilterEngine(handle.metadata.variables).compile(
+                "ARM = 'A'"
+            )
+            window.tabs.addTab(tab, "ADAE")
+            window.tabs.setCurrentWidget(tab)
+
+            class ImmediateWorker:
+                cancelled = False
+
+                def report(self, *_args, **_kwargs):
+                    return None
+
+            def submit(owner, function, completed, _failed, **_kwargs):
+                completed(function(ImmediateWorker()))
+
+            with patch.object(window, "_submit", side_effect=submit):
+                window._compare_rows(tab, [0, 1])
+            self.assertEqual(window.row_comparison_panel.table.rowCount(), 2)
+            self.assertEqual(
+                {
+                    window.row_comparison_panel.table.item(row, 0).text()
+                    for row in range(window.row_comparison_panel.table.rowCount())
+                },
+                {"USUBJID", "AVAL"},
+            )
+            window.close()
+            self.application.processEvents()
+
+    def test_core_reload_and_close_do_not_require_analysis_controller(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            window = MainWindow(
+                TestSettings(),
+                TempManager(root / "temp"),
+                FilterHistory(root / "history.sqlite"),
+                WorkspaceFavoritesStore(root / "favorites.sqlite"),
+                capabilities=CORE_CAPABILITIES,
+            )
+            handle = DatasetHandle(
+                root / "adae.sas7bdat",
+                root / "temp" / "adae" / "adae.tmp",
+                root / "temp" / "adae" / "adae.sqlite",
+                DatasetMetadata("ADAE", 1, (VariableMetadata("USUBJID"),)),
+                1,
+                True,
+            )
+            tab = window._make_dataset_tab(handle)
+            window.tabs.addTab(tab, "ADAE")
+            window.tabs.setCurrentWidget(tab)
+            with patch.object(window, "_submit") as submit:
+                window.reload_current()
+                self.assertTrue(tab.reload_in_progress)
+                self.assertTrue(submit.called)
+            window.close_tab(window.tabs.indexOf(tab))
+            self.assertEqual(window.tabs.indexOf(tab), -1)
+            window.close()
+            self.application.processEvents()
 
 
 if __name__ == "__main__":

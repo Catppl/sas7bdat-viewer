@@ -414,3 +414,41 @@ sidecar, Regex Help, SAS WHERE function, workspace, and app-argument tests also
 passed. Ruff check, changed-file format check, compileall, and `git diff --check`
 passed. Frozen-package/resource isolation, full Core lifecycle coverage, and
 Windows build/manual acceptance remain pending and are not claimed here.
+
+## Implementation progress — Phase 2/3 increment — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Completed the approved Core lifecycle and initial
+packaging slices without changing the Base/P21 composition:
+
+* Core-only direct calls to removed analysis/settings routes now fail explicitly
+  with a capability error instead of relying on a missing controller. Reload,
+  close, late-worker cleanup and row-comparison paths remain available without
+  `AnalysisController`.
+* Added focused Core lifecycle and synthetic WHERE/row-comparison regression
+  coverage. The Core row-comparison dock still renders the shared
+  `DataStore.compare_view_rows()` result; it does not duplicate calculation.
+* Added `requirements-core.txt`, `requirements-build-core.txt`,
+  `SASDataViewerCore.spec`, and `scripts/build_windows_core.ps1`. The Core spec
+  uses a separate `.venv-core`, keeps reader/WHERE/Compare/Merge/export
+  dependencies, and explicitly excludes table/analysis/P21 implementation,
+  Jinja2 and statsmodels.
+* Extended `scripts/verify_windows_bundle.py` with explicit Core resource and
+  frozen-PYZ/CArchive module checks. Added a manual-only Core Windows workflow;
+  the existing main-push Base/P21 workflow is unchanged.
+
+Evidence: 9 Core tests passed; packaging configuration and verifier tests passed;
+Ruff and changed-file format checks passed; a local macOS PyInstaller Core build
+completed and the resulting onedir bundle passed Core isolation checks. Windows
+build, Windows frozen smoke, and Windows 11 manual acceptance remain pending.
+
+## Implementation verification — Phase 4 increment — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Completed the available local implementation
+gates. The focused Core and packaging set passed 18 tests. The full Viewer suite
+passed 696 tests with 2 skips. Ruff check, changed-file format check, compileall,
+`git diff --check`, and Core directory/ZIP isolation verification all passed.
+
+The local PyInstaller bundle was built and inspected on macOS only. The
+Windows-native build, frozen Windows smoke run, and manual Windows 11 no-Python
+acceptance still require a Windows runner and are the only remaining external
+validation items; they are not claimed as complete here.

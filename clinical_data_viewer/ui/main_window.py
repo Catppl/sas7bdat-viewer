@@ -789,6 +789,12 @@ class MainWindow(QMainWindow):
         widget = self.tabs.currentWidget()
         return widget if isinstance(widget, DatasetTab) else None
 
+    def _require_analysis_capability(self, route: str) -> None:
+        """Reject analysis-only host routes in the standalone Core edition."""
+
+        if not self.capabilities.analysis:
+            raise RuntimeError(f"{route} is unavailable in SASDataViewer Core")
+
     def _create_p21_host(self) -> None:
         if self._p21_manifest is None:
             return
@@ -1281,30 +1287,38 @@ class MainWindow(QMainWindow):
         return datasets
 
     def create_analysis_result_tab(self, handle: DatasetHandle) -> DatasetTab:
+        self._require_analysis_capability("Analysis result tabs")
         return self._make_dataset_tab(handle)
 
     def show_analysis_result_tab(self, tab: DatasetTab, title: str) -> None:
+        self._require_analysis_capability("Analysis result tabs")
         index = self.tabs.addTab(tab, title)
         self.tabs.setCurrentIndex(index)
         self._sync_active_tab()
         tab.start()
 
     def submit_analysis_task(self, owner, function, completed, failed) -> None:
+        self._require_analysis_capability("Analysis tasks")
         self._submit(owner, function, completed, failed)
 
     def retain_analysis_directory(self, path: Path) -> None:
+        self._require_analysis_capability("Analysis result retention")
         self._retain_directory(path)
 
     def show_analysis_error(self, title: str, message: str, details: str = "") -> None:
+        self._require_analysis_capability("Analysis error handling")
         self._show_error(title, message, details)
 
     def browse_listing_adsl_dataset(self) -> None:
+        self._require_analysis_capability("Listing Builder")
         self._browse_listing_adsl()
 
     def browse_rule_based_adsl_dataset(self) -> None:
+        self._require_analysis_capability("Rule-based Builder")
         self._browse_rule_based_adsl()
 
     def browse_ae_table_adsl_dataset(self) -> None:
+        self._require_analysis_capability("AE Table Builder")
         self._browse_ae_adsl()
 
     def unique_analysis_tab_title(self, base: str) -> str:
@@ -1333,6 +1347,7 @@ class MainWindow(QMainWindow):
         where_text: str,
         analysis_variable: str,
     ) -> None:
+        self._require_analysis_capability("PROC MEANS results")
         query_tab = self._make_dataset_tab(handle)
         query_tab.apply_filter(
             FilterEngine(handle.metadata.variables).compile(where_text),
@@ -2634,6 +2649,7 @@ class MainWindow(QMainWindow):
         )
 
     def show_settings(self) -> None:
+        self._require_analysis_capability("Settings")
         from .settings_dialog import SettingsDialog
 
         dialog = SettingsDialog(self.settings, self)
@@ -2648,14 +2664,17 @@ class MainWindow(QMainWindow):
                 self._recalculate_statistics()
 
     def show_proc_means_builder(self) -> None:
+        self._require_analysis_capability("PROC MEANS Builder")
         self.analysis_controller.show_proc_means_builder()
         self.analysis_dock.setMinimumWidth(310)
         self.analysis_dock.show()
 
     def show_table_shell_gallery(self) -> None:
+        self._require_analysis_capability("Table Shell Gallery")
         self.analysis_controller.show_table_shell_gallery()
 
     def show_proc_means_vertical_builder(self) -> None:
+        self._require_analysis_capability("PROC MEANS Table Builder")
         self.analysis_controller.show_proc_means_vertical_builder()
         # Keep the vertical Builder to roughly one quarter of the main
         # window.  This is wide enough for the complete form without a
@@ -2666,6 +2685,7 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_baseline_characteristics_builder(self) -> None:
+        self._require_analysis_capability("Baseline Characteristics Builder")
         self.analysis_controller.show_baseline_characteristics_builder()
         # The Builder actions are arranged in two rows so this shell can use a
         # compact dock without forcing the data view to become narrow.
@@ -2675,6 +2695,7 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_shift_table_builder(self) -> None:
+        self._require_analysis_capability("Shift Table Builder")
         self.analysis_controller.show_shift_table_builder()
         compact_width = max(320, min(400, self.width() // 4))
         self.analysis_dock.setMinimumWidth(compact_width)
@@ -2682,6 +2703,7 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_shift_table_two_way_builder(self) -> None:
+        self._require_analysis_capability("Shift Table Builder")
         self.analysis_controller.show_shift_table_two_way_builder()
         compact_width = max(320, min(400, self.width() // 4))
         self.analysis_dock.setMinimumWidth(compact_width)
@@ -2689,6 +2711,7 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_categorical_builder(self) -> None:
+        self._require_analysis_capability("Categorical Table Builder")
         self.analysis_controller.show_categorical_builder()
         compact_width = 210
         self.analysis_dock.setMinimumWidth(compact_width)
@@ -2696,11 +2719,13 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_rule_based_builder(self) -> None:
+        self._require_analysis_capability("Rule-based Table Builder")
         self.analysis_controller.show_rule_based_builder()
         self.analysis_dock.setMinimumWidth(310)
         self.analysis_dock.show()
 
     def show_ae_table_builder(self) -> None:
+        self._require_analysis_capability("AE Table Builder")
         self.analysis_controller.show_ae_table_builder()
         # AE Table is designed for a compact form; keep its initial dock
         # width at roughly two thirds of the standard analysis dock width.
@@ -2710,6 +2735,7 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_ae_worst_grade_builder(self) -> None:
+        self._require_analysis_capability("AE Worst Grade Builder")
         self.analysis_controller.show_ae_worst_grade_builder()
         compact_width = 260
         self.analysis_dock.setMinimumWidth(compact_width)
@@ -2717,11 +2743,13 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_change_from_baseline_builder(self) -> None:
+        self._require_analysis_capability("Change from Baseline Builder")
         self.analysis_controller.show_change_from_baseline_builder()
         self.analysis_dock.setMinimumWidth(310)
         self.analysis_dock.show()
 
     def show_efficacy_continuous_builder(self) -> None:
+        self._require_analysis_capability("Efficacy Continuous Builder")
         self.analysis_controller.show_efficacy_continuous_builder()
         compact_width = max(320, min(400, self.width() // 4))
         self.analysis_dock.setMinimumWidth(compact_width)
@@ -2729,6 +2757,7 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_efficacy_categorical_builder(self) -> None:
+        self._require_analysis_capability("Efficacy Categorical Builder")
         self.analysis_controller.show_efficacy_categorical_builder()
         compact_width = max(340, min(430, self.width() // 4))
         self.analysis_dock.setMinimumWidth(compact_width)
@@ -2736,11 +2765,13 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def show_listing_builder(self) -> None:
+        self._require_analysis_capability("Listing Generator")
         self.analysis_controller.show_listing_builder()
         self.analysis_dock.setMinimumWidth(310)
         self.analysis_dock.show()
 
     def _run_proc_means(self, tab: DatasetTab, variable_name: str) -> None:
+        self._require_analysis_capability("Simple PROC MEANS")
         from ..statistics import calculate_statistics
 
         if (
@@ -2802,6 +2833,7 @@ class MainWindow(QMainWindow):
         )
 
     def _recalculate_statistics(self) -> None:
+        self._require_analysis_capability("Simple PROC MEANS")
         if self._last_statistics_request is None:
             return
         tab, variable = self._last_statistics_request
