@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QTableView,
 )
 
+from ..edition import BASE_CAPABILITIES, ViewerCapabilities
+
 COMPARISON_HIGHLIGHT = QColor("#fff2b2")
 WARNING_HIGHLIGHT = QColor("#ffd9d9")
 MANUAL_HIGHLIGHTS = {
@@ -109,8 +111,14 @@ class CopyTableView(QTableView):
     clear_manual_highlight_requested = Signal(object)
     clear_all_manual_highlights_requested = Signal()
 
-    def __init__(self, parent=None) -> None:
+    def __init__(
+        self,
+        parent=None,
+        *,
+        capabilities: ViewerCapabilities = BASE_CAPABILITIES,
+    ) -> None:
         super().__init__(parent)
+        self.capabilities = capabilities
         self.setItemDelegate(ComparisonHighlightDelegate(self))
         self.setAlternatingRowColors(True)
         self.setSelectionMode(QTableView.ExtendedSelection)
@@ -148,7 +156,7 @@ class CopyTableView(QTableView):
             )
         QApplication.clipboard().setText("\n".join(lines))
 
-    def _show_context_menu(self, position) -> None:
+    def _build_context_menu(self, position) -> QMenu:
         self._context_index = self.indexAt(position)
         if self._context_index.isValid():
             selected_rows = self.selected_row_numbers()
@@ -166,27 +174,29 @@ class CopyTableView(QTableView):
         row_action.triggered.connect(self._select_context_row)
         menu.addAction(row_action)
         menu.addSeparator()
-        variable = self._context_variable()
-        proc_means = QAction("PROC MEANS (Simple)", self)
-        proc_means.setEnabled(self._context_variable_is_numeric())
-        proc_means.triggered.connect(
-            lambda: self.proc_means_requested.emit(variable) if variable else None
-        )
-        menu.addAction(proc_means)
-        settings = QAction("Settings…", self)
-        settings.triggered.connect(self.settings_requested)
-        menu.addAction(settings)
-        drilldown = QAction("Drill Down to Source Rows", self)
-        drilldown.setEnabled(
-            self._context_variable_is_proc_means_statistic()
-            or self._context_variable_is_proc_means_vertical_statistic()
-            or self._context_variable_is_shift_table_statistic()
-            or self._context_variable_is_change_from_baseline_statistic()
-        )
-        drilldown.triggered.connect(
-            lambda: self.drilldown_requested.emit(self._context_index)
-        )
-        menu.addAction(drilldown)
+        if self.capabilities.simple_statistics:
+            variable = self._context_variable()
+            proc_means = QAction("PROC MEANS (Simple)", self)
+            proc_means.setEnabled(self._context_variable_is_numeric())
+            proc_means.triggered.connect(
+                lambda: self.proc_means_requested.emit(variable) if variable else None
+            )
+            menu.addAction(proc_means)
+            settings = QAction("Settings…", self)
+            settings.triggered.connect(self.settings_requested)
+            menu.addAction(settings)
+        if self.capabilities.table_builders:
+            drilldown = QAction("Drill Down to Source Rows", self)
+            drilldown.setEnabled(
+                self._context_variable_is_proc_means_statistic()
+                or self._context_variable_is_proc_means_vertical_statistic()
+                or self._context_variable_is_shift_table_statistic()
+                or self._context_variable_is_change_from_baseline_statistic()
+            )
+            drilldown.triggered.connect(
+                lambda: self.drilldown_requested.emit(self._context_index)
+            )
+            menu.addAction(drilldown)
         menu.addSeparator()
         selected_rows = self.selected_row_numbers()
         compare = QAction("Compare Selected Rows", self)
@@ -233,7 +243,10 @@ class CopyTableView(QTableView):
                 self.clear_all_manual_highlights_requested
             )
             menu.addAction(clear_all_highlights)
-        menu.exec(self.viewport().mapToGlobal(position))
+        return menu
+
+    def _show_context_menu(self, position) -> None:
+        self._build_context_menu(position).exec(self.viewport().mapToGlobal(position))
 
     def _select_context_row(self) -> None:
         if getattr(self, "_context_index", None) and self._context_index.isValid():

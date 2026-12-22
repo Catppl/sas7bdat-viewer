@@ -1136,3 +1136,18 @@ separate gates. Row comparison reuses its existing DataStore calculation and
 shared presentation; the simple-statistics vertical slice is excluded. This
 is a planning decision only, with no production changes or validation claims.
 
+## Core Phase 1 bootstrap implementation — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Began the approved Core implementation without
+changing the existing Base/P21 business contracts. The application entry point
+now selects an immutable capability value before importing the MainWindow graph;
+Core construction uses explicit capability propagation and lazy public exports.
+The Core window omits removed actions in both DatasetTab and CopyTableView
+context-menu construction, while row-comparison calculation remains in
+`DataStore.compare_view_rows` and only its presentation is separated.
+
+The independent Core bootstrap/window-construction tests passed, as did the
+affected Base/P21, WHERE, Regex Help, workspace, and UI regressions. Frozen
+archive/resource isolation, complete lifecycle coverage, Windows packaging, and
+manual acceptance are still pending.
+

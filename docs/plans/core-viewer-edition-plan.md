@@ -389,3 +389,28 @@ UI 创建之前确定 edition/capabilities；通过 edition-neutral app import�
 内 lazy UI import、实例 capability 传递和三段独立检查落实，而非依赖 main 调用
 之后补救。当前没有需先由用户裁决的 implementation blocker；实际隔离与冻结
 验证仍是待实施门槛。此次仅改规划文档，未运行 production/Windows 验收。
+
+## Implementation progress — Phase 1 bootstrap increment — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Implemented the first approved Phase 1 slice:
+
+* `ViewerCapabilities` is a frozen, explicit composition input with separate
+  Base and Core values; no mutable edition global was introduced.
+* `clinical_data_viewer.app` is edition-neutral at import time and imports the
+  UI graph only after the selected capabilities are known. `run_core.py` selects
+  Core before constructing the window.
+* `controllers`, `codegen`, and `codegen.sas` retain their public names through
+  lazy exports, so Base imports remain compatible without pulling Builder
+  modules into Core.
+* `MainWindow`, `DatasetTab`, and `CopyTableView` receive capabilities
+  explicitly. Core constructs only its allowed actions and both context-menu
+  paths omit Simple PROC MEANS, Settings, and Builder drill-down actions.
+* Row comparison presentation was extracted to `RowComparisonPanel`; Core has
+  a dedicated result dock while `DataStore.compare_view_rows` remains the
+  calculation owner.
+
+Focused evidence: `tests.test_core_edition` passed 5 tests; the affected UI,
+sidecar, Regex Help, SAS WHERE function, workspace, and app-argument tests also
+passed. Ruff check, changed-file format check, compileall, and `git diff --check`
+passed. Frozen-package/resource isolation, full Core lifecycle coverage, and
+Windows build/manual acceptance remain pending and are not claimed here.

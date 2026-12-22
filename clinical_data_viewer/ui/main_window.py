@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QThreadPool, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication, QKeySequence
@@ -28,32 +29,16 @@ from PySide6.QtWidgets import (
 from ..codegen.sas.filter_renderer import sas_filter_expression
 from ..column_filters import combine_filters, compose_where_text
 from ..compare_engine import DatasetComparer, recommend_group_variables
-from ..controllers import AnalysisController, WorkspaceController
+from ..controllers import WorkspaceController
 from ..csv_exporter import CsvExporter
 from ..data_store import DataStore
 from ..dataset_utils import is_analysis_dataset
 from ..domain import CacheProgress, DatasetHandle
+from ..edition import BASE_CAPABILITIES, ViewerCapabilities
 from ..excel_exporter import LARGE_EXPORT_BYTES, ExcelExporter, ExcelExportView
 from ..filter_ast import FilterAstSerializer
 from ..filter_engine import CompiledFilter, FilterEngine
 from ..filter_history import FilterHistory
-from ..integrations.p21 import (
-    P21HostController,
-    P21SidecarManifest,
-    discover_sidecar_manifest,
-)
-from ..integrations.p21.dm_enrichment import build_dm_plan
-from ..integrations.p21.excel_export import (
-    P21DomainExcelExporter,
-    P21DomainExportSpec,
-)
-from ..integrations.p21.result_view import (
-    EXACT_COLOR,
-    REVIEW_COLOR,
-    P21ResultBuilder,
-    P21ResultSpec,
-)
-from ..integrations.p21.snapshot import SnapshotBuilder
 from ..merge_datasets import MergeDatasetsEngine
 from ..prx_compat import DEFAULT_QUERY_TIMEOUT_SECONDS, RegexQueryContext
 from ..resources import resource_path
@@ -63,23 +48,25 @@ from ..settings import (
     MIN_VARIABLES_PANEL_WIDTH,
     AppSettings,
 )
-from ..statistics import calculate_statistics
 from ..temp_manager import TempManager
 from ..where_parser import parse_where
 from ..workers import Worker
 from ..workspace import WorkspaceFavoritesStore
 from ..workspace.models import normalize_workspace_path, workspace_path_key
 from ..workspace_metadata_exporter import WorkspaceMetadataExporter
-from .analysis_panel import AnalysisPanel
 from .column_filter_dialog import ColumnFilterDialog
 from .dataset_compare_panel import DatasetComparePanel
 from .dataset_merge_panel import DatasetMergePanel
 from .dataset_tab import DatasetTab
 from .history_dialog import HistoryDialog
 from .regex_help_panel import RegexHelpPanel
-from .settings_dialog import SettingsDialog
+from .row_comparison_panel import RowComparisonPanel
 from .variables_panel import VariablesPanel
 from .workspace_panel import WorkspacePanel
+
+if TYPE_CHECKING:
+    from ..integrations.p21 import P21HostController, P21SidecarManifest
+    from ..integrations.p21.result_view import P21ResultSpec
 
 
 class LoadingPage(QWidget):
@@ -125,8 +112,10 @@ class MainWindow(QMainWindow):
         parent=None,
         *,
         p21_manifest: P21SidecarManifest | None = None,
+        capabilities: ViewerCapabilities = BASE_CAPABILITIES,
     ) -> None:
         super().__init__(parent)
+        self.capabilities = capabilities
         self.settings = settings
         self.temp_manager = temp_manager
         self.history = history
@@ -165,16 +154,29 @@ class MainWindow(QMainWindow):
         self._recommendation_generation = 0
         self._folder_panel_width = self.settings.folder_panel_width
         self._variables_panel_width = self.settings.variables_panel_width
-        self._p21_manifest = p21_manifest or discover_sidecar_manifest(
-            resource_path(".")
-        )
+        if self.capabilities.p21:
+            from ..integrations.p21 import discover_sidecar_manifest
+            from ..integrations.p21.excel_export import P21DomainExcelExporter
+            from ..integrations.p21.result_view import P21ResultBuilder
+
+            self._p21_manifest = p21_manifest or discover_sidecar_manifest(
+                resource_path(".")
+            )
+            self._p21_result_builder = P21ResultBuilder(temp_manager)
+            self._p21_excel_exporter = P21DomainExcelExporter()
+        else:
+            self._p21_manifest = None
+            self._p21_result_builder = None
+            self._p21_excel_exporter = None
         self._p21_host: P21HostController | None = None
         self._p21_result_tab: DatasetTab | None = None
         self._p21_result_generation = 0
-        self._p21_result_builder = P21ResultBuilder(temp_manager)
-        self._p21_excel_exporter = P21DomainExcelExporter()
         self.regex_help_panel = RegexHelpPanel(self)
-        self.setWindowTitle("SASDataViewer")
+        self.setWindowTitle(
+            "SASDataViewer Core"
+            if self.capabilities.edition == "core"
+            else "SASDataViewer"
+        )
         self.resize(1280, 790)
         self.setMinimumSize(850, 560)
         self._create_actions()
@@ -183,10 +185,14 @@ class MainWindow(QMainWindow):
         self._create_center()
         self._create_variables_panel()
         self._create_workspace_panel()
-        self._create_analysis_panel()
-        self.analysis_controller = AnalysisController(
-            self, self.analysis_panel, temp_manager, settings, self
-        )
+        if self.capabilities.analysis:
+            from ..controllers.analysis_controller import AnalysisController
+            from .analysis_panel import AnalysisPanel
+
+            self._create_analysis_panel(AnalysisPanel)
+            self.analysis_controller = AnalysisController(
+                self, self.analysis_panel, temp_manager, settings, self
+            )
         self.workspace_controller = WorkspaceController(
             self,
             self.workspace_panel,
@@ -201,11 +207,17 @@ class MainWindow(QMainWindow):
         )
         self._create_compare_panel()
         self._create_merge_panel()
+        if not self.capabilities.analysis:
+            self._create_row_comparison_panel()
         self._create_status_bar()
-        self._create_p21_host()
+        if self.capabilities.p21:
+            self._create_p21_host()
         self._sync_active_tab()
 
     def _create_actions(self) -> None:
+        if not self.capabilities.analysis:
+            self._create_core_actions()
+            return
         style = self.style()
         self.open_action = QAction(
             style.standardIcon(QStyle.SP_DialogOpenButton), "Open Dataset(s)…", self
@@ -375,7 +387,86 @@ class MainWindow(QMainWindow):
                 self._launch_p21_issue_explorer
             )
 
+    def _create_core_actions(self) -> None:
+        """Create only actions available in the standalone Core edition."""
+
+        style = self.style()
+        self.open_action = QAction(
+            style.standardIcon(QStyle.SP_DialogOpenButton), "Open Dataset(s)…", self
+        )
+        self.open_action.setShortcut(QKeySequence.Open)
+        self.open_action.triggered.connect(self.open_files)
+        self.open_workspace_action = QAction("Open Folder as Workspace…", self)
+        self.open_workspace_action.setShortcut("Ctrl+Shift+O")
+        self.open_workspace_action.triggered.connect(
+            lambda: self.workspace_controller.browse()
+        )
+        self.reload_action = QAction(
+            style.standardIcon(QStyle.SP_BrowserReload), "Reload", self
+        )
+        self.reload_action.setShortcut(QKeySequence.Refresh)
+        self.reload_action.triggered.connect(self.reload_current)
+        self.export_action = QAction(
+            style.standardIcon(QStyle.SP_DialogSaveButton), "Export CSV", self
+        )
+        self.export_action.setShortcut("Ctrl+Shift+S")
+        self.export_action.triggered.connect(self.export_current)
+        self.export_excel_action = QAction("Export Excel", self)
+        self.export_excel_action.triggered.connect(self.export_excel_current)
+        self.export_metadata_action = QAction("Export Metadata", self)
+        self.export_metadata_action.triggered.connect(self.export_metadata_current)
+        self.clear_action = QAction(
+            style.standardIcon(QStyle.SP_DialogResetButton), "Clear Filter", self
+        )
+        self.clear_action.setShortcut("Ctrl+Shift+L")
+        self.clear_action.triggered.connect(self.clear_current_filter)
+        self.history_action = QAction(
+            style.standardIcon(QStyle.SP_FileDialogDetailedView), "Filter History", self
+        )
+        self.history_action.triggered.connect(self.show_history)
+        self.copy_sas_expression_action = QAction("Copy SAS WHERE Expression", self)
+        self.copy_sas_expression_action.triggered.connect(
+            lambda: self._copy_sas_where(statement=False)
+        )
+        self.copy_sas_statement_action = QAction("Copy SAS WHERE Statement", self)
+        self.copy_sas_statement_action.triggered.connect(
+            lambda: self._copy_sas_where(statement=True)
+        )
+        self.copy_viewer_where_action = QAction("Copy Viewer WHERE", self)
+        self.copy_viewer_where_action.triggered.connect(self._copy_viewer_where)
+        self.close_tab_action = QAction("Close Dataset", self)
+        self.close_tab_action.setShortcut(QKeySequence.Close)
+        self.close_tab_action.triggered.connect(
+            lambda: self.close_tab(self.tabs.currentIndex())
+        )
+        self.exit_action = QAction("Exit", self)
+        self.exit_action.triggered.connect(self.close)
+        self.variables_action = QAction("Variables Panel", self)
+        self.variables_action.setCheckable(True)
+        self.variables_action.setChecked(True)
+        self.folder_action = QAction("Folder Panel", self)
+        self.folder_action.setCheckable(True)
+        self.folder_action.setChecked(self.settings.folder_panel_visible)
+        self.sas_date_time_formats_action = QAction("Apply SAS Date/Time Formats", self)
+        self.sas_date_time_formats_action.setCheckable(True)
+        self.sas_date_time_formats_action.setChecked(
+            self.settings.apply_sas_date_time_formats
+        )
+        self.sas_date_time_formats_action.triggered.connect(
+            self._set_apply_sas_date_time_formats
+        )
+        self.compare_datasets_action = QAction("Compare Datasets", self)
+        self.compare_datasets_action.setCheckable(True)
+        self.compare_datasets_action.setChecked(False)
+        self.merge_datasets_action = QAction("Merge Datasets", self)
+        self.merge_datasets_action.setCheckable(True)
+        self.merge_datasets_action.setChecked(False)
+        self.p21_issue_explorer_action = None
+
     def _create_menu(self) -> None:
+        if not self.capabilities.analysis:
+            self._create_core_menu()
+            return
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.open_action)
         file_menu.addAction(self.open_workspace_action)
@@ -433,6 +524,49 @@ class MainWindow(QMainWindow):
                 self,
                 "About SASDataViewer",
                 "SASDataViewer 0.1.0\nRead-only clinical SAS dataset browser.",
+            )
+        )
+        help_menu.addAction(about)
+
+    def _create_core_menu(self) -> None:
+        """Build the Core menu without creating hidden analysis routes."""
+
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addAction(self.open_action)
+        file_menu.addAction(self.open_workspace_action)
+        self.favorite_workspaces_menu = file_menu.addMenu("Favorite Workspaces")
+        file_menu.addAction(self.reload_action)
+        file_menu.addAction(self.export_action)
+        file_menu.addAction(self.export_excel_action)
+        file_menu.addAction(self.export_metadata_action)
+        file_menu.addSeparator()
+        file_menu.addAction(self.close_tab_action)
+        file_menu.addAction(self.exit_action)
+
+        edit_menu = self.menuBar().addMenu("&Edit")
+        edit_menu.addAction(self.clear_action)
+        edit_menu.addAction(self.history_action)
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.copy_sas_expression_action)
+        edit_menu.addAction(self.copy_sas_statement_action)
+        edit_menu.addAction(self.copy_viewer_where_action)
+
+        view_menu = self.menuBar().addMenu("&View")
+        view_menu.addAction(self.folder_action)
+        view_menu.addAction(self.variables_action)
+        view_menu.addAction(self.sas_date_time_formats_action)
+
+        tools_menu = self.menuBar().addMenu("&Tools")
+        tools_menu.addAction(self.compare_datasets_action)
+        tools_menu.addAction(self.merge_datasets_action)
+
+        help_menu = self.menuBar().addMenu("&Help")
+        about = QAction("About SASDataViewer Core", self)
+        about.triggered.connect(
+            lambda: QMessageBox.about(
+                self,
+                "About SASDataViewer Core",
+                "SASDataViewer Core 0.1.0\nRead-only clinical SAS dataset browser.",
             )
         )
         help_menu.addAction(about)
@@ -552,8 +686,8 @@ class MainWindow(QMainWindow):
         self.folder_dock.setVisible(self.settings.folder_panel_visible)
         QTimer.singleShot(0, self._restore_navigation_panel_widths)
 
-    def _create_analysis_panel(self) -> None:
-        self.analysis_panel = AnalysisPanel()
+    def _create_analysis_panel(self, panel_class) -> None:
+        self.analysis_panel = panel_class()
         self.analysis_panel.builder.set_default_statistics(
             self.settings.proc_means_statistics
         )
@@ -613,6 +747,20 @@ class MainWindow(QMainWindow):
         self.merge_dock.visibilityChanged.connect(self.merge_datasets_action.setChecked)
         self.merge_panel.merge_requested.connect(self._run_dataset_merge)
 
+    def _create_row_comparison_panel(self) -> None:
+        self.row_comparison_panel = RowComparisonPanel()
+        self.row_comparison_dock = QDockWidget("Row Comparison", self)
+        self.row_comparison_dock.setObjectName("rowComparisonDock")
+        self.row_comparison_dock.setAllowedAreas(Qt.RightDockWidgetArea)
+        self.row_comparison_dock.setWidget(self.row_comparison_panel)
+        self.row_comparison_dock.setMinimumWidth(430)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.row_comparison_dock)
+        self.row_comparison_dock.hide()
+        self.row_comparison_panel.locate_variable_requested.connect(
+            self._locate_comparison_variable
+        )
+        self.row_comparison_panel.clear_requested.connect(self._clear_row_comparison)
+
     def _sync_top_search(self, text: str) -> None:
         if self.variable_search.text() == text:
             return
@@ -644,6 +792,8 @@ class MainWindow(QMainWindow):
     def _create_p21_host(self) -> None:
         if self._p21_manifest is None:
             return
+        from ..integrations.p21 import P21HostController
+
         self._p21_host = P21HostController(
             self._p21_manifest,
             self.temp_manager,
@@ -712,6 +862,13 @@ class MainWindow(QMainWindow):
     def _handle_p21_result_request(
         self, message_type: str, payload: dict[str, object]
     ) -> dict[str, object]:
+        from ..integrations.p21.dm_enrichment import build_dm_plan
+        from ..integrations.p21.result_view import (
+            EXACT_COLOR,
+            REVIEW_COLOR,
+            P21ResultSpec,
+        )
+
         domain = payload.get("domain")
         rule_id = payload.get("rule_id")
         raw_rows = payload.get("source_rows", [])
@@ -831,6 +988,9 @@ class MainWindow(QMainWindow):
     def _handle_p21_export_request(
         self, payload: dict[str, object]
     ) -> dict[str, object]:
+        from ..integrations.p21.excel_export import P21DomainExportSpec
+        from ..integrations.p21.snapshot import SnapshotBuilder
+
         spec = P21DomainExportSpec.from_payload(payload)
         source = self._resolve_p21_dataset(spec.domain)
         if source is None:
@@ -1293,36 +1453,27 @@ class MainWindow(QMainWindow):
         self.merge_panel.set_datasets(datasets)
 
     def _refresh_categorical_sources(self) -> None:
-        if not hasattr(self, "analysis_panel"):
+        if not self.capabilities.analysis:
             return
         datasets = self.available_sas_dataset_tabs()
-        if hasattr(self, "analysis_controller"):
-            analysis_datasets = self.available_analysis_dataset_tabs()
-            self.analysis_controller.refresh_proc_means_sources(analysis_datasets)
-            self.analysis_controller.refresh_proc_means_vertical_sources(
-                analysis_datasets
-            )
-            self.analysis_controller.refresh_baseline_characteristics_sources(
-                analysis_datasets
-            )
-            self.analysis_controller.refresh_shift_table_sources(analysis_datasets)
-            self.analysis_controller.refresh_categorical_sources(analysis_datasets)
-            self.analysis_controller.refresh_listing_sources(analysis_datasets)
-            self.analysis_controller.refresh_rule_based_sources(analysis_datasets)
-            self.analysis_controller.refresh_ae_table_sources(analysis_datasets)
-            self.analysis_controller.refresh_change_from_baseline_sources(
-                analysis_datasets
-            )
-            self.analysis_controller.refresh_efficacy_continuous_sources(
-                analysis_datasets
-            )
-            self.analysis_controller.refresh_efficacy_categorical_sources(
-                analysis_datasets
-            )
-            self.analysis_controller.refresh_categorical_adsl_sources(datasets)
-            self.analysis_controller.refresh_listing_adsl_sources(datasets)
-            self.analysis_controller.refresh_rule_based_adsl_sources(datasets)
-            self.analysis_controller.refresh_ae_table_adsl_sources(datasets)
+        analysis_datasets = self.available_analysis_dataset_tabs()
+        self.analysis_controller.refresh_proc_means_sources(analysis_datasets)
+        self.analysis_controller.refresh_proc_means_vertical_sources(analysis_datasets)
+        self.analysis_controller.refresh_baseline_characteristics_sources(
+            analysis_datasets
+        )
+        self.analysis_controller.refresh_shift_table_sources(analysis_datasets)
+        self.analysis_controller.refresh_categorical_sources(analysis_datasets)
+        self.analysis_controller.refresh_listing_sources(analysis_datasets)
+        self.analysis_controller.refresh_rule_based_sources(analysis_datasets)
+        self.analysis_controller.refresh_ae_table_sources(analysis_datasets)
+        self.analysis_controller.refresh_change_from_baseline_sources(analysis_datasets)
+        self.analysis_controller.refresh_efficacy_continuous_sources(analysis_datasets)
+        self.analysis_controller.refresh_efficacy_categorical_sources(analysis_datasets)
+        self.analysis_controller.refresh_categorical_adsl_sources(datasets)
+        self.analysis_controller.refresh_listing_adsl_sources(datasets)
+        self.analysis_controller.refresh_rule_based_adsl_sources(datasets)
+        self.analysis_controller.refresh_ae_table_adsl_sources(datasets)
 
     def _browse_categorical_adsl(self) -> None:
         initial = self.settings.last_open_directory or str(Path.home())
@@ -1621,6 +1772,7 @@ class MainWindow(QMainWindow):
             handle,
             self.settings.page_size,
             apply_sas_date_time_formats=self.settings.apply_sas_date_time_formats,
+            capabilities=self.capabilities,
         )
         tab.regex_help_requested.connect(self._toggle_regex_help)
         tab.copy_sas_where_requested.connect(
@@ -1650,10 +1802,11 @@ class MainWindow(QMainWindow):
                 owner, variable, encoding
             )
         )
-        tab.proc_means_requested.connect(
-            lambda variable, owner=tab: self._run_proc_means(owner, variable)
-        )
-        tab.settings_requested.connect(self.show_settings)
+        if self.capabilities.simple_statistics:
+            tab.proc_means_requested.connect(
+                lambda variable, owner=tab: self._run_proc_means(owner, variable)
+            )
+            tab.settings_requested.connect(self.show_settings)
         tab.compare_rows_requested.connect(
             lambda rows, owner=tab: self._compare_rows(owner, rows)
         )
@@ -1669,86 +1822,89 @@ class MainWindow(QMainWindow):
                 owner, row, variable
             )
         )
-        tab.proc_means_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_proc_means(
-                    owner, row, column, display
+        if self.capabilities.analysis:
+            tab.proc_means_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_proc_means(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.proc_means_vertical_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_proc_means_vertical(
-                    owner, row, column, display
+            tab.proc_means_vertical_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_proc_means_vertical(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.baseline_characteristics_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_baseline_characteristics(
-                    owner, row, column, display
+            tab.baseline_characteristics_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_baseline_characteristics(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.shift_table_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_shift_table(
-                    owner, row, column, display
+            tab.shift_table_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_shift_table(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.shift_table_header_drilldown_requested.connect(
-            lambda column, owner=tab: (
-                self.analysis_controller.drilldown_shift_table_header(owner, column)
-            )
-        )
-        tab.categorical_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_categorical(
-                    owner, row, column, display
+            tab.shift_table_header_drilldown_requested.connect(
+                lambda column, owner=tab: (
+                    self.analysis_controller.drilldown_shift_table_header(owner, column)
                 )
             )
-        )
-        tab.rule_based_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_rule_based(
-                    owner, row, column, display
+            tab.categorical_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_categorical(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.ae_table_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_ae_table(owner, row, column, display)
-            )
-        )
-        tab.change_from_baseline_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_change_from_baseline(
-                    owner, row, column, display
+            tab.rule_based_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_rule_based(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.efficacy_continuous_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_efficacy_continuous(
-                    owner, row, column, display
+            tab.ae_table_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_ae_table(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.efficacy_categorical_drilldown_requested.connect(
-            lambda row, column, display, owner=tab: (
-                self.analysis_controller.drilldown_efficacy_categorical(
-                    owner, row, column, display
+            tab.change_from_baseline_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_change_from_baseline(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
-        tab.efficacy_categorical_header_drilldown_requested.connect(
-            lambda column, owner=tab: (
-                self.analysis_controller.drilldown_efficacy_categorical_header(
-                    owner, column
+            tab.efficacy_continuous_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_efficacy_continuous(
+                        owner, row, column, display
+                    )
                 )
             )
-        )
+            tab.efficacy_categorical_drilldown_requested.connect(
+                lambda row, column, display, owner=tab: (
+                    self.analysis_controller.drilldown_efficacy_categorical(
+                        owner, row, column, display
+                    )
+                )
+            )
+            tab.efficacy_categorical_header_drilldown_requested.connect(
+                lambda column, owner=tab: (
+                    self.analysis_controller.drilldown_efficacy_categorical_header(
+                        owner, column
+                    )
+                )
+            )
         return tab
 
     def _toggle_regex_help(self) -> None:
@@ -2478,6 +2634,8 @@ class MainWindow(QMainWindow):
         )
 
     def show_settings(self) -> None:
+        from .settings_dialog import SettingsDialog
+
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec():
             self.analysis_panel.builder.set_default_statistics(
@@ -2583,6 +2741,8 @@ class MainWindow(QMainWindow):
         self.analysis_dock.show()
 
     def _run_proc_means(self, tab: DatasetTab, variable_name: str) -> None:
+        from ..statistics import calculate_statistics
+
         if (
             self.tabs.indexOf(tab) < 0
             or not tab.cache_complete
@@ -2662,9 +2822,13 @@ class MainWindow(QMainWindow):
         generation = tab.generation
         compiled = tab.compiled_filter
         sort = tab.model.sort_spec
-        self.analysis_panel.show_comparison_tab()
-        self.analysis_dock.show()
-        self.analysis_panel.comparison_scope.setText("Comparing selected rows…")
+        if self.capabilities.analysis:
+            self.analysis_panel.show_comparison_tab()
+            self.analysis_dock.show()
+            self.analysis_panel.comparison_scope.setText("Comparing selected rows…")
+        else:
+            self.row_comparison_dock.show()
+            self.row_comparison_panel.scope.setText("Comparing selected rows…")
 
         def completed(result) -> None:
             if (
@@ -2680,7 +2844,10 @@ class MainWindow(QMainWindow):
                 result.differing_variables,
                 tuple(row.view_row for row in result.rows),
             )
-            self.analysis_panel.show_comparison(result, tab.handle.metadata)
+            if self.capabilities.analysis:
+                self.analysis_panel.show_comparison(result, tab.handle.metadata)
+            else:
+                self.row_comparison_panel.show_comparison(result, tab.handle.metadata)
 
         self._submit(
             tab,
@@ -2703,14 +2870,21 @@ class MainWindow(QMainWindow):
         if self._comparison_owner:
             self._comparison_owner.clear_comparison_highlights()
         self._comparison_owner = None
-        self.analysis_panel.clear_comparison()
+        if self.capabilities.analysis:
+            self.analysis_panel.clear_comparison()
+        else:
+            self.row_comparison_panel.clear_comparison()
 
     def _analysis_invalidated(self, tab: DatasetTab) -> None:
         # A filter/reload can make saved view-row highlights unsafe, but the
         # comparison result remains useful until it is replaced or its source
         # dataset is closed.
         tab.clear_comparison_highlights()
-        if tab is self.current_dataset_tab() and self._statistics_owner is tab:
+        if (
+            self.capabilities.analysis
+            and tab is self.current_dataset_tab()
+            and self._statistics_owner is tab
+        ):
             self.analysis_panel.mark_statistics_stale()
 
     def _comparison_invalidated(self, tab: DatasetTab) -> None:
@@ -2722,7 +2896,9 @@ class MainWindow(QMainWindow):
         tab = self.current_dataset_tab()
         if not tab or tab.reload_in_progress or tab.handle.kind != "sas":
             return
-        if blocker := self.analysis_controller.tab_reload_blocker(tab):
+        if self.capabilities.analysis and (
+            blocker := self.analysis_controller.tab_reload_blocker(tab)
+        ):
             QMessageBox.information(self, blocker.title, blocker.message)
             return
         if tab in self._compare_input_tabs:
@@ -2750,7 +2926,8 @@ class MainWindow(QMainWindow):
         preserved_column_filters = dict(tab.column_filters)
         self._pending_column_encoding_requests.pop(tab, None)
         tab.reload_in_progress = True
-        self.analysis_controller.source_reload_started(tab)
+        if self.capabilities.analysis:
+            self.analysis_controller.source_reload_started(tab)
         tab.setEnabled(False)
         self._sync_active_tab()
         self.task_status.setText(f"Reloading {source_path.name}…")
@@ -2796,7 +2973,8 @@ class MainWindow(QMainWindow):
                 finally:
                     # Always release the Builder's reload lock, including when
                     # the old Dataset WHERE is no longer valid after Reload.
-                    self.analysis_controller.source_reload_completed(tab)
+                    if self.capabilities.analysis:
+                        self.analysis_controller.source_reload_completed(tab)
 
             if handle.cache_complete:
                 reapply(handle)
@@ -2804,12 +2982,19 @@ class MainWindow(QMainWindow):
                 self._continue_cache(
                     tab,
                     reapply,
-                    lambda: self.analysis_controller.source_reload_failed(tab),
+                    (
+                        lambda: (
+                            self.analysis_controller.source_reload_failed(tab)
+                            if self.capabilities.analysis
+                            else None
+                        )
+                    ),
                 )
 
         def failed(message: str, details: str) -> None:
             tab.reload_in_progress = False
-            self.analysis_controller.source_reload_failed(tab)
+            if self.capabilities.analysis:
+                self.analysis_controller.source_reload_failed(tab)
             tab.setEnabled(True)
             self._sync_active_tab()
             self._show_error("Reload Failed", message, details)
@@ -3029,7 +3214,9 @@ class MainWindow(QMainWindow):
                 "to finish before closing it.",
             )
             return
-        if blocker := self.analysis_controller.tab_close_blocker(widget):
+        if self.capabilities.analysis and (
+            blocker := self.analysis_controller.tab_close_blocker(widget)
+        ):
             QMessageBox.information(
                 self,
                 blocker.title,
@@ -3060,9 +3247,12 @@ class MainWindow(QMainWindow):
         self._pending_column_encoding_requests.pop(widget, None)
         self._active_column_encoding_tabs.discard(widget)
         if isinstance(widget, DatasetTab):
-            if directories := self.analysis_controller.take_result_release_paths(
-                widget
-            ):
+            directories = (
+                self.analysis_controller.take_result_release_paths(widget)
+                if self.capabilities.analysis
+                else ()
+            )
+            if directories:
                 self._pending_directory_releases.setdefault(widget, []).extend(
                     directories
                 )
@@ -3077,7 +3267,7 @@ class MainWindow(QMainWindow):
             self._compare_sources.pop(widget, None)
             if self._comparison_owner is widget:
                 self._clear_row_comparison()
-            if self._statistics_owner is widget:
+            if self.capabilities.analysis and self._statistics_owner is widget:
                 self._statistics_owner = None
                 self._last_statistics_request = None
                 self.analysis_panel.clear_statistics()
@@ -3093,11 +3283,15 @@ class MainWindow(QMainWindow):
 
     def _sync_active_tab(self, _index: int | None = None) -> None:
         tab = self.current_dataset_tab()
-        if self._statistics_owner is not None and self._statistics_owner is not tab:
+        if (
+            self.capabilities.analysis
+            and self._statistics_owner is not None
+            and self._statistics_owner is not tab
+        ):
             self._statistics_owner = None
             self._last_statistics_request = None
             self.analysis_panel.clear_statistics()
-        if (
+        if self.capabilities.analysis and (
             self._last_statistics_request
             and self._last_statistics_request[0] is not tab
         ):
@@ -3152,27 +3346,28 @@ class MainWindow(QMainWindow):
             enabled and not materialized_where and bool(tab.current_where_text())
         )
         self.close_tab_action.setEnabled(self.tabs.count() > 0)
-        self.open_categorical_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "categorical"
-        )
-        self.open_rule_based_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "rule_based"
-        )
-        self.open_ae_table_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "ae_table"
-        )
-        self.open_change_from_baseline_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "change_from_baseline"
-        )
-        self.open_proc_means_vertical_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "proc_means_vertical"
-        )
-        self.open_baseline_characteristics_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "baseline_characteristics"
-        )
-        self.open_shift_table_long_action.setEnabled(
-            tab is not None and tab.handle.kind == "shift_table"
-        )
+        if self.capabilities.analysis:
+            self.open_categorical_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "categorical"
+            )
+            self.open_rule_based_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "rule_based"
+            )
+            self.open_ae_table_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "ae_table"
+            )
+            self.open_change_from_baseline_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "change_from_baseline"
+            )
+            self.open_proc_means_vertical_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "proc_means_vertical"
+            )
+            self.open_baseline_characteristics_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "baseline_characteristics"
+            )
+            self.open_shift_table_long_action.setEnabled(
+                tab is not None and tab.handle.kind == "shift_table"
+            )
 
     @staticmethod
     def _exportable_columns(tab: DatasetTab | None) -> list[str]:

@@ -1801,3 +1801,22 @@ tests; neither layer is used as a substitute for the other.
   explicit acceptance criteria and import/resource negative-fixture contracts.
 * Only plan/decisions/updates changed; no Core source, spec, requirements,
   workflow or test code created. Implementation and Windows acceptance pending.
+
+## [2026-12-22 gpt-6.1-sol high] Implement Core Phase 1 bootstrap increment
+
+* Added immutable edition capabilities, an edition-neutral `app` bootstrap, and
+  the `run_core.py` source entry point.
+* Made controller/codegen public exports lazy so Core can use shared WHERE/SAS
+  rendering without importing Builder implementations.
+* Added capability-aware MainWindow, DatasetTab, and CopyTableView composition;
+  Core does not construct removed analysis actions or context-menu routes.
+* Added the presentation-only `RowComparisonPanel` while retaining
+  `DataStore.compare_view_rows` as the comparison owner.
+* Added `tests/test_core_edition.py` for immutable capabilities, neutral app
+  import, independent Core construction/module denial, and both context-menu
+  action surfaces.
+* Focused Core tests: **5 passed**. Affected UI, sidecar, Regex Help, SAS WHERE
+  function, workspace, and app-argument tests passed. Ruff, format check for
+  changed files, compileall, and `git diff --check` passed.
+* Full Core lifecycle, frozen-package/resource verification, Windows build, and
+  manual Windows acceptance remain incomplete; no such acceptance is claimed.

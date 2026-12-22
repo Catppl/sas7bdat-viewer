@@ -4,22 +4,26 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox
 
 from . import __version__
+from .edition import BASE_CAPABILITIES, ViewerCapabilities
 from .filter_history import FilterHistory
 from .resources import resource_path
 from .settings import AppSettings, application_data_directory, temporary_root_directory
 from .temp_manager import TempManager
-from .ui.main_window import MainWindow
 from .windows_association import (
     is_default_sas_application,
     register_sas_association,
 )
 from .workspace import WorkspaceFavoritesStore
+
+if TYPE_CHECKING:
+    from .ui.main_window import MainWindow
 
 STYLE = """
 QWidget {
@@ -377,7 +381,12 @@ def prompt_for_sas7bdat_association(window: MainWindow, settings: AppSettings) -
         )
 
 
-def main() -> int:
+def main(capabilities: ViewerCapabilities = BASE_CAPABILITIES) -> int:
+    # Keep this import behind the immutable edition selection.  Importing the
+    # neutral application module must not pull the full analysis/UI graph into
+    # a Core process before its capability boundary is known.
+    from .ui.main_window import MainWindow
+
     startup_error = ""
     try:
         startup_request = startup_request_from_arguments(sys.argv[1:])
@@ -385,7 +394,9 @@ def main() -> int:
         startup_request = StartupRequest(None, ())
         startup_error = str(error)
     application = QApplication(sys.argv)
-    application.setApplicationName("SASDataViewer")
+    application.setApplicationName(
+        "SASDataViewer Core" if capabilities.edition == "core" else "SASDataViewer"
+    )
     application.setOrganizationName("ClinicalDataViewer")
     application.setWindowIcon(QIcon(str(resource_path("assets/SASDataViewer.ico"))))
     application.setStyle("Fusion")
@@ -399,7 +410,13 @@ def main() -> int:
     favorites = WorkspaceFavoritesStore(
         application_data_directory() / "workspace_favorites.sqlite"
     )
-    window = MainWindow(settings, temp_manager, history, favorites)
+    window = MainWindow(
+        settings,
+        temp_manager,
+        history,
+        favorites,
+        capabilities=capabilities,
+    )
     apply_startup_navigation_mode(window, startup_request)
     window.show()
     QTimer.singleShot(0, lambda: prompt_for_sas7bdat_association(window, settings))

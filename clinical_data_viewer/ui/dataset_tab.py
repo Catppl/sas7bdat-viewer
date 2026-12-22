@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from ..column_filters import ColumnFilterSpec, combine_filters, compose_where_text
 from ..dataset_utils import is_analysis_dataset
 from ..domain import DatasetHandle, FindResult, PageResult, SortSpec
+from ..edition import BASE_CAPABILITIES, ViewerCapabilities
 from ..filter_ast import FilterAstSerializer
 from ..filter_engine import CompiledFilter
 from ..table_model import DatasetTableModel
@@ -214,9 +215,11 @@ class DatasetTab(QWidget):
         parent=None,
         *,
         apply_sas_date_time_formats: bool = False,
+        capabilities: ViewerCapabilities = BASE_CAPABILITIES,
     ) -> None:
         super().__init__(parent)
         self.handle = handle
+        self.capabilities = capabilities
         self.advanced_visible = False
         self.visible_columns = [
             variable.name
@@ -305,9 +308,12 @@ class DatasetTab(QWidget):
         self.filter_frame.hide()
         layout.addWidget(self.filter_frame)
 
-        self.table = CopyTableView()
+        self.table = CopyTableView(capabilities=capabilities)
         self.table.setProperty("pairedDataset", bool(handle.metadata.pair_id_column))
-        self.table.setProperty("allowProcMeans", is_analysis_dataset(handle))
+        self.table.setProperty(
+            "allowProcMeans",
+            capabilities.simple_statistics and is_analysis_dataset(handle),
+        )
         self.table.setProperty("allowManualHighlights", handle.kind != "compare")
         self.filter_header = FilterHeaderView(self.table)
         self.table.setHorizontalHeader(self.filter_header)
@@ -899,10 +905,10 @@ class DatasetTab(QWidget):
         if self.cache_complete and 0 <= column < len(self.visible_columns):
             self.column_filter_requested.emit(self.visible_columns[column])
 
-    def _show_header_context_menu(self, position) -> None:
+    def _build_header_context_menu(self, position) -> QMenu | None:
         column = self.filter_header.logicalIndexAt(position)
         if not 0 <= column < len(self.visible_columns):
-            return
+            return None
         variable_name = self.visible_columns[column]
         variable = next(
             item
@@ -917,19 +923,20 @@ class DatasetTab(QWidget):
         )
         menu.addAction(filter_action)
         menu.addSeparator()
-        means_action = QAction("PROC MEANS (Simple)", self)
-        means_action.setEnabled(
-            self.cache_complete
-            and variable.kind == "numeric"
-            and is_analysis_dataset(self.handle)
-        )
-        means_action.triggered.connect(
-            lambda: self.proc_means_requested.emit(variable_name)
-        )
-        menu.addAction(means_action)
-        settings_action = QAction("Settings…", self)
-        settings_action.triggered.connect(self.settings_requested)
-        menu.addAction(settings_action)
+        if self.capabilities.simple_statistics:
+            means_action = QAction("PROC MEANS (Simple)", self)
+            means_action.setEnabled(
+                self.cache_complete
+                and variable.kind == "numeric"
+                and is_analysis_dataset(self.handle)
+            )
+            means_action.triggered.connect(
+                lambda: self.proc_means_requested.emit(variable_name)
+            )
+            menu.addAction(means_action)
+            settings_action = QAction("Settings…", self)
+            settings_action.triggered.connect(self.settings_requested)
+            menu.addAction(settings_action)
         if (
             variable.kind == "character"
             and self.handle.temporary_path.suffix.lower() == ".sas7bdat"
@@ -957,7 +964,12 @@ class DatasetTab(QWidget):
                     )
                 )
                 encoding_menu.addAction(action)
-        menu.exec(self.filter_header.viewport().mapToGlobal(position))
+        return menu
+
+    def _show_header_context_menu(self, position) -> None:
+        menu = self._build_header_context_menu(position)
+        if menu is not None:
+            menu.exec(self.filter_header.viewport().mapToGlobal(position))
 
     def set_display_encoding(self, variable: str, encoding: str | None) -> None:
         if encoding:
