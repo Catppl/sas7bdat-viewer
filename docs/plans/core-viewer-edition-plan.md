@@ -197,7 +197,7 @@ Core 排除全部 Builder 领域模块、AnalysisController、完整 AnalysisPan
 
 ### 5.6 CI 交付
 
-新增手动 `workflow_dispatch` 的 Core 构建 workflow，复用现有 Windows runner/构建约定，产生 Core ZIP、checksum 和验证报告。第一阶段仅交付 Actions artifact，不改变当前 main push 的 Base/P21 自动发布和版本策略。后续是否加入自动 release 属于独立批准事项。
+新增 Core 构建 workflow，复用现有 Windows runner/构建约定，产生 Core ZIP、checksum 和验证报告。Core workflow 与 Base/P21 使用相同的 `main` push 触发边界，同时保留 `workflow_dispatch` 供重跑或单独验证；Core 仍只交付独立 Actions artifact，不加入 Base/P21 的自动 release/tag 版本策略。后续是否加入 Core 自动 release 属于独立批准事项。
 
 ## 6. UI 与 WHERE 保留合同
 
@@ -347,7 +347,7 @@ Windows 11 无 Python 用户环境人工确认：双击、文件关联、`--work
 1. **Phase 1 — Bootstrap 与可构造的隔离组合**：immutable capability、app lazy UI bootstrap、package lazy exports，以及 Core MainWindow 构造所必需的最小 action/child UI/lifecycle 分支与共享行比较组件边界。独立进程必须证明 bootstrap import 后、窗口创建前后均无 removed modules，Workspace/renderer 可独立使用，Base `run.py` 和 public imports 兼容。不能将窗口构造隔离拖到 Phase 2。独立 commit；必要时拆成小提交，但整个 Phase 1 gate 全部满足后才进入下一阶段。
 2. **Phase 2 — UI 与生命周期全流程验收**：在 Phase 1 已可隔离构造的窗口上补齐真实 context menu/shortcut 行为、Compare/Merge/WHERE/行比较、reload/close/retention/export 回归。不得在此阶段重新开放被禁止的模块加载。独立 commit。
 3. **Phase 3 — Core 打包与校验**：spec、requirements、build script、目录/ZIP/冻结归档校验、真实冻结 smoke。独立 commit。
-4. **Phase 4 — Windows CI、回归与文档**：手动 Core workflow、完整回归、README/验收文档、包证据。独立 commit。
+4. **Phase 4 — Windows CI、回归与文档**：与 Base/P21 同步 `main` push 的 Core workflow（并保留手动 dispatch）、完整回归、README/验收文档、包证据。独立 commit。
 
 每阶段验收后进入下一阶段。若实际共享依赖无法在这些小范围边界隔离，记录具体 import 链和最小计划修订，不借机重构全部 MainWindow。回退以独立 commit 为单位，不覆盖用户数据或完整版本产物。
 
@@ -452,3 +452,12 @@ The local PyInstaller bundle was built and inspected on macOS only. The
 Windows-native build, frozen Windows smoke run, and manual Windows 11 no-Python
 acceptance still require a Windows runner and are the only remaining external
 validation items; they are not claimed as complete here.
+
+## Implementation trigger refinement — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] The Core workflow trigger is now aligned with the
+Base/P21 workflow: pushes to `main` start both workflows, and
+`workflow_dispatch` remains available for an isolated rerun. Core output stays
+an independent Actions artifact and does not participate in Base/P21 automatic
+release/tag creation. Earlier progress notes describing the workflow as
+manual-only are superseded by this trigger decision.

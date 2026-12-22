@@ -127,6 +127,16 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("SASDataViewer-Core-Windows-x64.zip", build_script)
         self.assertIn("--edition core", build_script)
 
+    def test_core_workflow_matches_base_push_trigger_and_keeps_manual_dispatch(
+        self,
+    ) -> None:
+        workflow = (self.root / ".github/workflows/core-build.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("  push:\n    branches:\n      - main", workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
+        self.assertIn("name: Windows Core Package", workflow)
+
     def test_core_verifier_rejects_denied_directory_and_zip_resources(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

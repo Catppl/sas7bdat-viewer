@@ -1828,8 +1828,9 @@ reload/close/late-worker cleanup and row comparison remain independent of the
 removed AnalysisController. Added synthetic Core WHERE/row-comparison coverage
 and packaging verifier negatives.
 
-Added the Core requirements/spec/build script and a manual Windows Core
-workflow. The verifier now inspects directory/ZIP resources and embedded frozen
+Added the Core requirements/spec/build script and a Windows Core workflow that
+runs on the same `main` push boundary as Base/P21 while retaining manual
+`workflow_dispatch`. The verifier now inspects directory/ZIP resources and embedded frozen
 PYZ module names for table/analysis/P21 residue. Existing Base/P21 build and
 main-push workflow were not changed.
 
@@ -1844,3 +1845,11 @@ tests: **18 passed**. Full Viewer unittest suite: **696 passed, 2 skipped**.
 Ruff, changed-file format, compileall, `git diff --check`, and Core directory/ZIP
 isolation verification passed. The available PyInstaller build was macOS-only;
 Windows build, frozen smoke, and Windows 11 manual acceptance remain pending.
+
+## [2026-12-22 gpt-6.1-sol high] Align Core CI trigger with Base/P21
+
+Core workflow now triggers on `main` pushes alongside Base/P21 and retains
+`workflow_dispatch` for manual reruns. Core artifacts remain separate from the
+Base/P21 automatic release/tag flow. The workflow trigger contract test passed;
+the full Viewer suite passed **697 tests with 2 skipped**; Windows package/frozen/
+manual acceptance remains pending until the next run.

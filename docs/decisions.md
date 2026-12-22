@@ -1160,8 +1160,9 @@ shared lifecycle, and row comparison uses the extracted presentation panel with
 the existing DataStore calculation.
 
 The first Core package contract is now represented by an independent requirements
-set, onedir spec, PowerShell build script, and manual `workflow_dispatch` GitHub
-workflow. The bundle verifier checks both denied resources and embedded
+set, onedir spec, PowerShell build script, and GitHub workflow triggered by the
+same `main` push boundary as Base/P21 while retaining `workflow_dispatch` for
+manual reruns. The bundle verifier checks both denied resources and embedded
 PyInstaller PYZ/CArchive module names. Jinja2, statsmodels, table implementations,
 and P21 are excluded from the Core spec; the shared SAS filter renderer remains
 allowed. This does not change the existing Base/P21 spec or push workflow.
@@ -1177,4 +1178,11 @@ Ruff, changed-file format, compileall, `git diff --check`, and Core directory/ZI
 isolation checks passed. The local PyInstaller build was macOS-only. Windows
 build/frozen smoke and Windows 11 no-Python manual acceptance remain external
 validation gates.
+
+## Core workflow trigger refinement — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Core packaging now runs automatically on pushes to
+`main`, in parallel with Base/P21, while retaining `workflow_dispatch` for
+manual reruns. The Core artifact remains separate and does not create automatic
+release tags.
 
