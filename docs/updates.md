@@ -1789,3 +1789,15 @@ tests; neither layer is used as a substitute for the other.
   verification, and Windows acceptance while preserving Base/P21.
 * Planning only: no production code, tests, dependency files, build scripts, or
   workflows changed. No Core executable has been built or validated yet.
+
+## [2026-12-22 gpt-6.1-sol high] Refine Core bootstrap and composition plan
+
+* Reviewed actual app/UI imports, both context-menu paths, and MainWindow
+  reload/close/source-refresh/statistics/row-comparison ownership paths.
+* Clarified edition-neutral bootstrap, immutable capability propagation,
+  action construction, retained row comparison, simple-statistics exclusion,
+  shared settings/association identity, and independent frozen/runtime checks.
+* Moved the isolated Core MainWindow construction gate into Phase 1 and added
+  explicit acceptance criteria and import/resource negative-fixture contracts.
+* Only plan/decisions/updates changed; no Core source, spec, requirements,
+  workflow or test code created. Implementation and Windows acceptance pending.

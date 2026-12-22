@@ -1125,3 +1125,14 @@ import and bundle isolation as well as UI composition changes, particularly
 for the shared analysis panel and SAS filter-renderer package initializers.
 This is a plan only; implementation and Windows packaging remain pending.
 
+## Core bootstrap and isolation review — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Refined the plan after confirming app's eager
+MainWindow import and unconditional CopyTableView context actions. Capabilities
+are immutable composition inputs, selected before lazy UI imports and passed
+to child widgets. Phase 1 now includes proving isolated Core window
+construction. Runtime import denial and frozen archive/resource denial are
+separate gates. Row comparison reuses its existing DataStore calculation and
+shared presentation; the simple-statistics vertical slice is excluded. This
+is a planning decision only, with no production changes or validation claims.
+
