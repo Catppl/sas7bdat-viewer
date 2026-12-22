@@ -1777,3 +1777,15 @@ tests; neither layer is used as a substitute for the other.
 * `clinical_data_viewer/ui/regex_help_panel.py` only changes the click event
   handling. Regex V1 execution and SAS rendering are unchanged. Windows native
   interaction has not been rechecked in this local run.
+
+## [2026-12-22 gpt-6.1-sol high] Plan Core Viewer distribution
+
+* Added `docs/plans/core-viewer-edition-plan.md` after inspecting current UI,
+  Controller imports, SAS filter rendering, build scripts, and packaging tests.
+* Recorded the confirmed feature boundary: preserve all WHERE functions,
+  Compare, Merge, and row comparison; omit simple statistics, Builders,
+  Listing/Gallery, table generators, and sidecars from Core.
+* Specified phased import/UI isolation, separate Core packaging, frozen-bundle
+  verification, and Windows acceptance while preserving Base/P21.
+* Planning only: no production code, tests, dependency files, build scripts, or
+  workflows changed. No Core executable has been built or validated yet.

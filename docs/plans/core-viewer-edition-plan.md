@@ -1,0 +1,239 @@
+# SASDataViewer Core 纯净发行版实施计划
+
+[2026-12-22 gpt-6.1-sol high] 状态：计划 / 未实施，供 review。检查基线：`3fd5b73`。
+
+## 1. 目标
+
+新增可独立分发的 Windows x64 Core 包，保留 SAS 数据浏览、全部 WHERE 能力、Dataset Compare、Merge Datasets 和行比较，移除 Table Builder、Listing Generator、Table Shell Gallery、表格代码生成及全部 sidecar。
+
+同一仓库继续维护现有 Base/P21 包，不删除其源码和功能。Core 的“去掉”同时指界面无入口、运行时无相关模块加载、发行包无相关实现与资源；不能只隐藏菜单。
+
+用户已明确：保留 Compare、Merge、行比较；不保留右键数值列的 `PROC MEANS (Simple)`；WHERE 相关功能全部保留。
+
+## 2. 当前行为与检查证据
+
+| 当前位置 | 直接检查到的行为 | 对 Core 的影响 |
+| --- | --- | --- |
+| `SASDataViewer.spec` | 打包 `run.py`，收集 pandas、pyreadstat、regex、XlsxWriter、statsmodels，以及 SAS/R templates 和 shells | 当前 spec 不能直接产出纯净包 |
+| `scripts/build_windows.ps1` | 构建 Base，可选 stage P21；Base 无 sidecar payload | Base 仍包含全部 Builder，不等于 Core |
+| `scripts/build_windows_all.ps1`、Windows workflow | 构建、校验、发布 Base/P21；workflow 当前由 main push 触发 | Core 应有独立产物，保持现有触发策略 |
+| `ui/main_window.py` | 顶层导入 AnalysisController/AnalysisPanel/P21 adapters，构造全部分析 UI；reload/close/sync 路径调用 analysis controller | 需要构造、导入和生命周期边界 |
+| `ui/analysis_panel.py` | 同时构造简单统计、所有 Builder、Listing 和行比较页 | 行比较需脱离 Builder 导入链 |
+| `controllers/__init__.py` | 导出 WorkspaceController 时也导入 AnalysisController | 仅保留 Workspace 仍可能加载 Builder |
+| `codegen/__init__.py`、`codegen/sas/__init__.py` | 包初始化导入多种 configuration/generator | 导入 `codegen.sas.filter_renderer` 会连带加载表格代码 |
+| `ui/main_window.py`、`ui/regex_help_panel.py` | 使用共享 SAS filter renderer 做 WHERE 转换和帮助对照 | Core 必须保留该 renderer 并隔离包初始化副作用 |
+| `statistics.py`、`compare_engine/matcher.py` | 分别使用 scipy.stats 与 scipy.optimize | 去掉简单统计不代表可以删 SciPy，Compare 仍需要它 |
+| `ui/settings_dialog.py` | 当前 Settings 面板内容为 PROC MEANS 统计设置 | Core 去掉该入口；通用 AppSettings 仍保留 |
+
+以上属于源码检查，不代表已完成 Core 构建或依赖裁剪验证。
+
+## 3. 范围与非范围
+
+### 3.1 功能清单
+
+| 功能 | Core 合同 |
+| --- | --- |
+| SAS7BDAT / XPT 只读打开、多文件、多 Tab、重载 | 保留 |
+| Workspace / Folder、收藏、metadata、变量查找和选择 | 保留 |
+| 分页、排序、查找、跳行、复制、手工高亮 | 保留 |
+| SAS 日期时间显示、encoding/display override | 保留现有语义 |
+| WHERE editor 全部功能 | 保留，详见第 6 节 |
+| CSV / Excel / metadata 导出 | 保留过滤、排序、显示列和现有 metadata/highlight 合同 |
+| Dataset Compare | 保留当前选择、匹配、差异、结果、定位和导出流程 |
+| Merge Datasets | 保留当前连接、结果 Tab、来源保留和生命周期 |
+| 行比较 | 保留选择行、结果、差异高亮、变量定位和清除 |
+| `PROC MEANS (Simple)` | 去掉菜单入口、运行路径、结果页及其专用设置 |
+| 全部 Table Builder | 去掉所有变体，包括 AE Worst Grade、横/纵 PROC MEANS、Baseline、Change、Shift、Rule-Based、Categorical、Efficacy |
+| Listing Generator / Table Shell Gallery | 去掉 |
+| Builder 配置打开、Long Result、cell drilldown、SAS/R 表格代码生成 | 去掉对应入口和实现；不改变 Base/P21 |
+| P21 和其他 sidecar | 不打包、不发现、不加载、不启动 |
+
+不修改统计计算、Compare/Merge 业务逻辑、WHERE/Regex V1、持久化 artifact contract 或源文件。不给 Core 新增分析功能，不全仓库重构，不 fork 第二套 Viewer。
+
+## 4. 现有架构与目标数据流
+
+保留现有 UI → Controller/Worker → Reader/DataStore/Compare/Merge → SQLite → DatasetTab 分层。
+
+```text
+固定发行版入口：Core
+    ↓
+MainWindow + Viewer/Workspace/行比较 UI
+    ├── Reader → 临时 SQLite → 分页 DatasetTab
+    ├── WHERE parser / AST / functions / Regex → shared SQLite execution
+    ├── shared SAS filter renderer → Copy / Regex Help
+    ├── Dataset Compare / Merge → 结果 Tab
+    └── CSV / Excel / metadata export
+```
+
+AppSettings、History、Workspace Favorites、TempManager、Worker 和 DatasetHandle 继续由原有组件管理。后台操作、取消和结果过期保护继续复用现有路径。
+
+## 5. 设计方案
+
+### 5.1 固定发行版与能力边界
+
+新增小型 `clinical_data_viewer/edition.py`（拟定位置），仅描述发行版能力，供入口、UI 和构建校验共享。Core 配置固定 `table_builders=False`、`simple_statistics=False`、`sidecars=False`，Compare/Merge/行比较/WHERE 全部开启。
+
+现有 Base/P21 的默认行为保持兼容；P21 是否安装仍遵守其既有 manifest 合同。源码 `run.py` 默认行为不变。新增薄入口 `run_core.py`（拟定）选择 Core，再调用现有 app 启动流程，不复制 MainWindow 或 app。
+
+冻结包不能通过普通 Settings、环境变量或 CLI 开关切换到完整版本。Core 必须在任何 P21 discovery、分析 import 或 UI 创建前确定能力，不能依靠运行后删控件。
+
+### 5.2 导入边界
+
+1. `controllers/__init__.py` 改为无 eager analysis import 的导出方式；Workspace 可独立导入，保留旧导入接口。
+2. MainWindow 中 Builder/AnalysisController 和 P21 具体类型的运行时导入放到获准的组合入口。纯类型引用采用不引发运行时加载的方式。
+3. `codegen`、`codegen.sas` 包初始化避免 eager 导入表格实现，保留现有公开 generator/configuration 导入接口的兼容性，可使用明确名称的 lazy export。
+4. Core 继续使用同一 `codegen/sas/filter_renderer.py`。不复制 renderer，不用字符串替换重写 RE，不扩大 Regex 支持范围。
+5. 分支中的局部 import 仍可能被冻结分析收集；Core spec 必须显式排除移除模块，并用构建分析和真实包 smoke 验证。
+
+同时移除 Core 启动链对 `statistics.calculate_statistics` 的顶层导入；简单统计相关函数仅由完整模式入口加载。不能仅移除右键菜单而继续携带简单统计实现。
+
+### 5.3 行比较与 AnalysisPanel
+
+将行比较页及其显示/清除/定位/复制代码提取成不依赖 Builder 的共享组件，拟放 `ui/row_comparison_panel.py`。完整 AnalysisPanel 组合该组件；Core 只创建行比较 dock，不构造 AnalysisPanel 或 AnalysisController。
+
+核心行比较结果仍由现有 DataStore 计算，保留源 Tab 所有权、排序/过滤后的高亮失效、关闭源 Tab 后清理等行为。避免复制行比较算法。
+
+Core 不创建统计页或 PROC MEANS SettingsDialog；AppSettings 中既有统计字段可以继续读写保留，避免打开 Core 后破坏完整版本设置。
+
+### 5.4 MainWindow 生命周期
+
+逐项核对 `_sync_active_tab`、数据源列表刷新、DatasetTab 信号连接、filter invalidation、reload success/failure、close、延迟 Worker 回调和退出路径。
+
+Builder 专属刷新/信号/drilldown/来源保留仅在完整模式注册；共享生命周期对可选 analysis controller 做显式存在判断。禁止用广泛 `except AttributeError/ImportError` 掩盖遗漏，也不为 Core 创建假的 Builder controller。
+
+Compare/Merge 自己的输入锁、retained directories、延迟删除、结果来源和后台任务不被 Builder 分支一起跳过。Core 启动时不扫描 P21 manifest，即使用户目录附近有旧 sidecar 文件也忽略。
+
+### 5.5 依赖与构建产物
+
+新增独立 `SASDataViewerCore.spec`、`scripts/build_windows_core.ps1`，继续用 onedir。拟定产物：
+
+```text
+dist/SASDataViewer-Core/SASDataViewer.exe
+dist/SASDataViewer-Core-Windows-x64.zip
+```
+
+保持 exe 文件名以兼容既有外部路径配置，目录/ZIP/About 区分 Core。`--workspace`、文件启动和文件关联继续遵守现有合同。
+
+使用独立 Core 构建环境和 `requirements-core.txt` / `requirements-build-core.txt`（拟定）。保留 PySide6、pyreadstat、pandas、regex、XlsxWriter 和 SciPy；Compare 的 SciPy optimize 必须有实际依赖闭包和执行证据。移除 Jinja2、statsmodels 前，用 Core 全部保留功能的 import/执行检查确认没有依赖。
+
+不硬性承诺包大小或固定百分比缩减；记录压缩前后大小、构建依赖版本和 import inventory。不得手工删除 DLL 来达到目标体积。
+
+Core 排除全部 Builder 领域模块、AnalysisController、完整 AnalysisPanel、Builder UI、Listing、Table artifacts、shell assets、SAS/R 表格 templates/generators 和 P21 集成。`codegen.sas.filter_renderer` 与其父包保留。共享 domain 字段或低层工具若仍被核心使用，不为了名称整包删掉。
+
+在现有 generic bundle verifier 增加 Core 专属校验模式；不把 Core verifier 绑定到必须导入 P21 协议的脚本。同时检查目录、ZIP、冻结模块清单/内部归档，不能只看文件夹不存在。
+
+独立 staging/work/dist 路径避免 Base/P21 → Core 的残留。只在 Core 输出成功校验后发布 ZIP；失败不覆盖既有完整包或前一份成功 Core ZIP。
+
+### 5.6 CI 交付
+
+新增手动 `workflow_dispatch` 的 Core 构建 workflow，复用现有 Windows runner/构建约定，产生 Core ZIP、checksum 和验证报告。第一阶段仅交付 Actions artifact，不改变当前 main push 的 Base/P21 自动发布和版本策略。后续是否加入自动 release 属于独立批准事项。
+
+## 6. UI 与 WHERE 保留合同
+
+保留现有主窗口、工具栏、Variables/Folder、DatasetTab、状态栏及紧凑风格。标题/About 标识 `SASDataViewer Core`。Tools 保留 Compare/Merge；行比较从原有选择行入口启动，结果 dock 只包含行比较。移除 Builder/Gallery/Listing/统计/P21 和所有结果专属菜单、右键项、快捷键、信号入口，清理空菜单分隔线。
+
+WHERE 全部保留：
+
+* 编辑、行号、高亮、Ctrl+Enter、Apply、Clear、History、错误位置及详细错误。
+* 已有 Boolean/比较/IN/LIKE/missing/date-time literal/filter AST 语义。
+* UPCASE、LOWCASE、INDEX、FIND、PRXMATCH、STRIP、COMPRESS、SCAN、SUBSTR、COUNTW 等当前已支持函数、nested/omitted arguments。
+* RE / NOT RE、literal PRXMATCH、V1 validator、query deadline、per-match timeout、cancellation 和 SQLite 注册入口。
+* RE 帮助按钮、四 Tab、双语、展开/收起、Copy 和单一 session panel 行为。
+* WHERE 区的 Copy 及 Edit 菜单中的 SAS expression / SAS statement / Viewer WHERE 复制；继续通过 parser/AST/shared renderer。
+* 列过滤、distinct candidates、与手写 WHERE 的组合、过滤 history、dirty/applied state。
+* Viewer、Compare、Merge、导出中的现有过滤规则、effective display encoding，以及现有只读 materialized provenance 机制（若核心路径使用）。
+
+打开 Help 或 Copy 不启动查询；出错保留上一次有效过滤结果。Core 数据缓存未完成、任务运行、取消、失败、空结果和过期回调的现有 UI 状态继续有效。
+
+## 7. 数据、状态与兼容性
+
+Core edition 是构建/启动选择，不写入 Builder config 或改变 DatasetHandle。保留用户 Settings、History 和 Favorites 格式，忽略不适用字段而不清除它们；不迁移或删除旧表格 artifact、sidecar 数据和外部配置文件。
+
+纯净包不提供 Builder artifact 的计算/重放入口。Base/P21 继续读取原合同。Core 和其他版不应解压覆盖到同一目录，发行说明明确使用独立目录。
+
+## 8. 异常和边界
+
+| 情况 | 预期 |
+| --- | --- |
+| Core 不带 Builder/P21 模块启动 | 正常打开，无 ImportError、缺失资源对话框 |
+| 旧设置引用统计/分析状态 | 继续加载通用配置，无空 dock、无强制加载 |
+| 旧 sidecar manifest 出现在旁边 | Core 不发现、不解析、不启动 |
+| 直接调用已移除 UI route | 明确的能力拒绝，无隐式 import；正常界面无该入口 |
+| 缺少必要 reader/regex/SciPy 依赖 | 构建或 smoke 明确失败，不能发布半功能包 |
+| Merge/Compare 后过滤、导出、重载、关闭源 | 保留现有来源锁定、retention 和 cleanup |
+| UNC/中文/空格/只读源目录/无 Python Windows | 使用实际 Core 包验证，不写源数据 |
+| 源码测试与冻结包的模块收集不同 | 冻结归档和真实包测试作为独立门槛 |
+
+## 9. 预计影响文件
+
+* 组合入口：`app.py`、`ui/main_window.py`、`controllers/__init__.py`；拟新增 edition 模块、Core 薄入口。
+* UI 组合：`ui/analysis_panel.py`、拟新增 row comparison 组件；按需调整 `ui/dataset_tab.py` 的简单统计右键入口和信号注册。
+* 导入：`codegen/__init__.py`、`codegen/sas/__init__.py`；renderer 本身无语义改动。
+* 构建：新 Core spec/requirements/build script/workflow；`scripts/verify_windows_bundle.py` 的 Core 校验。
+* 文档：双语 README 增加版本矩阵、独立目录说明，`docs/windows-acceptance.md` 增加 Core 清单；维护本计划、decisions、updates，必要时更新 AGENTS 的发行版说明。
+* 测试：新增 Core edition/import/UI/package tests，复用现有 WHERE、Compare、Merge、Workspace、Reader、Export、Settings 与行比较测试；现有完整版本测试继续保留。
+
+## 10. 测试策略
+
+### 自动化
+
+1. 独立进程从 Core 入口启动，屏蔽 Builder/P21 模块导入；完成窗口构造和关闭，检查 `sys.modules` 无移除模块。不能在已导入完整 MainWindow/Builder 的测试进程中假装隔离成立。
+2. 构造 Core 后所有 Builder/Listing/Gallery/P21/简单统计菜单、右键、快捷键均不可达；真实点击行比较、Compare、Merge 可用。
+3. 对两份小型独立预期的 synthetic 数据：打开/过滤/排序/列过滤、Compare 差异、Merge 行数和值、行比较高亮、过滤失效、导出再读、关闭/reload cleanup。
+4. WHERE/Regex Help 与 Copy 跑现有回归；Core 入口下实际执行字符函数、RE/NOT RE/PRXMATCH，检查 clipboard 是 canonical SAS，错误/取消不覆盖既有结果。
+5. 对 settings/history/favorites 含旧分析字段进行兼容加载；关闭重开并验证不会破坏完整版本信息。
+6. 构建校验故意混入 Builder、template、shell 或 P21 payload 时必须失败；单纯存在保留的 `codegen/sas/filter_renderer` 必须通过。分别检验目录、ZIP、冻结模块清单。
+7. 全部现有 Base/Builder/P21 集成及包装测试继续通过，确认 lazy exports 保留现有公开导入 API 和 generator output。
+
+重点复用 `test_where_filter.py`、`test_filter_transaction.py`、`test_sas_where_functions.py`、`test_regex_help_panel.py`、`test_analysis_and_column_filters.py`、`test_dataset_compare.py`、`test_merge_datasets.py`、`test_ui_smoke.py`、`test_settings.py`、Reader/Export/Workspace tests 和 `test_sidecar_isolation.py` / `test_packaging.py`。Core 新回归文件名在实施时确定。
+
+## 11. 验证方法
+
+每阶段先跑受影响 focused tests；提交前完成项目要求：全 Viewer unittest、sidecar isolation/packaging、Ruff、format、compileall、`git diff --check`。涉及 P21 自身代码时按 AGENTS 补齐 P21 suite。
+
+Windows CI 必须在干净 Core 构建依赖环境生成冻结包，检查内部模块与资源、重开 ZIP、校验 checksum，并用冻结可执行程序运行可自动结束的 Core smoke（作为验证入口，不增加普通用户操作）。缺少依赖或能力不符时返回非零；报告只含版本、功能结果与模块清单，不含源数据内容。
+
+Windows 11 无 Python 用户环境人工确认：双击、文件关联、`--workspace`、SAS7BDAT/XPT、中文路径、encoding、WHERE/函数/Regex、Help、Copy、列过滤、Compare、Merge、行比较、导出、取消/关闭及重新打开。记录 bundle SHA256，自动化/打包/人工结果分别标记。
+
+## 12. 性能和可诊断性
+
+记录同机同 fixture 的现版/Core 冷启动、包大小和基本内存；不以未经测量的缩减比例验收。保持大数据分页与 Worker，不引入启动时全量数据加载。
+
+构建报告列 edition、commit、依赖版本、包/ZIP size、checksum、排除/包含模块及 smoke 结果。异常指出失败阶段和模块/资源路径。日志不记录患者值或内部未脱敏路径。
+
+## 13. 风险与缓解
+
+* 共享包初始化连带引入 Builder：先隔离 package exports，再作 Core imports deny 测试和冻结检查。
+* 简单统计和行比较共用面板：只提取展示组件，保留行比较计算和 Base 行为回归。
+* 错删 SciPy 导致 Compare 路径失败：保留 dependency，执行触发 `linear_sum_assignment` 的非平凡匹配 fixture。
+* 省略 analysis controller 引发 reload/close 回调错误：覆盖完整生命周期与迟到 Worker；保留 Compare/Merge retention。
+* 删除整个 codegen 破坏 Copy：保留 renderer，测试函数/Regex/日期 literal 转换。
+* 旧构建残留或不同 edition 互相覆盖：独立环境、输出路径及发布前完整验证。
+
+## 14. 分阶段实施与提交
+
+1. **Phase 1 — 固定能力与导入隔离**：edition、薄入口、package lazy exports，先证明保留的 renderer/Workspace 不导入 Builder；保留完整公开 API。独立 commit。
+2. **Phase 2 — Core UI 组合与生命周期**：行比较组件共享、Core 无 Builders/P21/简单统计，接通 Compare/Merge/WHERE 和全部 reload/close 路径。独立 commit。
+3. **Phase 3 — Core 打包与校验**：spec、requirements、build script、目录/ZIP/冻结归档校验、真实冻结 smoke。独立 commit。
+4. **Phase 4 — Windows CI、回归与文档**：手动 Core workflow、完整回归、README/验收文档、包证据。独立 commit。
+
+每阶段验收后进入下一阶段。若实际共享依赖无法在这些小范围边界隔离，记录具体 import 链和最小计划修订，不借机重构全部 MainWindow。回退以独立 commit 为单位，不覆盖用户数据或完整版本产物。
+
+## 15. 验收标准
+
+- [ ] Core 无 sidecar、Builder、Listing、Gallery、表格代码生成、简单统计的 UI 入口、模块加载与发行资源。
+- [ ] WHERE 全部既有功能保留，包括函数、Regex、Help、Copy、列过滤、History、超时和取消。
+- [ ] Dataset Compare、Merge、行比较用独立 synthetic 预期验证通过，生命周期正确。
+- [ ] 快速统计已移除，专用设置不出现，旧通用配置仍兼容。
+- [ ] shared SAS renderer 保留，Core 不需要 Jinja2/表格 Generator 来完成 Copy 和帮助显示（以闭包测试证明）。
+- [ ] 新 Core 包与现有 Base/P21 并存，后两者源码、功能、API 和构建回归通过。
+- [ ] Core ZIP/目录/冻结模块检查、checksum 和 packaged smoke 通过。
+- [ ] 全 Viewer、隔离和相关 generator 回归、Ruff、format、compileall、diff check 通过。
+- [ ] Windows 实际 Core 构建通过，手工验收独立记录；未执行时保持 Pending。
+- [ ] 更新了中英文版本说明、能力矩阵、下载包名和验收记录。
+
+## Plan confidence
+
+已直接检查 UI/Controller eager imports、AnalysisPanel 组合、shared filter renderer 的 parent-package 链、现有 spec/requirements/PowerShell/workflow、基础校验和相关回归入口。用户的保留/移除清单已在本次对话确认，没有业务范围阻塞。
+
+实施时仍需证明：冻结依赖闭包、Jinja2/statsmodels 可移除、所有 Core 生命周期回调均已隔离、Windows 包实际体积和无 Python 机器运行结果。它们是实施与验收任务，当前不宣称已完成。

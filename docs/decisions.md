@@ -1114,3 +1114,14 @@ meaning of optional characters, full-value anchors, and a negated character
 set. These are UI and teaching-content corrections, not Regex language changes.
 Native Windows interaction remains for user confirmation.
 
+## Core Viewer edition planning — 2026-12-22
+
+[2026-12-22 gpt-6.1-sol high] Planned a separate Core distribution in
+`docs/plans/core-viewer-edition-plan.md`. The user confirmed retaining Dataset
+Compare, Merge, row comparison, and every existing WHERE capability, while
+removing PROC MEANS (Simple), all Builders, Listing/Gallery, table generators,
+and sidecars. Existing Base/P21 distributions remain available. Core requires
+import and bundle isolation as well as UI composition changes, particularly
+for the shared analysis panel and SAS filter-renderer package initializers.
+This is a plan only; implementation and Windows packaging remain pending.
+
