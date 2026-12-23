@@ -1104,3 +1104,44 @@ non-digit anywhere. `SAA` and `AAAB` are added as anchored repetition negative
 examples. The Syntax negated-set entry distinguishes `^` outside brackets
 from `^` at the first position inside brackets. Regex V1 matching and SAS
 rendering are unchanged. Windows native click confirmation remains pending.
+
+## Follow-up — reviewed teaching examples and visible whitespace — 2026-12-23
+
+[2026-12-23 gpt-6.1-sol high] Implemented the seven review recommendations
+authorized in the conversation. This is the current four-tab follow-up; the
+earlier seven-tab implementation and its completed records remain historical.
+
+- [x] Quote teaching values and escape tab, newline, carriage return, quotes,
+      and literal backslashes at display time; distinguish an empty string
+      (`""`), one ordinary space (`" "`), trailing spaces, and no examples (`—`).
+      The explanation legend follows the active panel language.
+- [x] Explain `$` matching at the end or before a final newline. Include
+      `ALT\n`, `123\n`, and `ABC\n` as selected teaching values and qualify
+      related anchored explanations rather than changing their expressions.
+- [x] Rename the Week example to `Week + digits format`, with separate
+      missing-space and extra-suffix negatives.
+- [x] Rename the unanchored pain example to `Contains text` and explain
+      substring versus word-boundary matching.
+- [x] Show `AB` as selected by `.`, and an empty string/newline as not selected;
+      explain that the entire source need not have only one character.
+- [x] Explain unsigned decimal syntax with `-12.34`, `.5`, and `12.` negatives.
+- [x] Explain that `\Bpain` constrains only the preceding boundary, including
+      `xpainful` as a selected value.
+- [x] Update bilingual UI/content regression coverage and retain the existing
+      matcher-based verification of every selected/not-selected value.
+
+Validation: the two new tests failed before implementation and passed afterward.
+The focused Help suite passes 16 tests; the affected Help/PRX/WHERE/transaction/
+UI/sidecar-isolation/packaging set passes 84 tests. The full Viewer suite ran
+699 tests: 697 passed and 2 skipped. Ruff check, changed-file format check,
+compileall, and `git diff --check` pass. A rendered-label audit round-tripped
+552 value occurrences across both languages without losing whitespace or
+literal escapes, and a local offscreen detail screenshot was visually checked.
+
+All 62 ordered Viewer expression/clipboard payloads are unchanged from the
+pre-update revision. No parser, matcher, SAS renderer, FilterEngine, or WHERE
+execution file changed. Newlines in this note use escaped display notation;
+the catalog retains actual control characters for matching tests.
+
+- [ ] Native Windows visual/DPI acceptance and fresh real-SAS execution were
+      not run for this presentation update; no such acceptance is claimed.

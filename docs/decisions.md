@@ -1186,3 +1186,19 @@ validation gates.
 manual reruns. The Core artifact remains separate and does not create automatic
 release tags.
 
+## Regex Help example review and whitespace display — 2026-12-23
+
+[2026-12-23 gpt-6.1-sol high] The approved review is implemented within Regex
+Help content and presentation. Teaching values use quoted, escaped strings so
+empty values, spaces, trailing spaces, control characters, and literal
+backslashes are distinguishable. Display escaping is applied only while
+building the help labels; source values and expression copy payloads remain
+unchanged. Empty collections use `—`; an actual empty string uses `""`.
+
+The guide now distinguishes substring/word-boundary matching, Week format,
+unsigned decimals, default dot/newline behavior, and the preceding-position
+constraint in `\Bpain`. `$` descriptions acknowledge the existing final-newline
+behavior instead of promising strict end-of-string matching. All 62 ordered
+expression payloads are unchanged. Runtime Regex/SAS logic is outside this
+change. Native Windows appearance and fresh real-SAS execution remain untested.
+

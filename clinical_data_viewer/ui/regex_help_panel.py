@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from functools import lru_cache
 
@@ -487,18 +488,44 @@ class RegexHelpPanel(QDialog):
         explanation = QLabel(detail)
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
+        value_hint = QLabel(
+            '值以双引号显示；"" 是空字符串，" " 是一个空格，— 表示没有示例。'
+            r"\t = Tab，\n = 换行，\r = 回车，\\ = 字面反斜杠。"
+            if self._language == "zh"
+            else 'Values are quoted: "" is empty; " " is one space; — means no examples. '
+            r"\t = tab, \n = newline, \r = carriage return, \\ = literal backslash."
+        )
+        value_hint.setObjectName("regexHelpValueHint")
+        value_hint.setTextFormat(Qt.TextFormat.PlainText)
+        value_hint.setWordWrap(True)
+        layout.addWidget(value_hint)
         columns = QHBoxLayout()
         selected_title = "选中的值" if self._language == "zh" else "Selected values"
         not_selected_title = (
             "未选中的值" if self._language == "zh" else "Not selected values"
         )
-        selected_values = "\n".join(example.selected_values) or "—"
-        not_selected_values = "\n".join(example.not_selected_values) or "—"
+        selected_values = (
+            "\n".join(
+                json.dumps(value, ensure_ascii=False)
+                for value in example.selected_values
+            )
+            or "—"
+        )
+        not_selected_values = (
+            "\n".join(
+                json.dumps(value, ensure_ascii=False)
+                for value in example.not_selected_values
+            )
+            or "—"
+        )
         selected = QLabel(f"✓ {selected_title}\n{selected_values}")
+        selected.setObjectName("regexHelpSelectedValues")
         selected.setStyleSheet("color: #198754; font-weight: 600;")
         not_selected = QLabel(f"✕ {not_selected_title}\n{not_selected_values}")
+        not_selected.setObjectName("regexHelpNotSelectedValues")
         not_selected.setStyleSheet("color: #c0392b; font-weight: 600;")
         for values_label in (selected, not_selected):
+            values_label.setTextFormat(Qt.TextFormat.PlainText)
             values_label.setTextInteractionFlags(
                 Qt.TextInteractionFlag.TextSelectableByMouse
             )

@@ -67,6 +67,7 @@
 - 比较符支持 `=`/`EQ`、`!=`/`^=`/`~=`/`<>`/`NE`、`>`/`GT`、`>=`/`GE`、`<`/`LT`、`<=`/`LE`，以及字符前缀修饰符 `=:` 等。
 - 逻辑与条件支持 `AND`/`&`、`OR`/`|`/`!`、`NOT`/`^`/`~`、`IN`、`NOT IN`、`BETWEEN ... AND ...`、`CONTAINS`/`?`、`LIKE`、`IS NULL`、`IS MISSING`、`MISSING()` 和括号。
 - WHERE 支持 metadata 驱动的 SAS temporal literals，例如 `ADT = '2026-08-03'd`、`ADTM >= '2026-08-03T12:30:00'dt`、`ATM = '12:30:00't`；还支持 `INDEX()`、`FIND()`、`UPCASE()`、`LOWCASE()`，以及 V1 SAS PRX 兼容 profile 的 `RE`/`NOT RE` 和字面量 `PRXMATCH()`。不支持的 PRX 构造会在 Apply 前明确拒绝；Copy SAS WHERE 会输出规范化的 `PRXMATCH`，Copy Viewer WHERE 保留 Viewer 原文。真实 SAS 版本、编码和非 ASCII position 的差异验证仍以独立 validation program 为准。
+- [2026-12-23 gpt-6.1-sol high] WHERE 区域的 `RE` 按钮打开四个标签页的 Regex Help。展开示例后，每个值以带双引号的转义文本显示：`""` 为空字符串、`" "` 为一个空格、`"ALT "` 保留尾部空格，`\t`/`\n`/`\r` 分别表示 Tab/换行/回车，`\\` 表示字面反斜杠；`—` 表示没有示例。说明同时区分子串、单词边界、Week 格式、无符号小数及 `$` 可匹配末尾换行之前的位置。
 - `Ctrl+Enter` 或 Apply 执行；语法/类型/变量错误会指出原因和位置，并保留输入。
 - 成功 WHERE 历史持久化；支持当前数据集/全部数据集、回填、单条删除和清空。列头互动筛选会同步生成可编辑的 SAS-like WHERE，并与手写条件作为一条完整条件保存。
 - CSV 仅导出“当前筛选结果 + 当前显示列”，并保持当前排序；编码为 UTF-8 BOM，后台分批写出。存在手工行高亮时会额外增加 `HIGHLIGHT` 列记录颜色名称，因为 CSV 本身不能保存单元格背景色。

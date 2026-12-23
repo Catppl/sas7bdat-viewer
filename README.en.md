@@ -58,6 +58,8 @@ The interface follows a compact Windows 11 / SAS Studio-style layout: menu bar, 
 
 `View > Apply SAS Date/Time Formats` optionally displays numeric values using each variable's SAS DATE/DATETIME/TIME metadata format; it never changes the raw SQLite value used by WHERE, sorting, comparison, Merge, or analysis. WHERE also accepts metadata-validated SAS literals such as `ADT = '2026-08-03'd`, `ADTM >= '2026-08-03T12:30:00'dt`, and `ATM = '12:30:00't`, plus `INDEX()`, `FIND()`, `UPCASE()`, and `LOWCASE()`. V1 also supports the whitelisted SAS PRX compatibility profile through `RE`/`NOT RE` and literal `PRXMATCH()`; unsupported PRX constructs are rejected before Apply. Copy SAS WHERE emits canonical `PRXMATCH`, while Copy Viewer WHERE preserves Viewer syntax. Real SAS version, encoding, and non-ASCII position claims remain subject to the independent validation program.
 
+[2026-12-23 gpt-6.1-sol high] The WHERE area's `RE` button opens the four-tab Regex Help. Expanded examples display one quoted, escaped value per line: `""` is empty, `" "` is one space, `"ALT "` retains its trailing space, `\t`/`\n`/`\r` represent tab/newline/carriage return, and `\\` represents a literal backslash. `—` means no examples. Explanations distinguish substring matches, word boundaries, the Week format, unsigned decimals, and `$` matching before a final newline.
+
 ![SASDataViewer analysis view](docs/screenshots/SASDataViewer-analysis.png)
 
 ## Mini File Manager workspace integration

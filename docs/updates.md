@@ -1853,3 +1853,21 @@ Core workflow now triggers on `main` pushes alongside Base/P21 and retains
 Base/P21 automatic release/tag flow. The workflow trigger contract test passed;
 the full Viewer suite passed **697 tests with 2 skipped**; Windows package/frozen/
 manual acceptance remains pending until the next run.
+
+## [2026-12-23 gpt-6.1-sol high] Apply Regex Help example review
+
+* Updated the bilingual help catalog for the seven authorized review items:
+  visible whitespace, `$` final-newline behavior, Week format, substring versus
+  word boundaries, dot/newline behavior, unsigned decimals, and `\Bpain`.
+* Help value labels now show quoted, escaped values with a localized legend;
+  `""` differs from no examples (`—`). README usage notes and the existing
+  Regex Help plan record the display convention and validation boundary.
+* Added regression tests that failed before the fix; focused Help: **16 passed**.
+  Affected Help/PRX/WHERE/transaction/UI/isolation/packaging: **84 passed**.
+* Full Viewer suite: **699 run, 697 passed, 2 skipped**. Ruff, changed-file
+  formatting, compileall, and diff whitespace checks passed. All 552 rendered
+  value occurrences across both languages round-tripped without value loss;
+  a local offscreen detail preview was visually checked.
+* Confirmed all **62 ordered expression/copy payloads unchanged**. No Regex
+  runtime implementation changed. Windows appearance and fresh SAS execution
+  were not validated by this update.

@@ -134,7 +134,7 @@ class RegexHelpContentTests(unittest.TestCase):
             if example.expression == "VARIABLE RE '^A{2,4}$'"
         )
         self.assertIn("^ 表示从值的开头开始", repetition.matches_zh)
-        self.assertIn("$ 表示匹配必须延伸到值的结尾", repetition.matches_zh)
+        self.assertIn("末尾换行", repetition.matches_zh)
         self.assertIn("anchors the match at the start", repetition.matches_en)
         self.assertIn("at the end", repetition.matches_en)
         self.assertEqual(
@@ -165,6 +165,27 @@ class RegexHelpContentTests(unittest.TestCase):
             "^[^0-9] means starts with a non-digit character",
             syntax_negated_set.matches_en,
         )
+
+    def test_reviewed_boundary_examples_are_present(self) -> None:
+        from clinical_data_viewer.ui.regex_help_content import TABS
+
+        common = {e.expression: e for e in TABS[1].sections[0].examples}
+        syntax = {e.expression: e for e in TABS[2].sections[0].examples}
+        self.assertEqual(common["VARIABLE RE 'pain'"].purpose_en, "Contains text")
+        week = common[r"VARIABLE RE '^Week \d+$'"]
+        self.assertEqual(week.purpose_en, "Week + digits format")
+        self.assertIn("Week24", week.not_selected_values)
+        self.assertIn("Week 24 Unscheduled", week.not_selected_values)
+        decimal = common[r"VARIABLE RE '^\d+\.\d+$'"]
+        for value in ("-12.34", ".5", "12."):
+            self.assertIn(value, decimal.not_selected_values)
+        dot = syntax["VARIABLE RE '.'"]
+        self.assertIn("AB", dot.selected_values)
+        self.assertIn("\n", dot.not_selected_values)
+        self.assertIn("xpainful", syntax[r"VARIABLE RE '\Bpain'"].selected_values)
+        self.assertIn("ALT\n", common["VARIABLE RE '^ALT$'"].selected_values)
+        self.assertIn("123\n", common[r"VARIABLE RE '^\d+$'"].selected_values)
+        self.assertIn("末尾换行", syntax["VARIABLE RE 'ABC$'"].matches_zh)
 
     def test_quick_start_explains_viewer_sas_semantic_bridge(self) -> None:
         from clinical_data_viewer.ui.regex_help_content import TABS
@@ -350,7 +371,65 @@ class RegexHelpPanelTests(unittest.TestCase):
                 label.text() for label in detail.findChildren(QLabel)
             )
             self.assertNotIn("、", detail_text)
-            self.assertIn("Chest pain\npainful", detail_text)
+            self.assertIn('"Chest pain"\n"painful"', detail_text)
+        finally:
+            panel.close()
+
+    def test_example_values_show_quotes_and_escapes_in_both_languages(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+
+        from clinical_data_viewer.ui.regex_help_content import RegexHelpExample
+        from clinical_data_viewer.ui.regex_help_panel import RegexHelpPanel
+
+        example = RegexHelpExample(
+            "VARIABLE RE '.'",
+            "展示",
+            "Display",
+            "说明",
+            "Explanation",
+            selected_values=(
+                "",
+                " ",
+                "ALT ",
+                "A\tB",
+                "A\nB",
+                "A\rB",
+                r"A\B",
+                r"A\nB",
+                'A"B',
+                "<b>A</b>",
+            ),
+            not_selected_values=(),
+        )
+        expected_lines = (
+            '""',
+            '" "',
+            '"ALT "',
+            r'"A\tB"',
+            r'"A\nB"',
+            r'"A\rB"',
+            r'"A\\B"',
+            r'"A\\nB"',
+            r'"A\"B"',
+            '"<b>A</b>"',
+        )
+        panel = RegexHelpPanel()
+        try:
+            for language in ("en", "zh"):
+                panel.set_language(language)
+                detail = panel._detail_widget(example, "Explanation")
+                selected = detail.findChild(QLabel, "regexHelpSelectedValues")
+                not_selected = detail.findChild(QLabel, "regexHelpNotSelectedValues")
+                self.assertIsNotNone(selected)
+                self.assertIsNotNone(not_selected)
+                self.assertEqual(selected.text().splitlines()[1:], list(expected_lines))
+                self.assertEqual(selected.textFormat(), Qt.TextFormat.PlainText)
+                self.assertEqual(not_selected.text().splitlines()[1:], ["—"])
+                hint = detail.findChild(QLabel, "regexHelpValueHint")
+                self.assertIn(r"\n", hint.text())
+                self.assertEqual(example.selected_values[4], "A\nB")
+                detail.deleteLater()
         finally:
             panel.close()
 
