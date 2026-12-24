@@ -76,6 +76,8 @@ class SasProcMeansGeneratorTests(unittest.TestCase):
             configuration["filter"]["text"] = "THIS TEXT IS NOT RENDERED"
 
             code = SasProcMeansGenerator().generate(configuration)
+            self.assertIn("PROC MEANS Summary Table", code)
+            self.assertNotIn("Reference engine: python_proc_means_v1", code)
             self.assertIn(
                 "libname analysis '" + str(source.source_path.parent) + "';", code
             )
@@ -114,7 +116,7 @@ class SasProcMeansGeneratorTests(unittest.TestCase):
             self.assertNotIn("adlb_decimal_", code)
             self.assertNotIn("__CDE_PM_", code)
             for section in (
-                "/* Prepare source data */",
+                "/* Prepare analysis data */",
                 "/* Statistics for AVAL */",
                 "/* Count distinct subjects for AVAL */",
                 "/* Determine display precision from the current filtered source */",
