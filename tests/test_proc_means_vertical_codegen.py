@@ -316,7 +316,7 @@ class ProcMeansVerticalCodegenTests(unittest.TestCase):
         }
         configuration["variables"]["row_group"] = ["AVISIT"]
         code = SasProcMeansVerticalGenerator().generate(configuration)
-        self.assertIn("PROC MEANS Table Builder (Vertical - Groups as Rows)", code)
+        self.assertIn("PROC MEANS Summary Table (Groups as Rows)", code)
         self.assertIn("class AVISIT TRT01A;", code)
         self.assertIn("create table row0", code)
         self.assertIn("create table out_total_&token. as", code)
