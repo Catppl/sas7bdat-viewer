@@ -30,6 +30,9 @@ class EfficacyCategoricalSasCodegenTests(unittest.TestCase):
     def test_direction_population_test_and_models_are_explicit(self) -> None:
         _directory, configuration = self.fixture()
         code = SasEfficacyCategoricalGenerator().generate(configuration)
+        self.assertIn("Efficacy Categorical Analysis", code)
+        self.assertNotIn("Efficacy Categorical Analysis, JSON v1", code)
+        self.assertIn("/* Calculate population N for the two table headers. */", code)
         self.assertIn(
             "risk_difference = 100 * (treatment_event_n / treatment_n - control_event_n / control_n);",
             code,
