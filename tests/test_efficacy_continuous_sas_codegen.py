@@ -31,6 +31,9 @@ class EfficacyContinuousSasCodegenTests(unittest.TestCase):
     def test_direction_method_and_scope_are_explicit(self) -> None:
         _directory, configuration = self.fixture()
         code = SasEfficacyContinuousGenerator().generate(configuration)
+        self.assertIn("Efficacy Continuous Analysis", code)
+        self.assertNotIn("Efficacy Continuous Table, JSON v1", code)
+        self.assertIn("/* Calculate population N for the two table headers. */", code)
         folded = code.casefold()
         self.assertIn("difference = treatment_mean - control_mean;", code)
         self.assertIn("where Method = 'Satterthwaite';", code)
