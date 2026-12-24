@@ -59,6 +59,8 @@ class BaselineCharacteristicsSasCodegenTests(unittest.TestCase):
     def test_renders_filter_subject_count_and_fixed_continuous_contract(self) -> None:
         code = SasBaselineCharacteristicsGenerator().generate(self.configuration())
         folded = code.casefold()
+        self.assertIn("Baseline Characteristics Table", code)
+        self.assertNotIn("The final shell intentionally has no footnote", code)
         self.assertNotIn("\n\n\n", code)
         self.assertIn("where saffl = 'y'", folded)
         self.assertIn("count(distinct", folded)
