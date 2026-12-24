@@ -59,7 +59,7 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
             folded = code.casefold()
 
             self.assertEqual(configuration["version"], 2)
-            self.assertIn("shift table builder - two-way overall", folded)
+            self.assertIn("shift summary table (two-way overall)", folded)
             self.assertIn("count(distinct usubjid) into :n trimmed", folded)
             self.assertIn("if incfl ne 'y' then delete;", folded)
             self.assertIn("if decfl ne 'y' then delete;", folded)
@@ -117,7 +117,7 @@ class ShiftTableSasCodegenTests(unittest.TestCase):
             self.assertNotIn("create table src as", folded)
             self.assertNotRegex(code, r"\n[ \t]*\n[ \t]*\n")
             self.assertLess(
-                code.index("/* 1. Calculate Population N */"),
+                code.index("/* Calculate Population N */"),
                 code.index("data adlb;"),
             )
             self.assertIn("create table cell_n as", folded)
