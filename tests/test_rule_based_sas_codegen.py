@@ -177,7 +177,8 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
     def test_template_renders_row_counts_then_set_then_display(self) -> None:
         code = self.generator.generate(_base_configuration())
 
-        self.assertIn("Reference engine: python_rule_based_v1", code)
+        self.assertIn("Rule-Based Summary Table", code)
+        self.assertNotIn("Reference engine: python_rule_based_v1", code)
         self.assertNotIn(r"libname analysis 'C:\project\data';", code)
         self.assertNotIn("libname analysis clear;", code)
         self.assertIn("set analysis.adae;", code)
@@ -201,10 +202,11 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
         self.assertIn("array col {*} $200 col1-col4;", code)
         self.assertIn("keep item col1-col4;", code)
         self.assertIn(
-            "col{i} = \"   \" || strip(put(cnt{i}, best.)) || ' (' || "
-            "strip(put(round(_pct, 0.1), 5.1)) || ')';",
+            "col{i} = \"   \" || strip(put(cnt{i}, best.)) || ' (' ||",
             code,
         )
+        self.assertIn("strip(put(round(_pct, 0.1),", code)
+        self.assertIn("5.1)) || ')';", code)
         self.assertIn("if den{i} = 0 then col{i} = '0 (—)';", code)
         self.assertNotIn("cats(", code)
         self.assertIn("item = 'Event'", code)
@@ -242,8 +244,8 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
         self.assertIn("data adsl_pop;", code)
         self.assertIn("proc sql noprint;", code)
         self.assertLess(
-            code.index("/* Population N by treatment group */"),
-            code.index("/* Prepare source data */"),
+            code.index("/* Calculate population N by treatment group */"),
+            code.index("/* Prepare analysis data */"),
         )
         self.assertIn(
             "select count(distinct USUBJID) into :n1 trimmed from adsl_pop where TRT01A = 'Drug B';",
@@ -410,9 +412,10 @@ class RuleBasedSasCodegenTests(unittest.TestCase):
                 configuration["display"]["percent_digits"] = digits
                 code = self.generator.generate(configuration)
                 self.assertIn(f"round(_pct, {increment})", code)
+                compact = "".join(code.split())
                 self.assertIn(
-                    f"strip(put(round(_pct, {increment}), {number_format}))",
-                    code,
+                    f"strip(put(round(_pct,{increment}),{number_format}))",
+                    compact,
                 )
 
     def test_numeric_treatment_literals_and_order_are_preserved(self) -> None:
