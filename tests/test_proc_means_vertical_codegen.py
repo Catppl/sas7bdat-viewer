@@ -46,6 +46,8 @@ class ProcMeansVerticalCodegenTests(unittest.TestCase):
             code = SasProcMeansVerticalGenerator().generate(
                 self._configuration(Path(temporary))
             )
+        self.assertIn("PROC MEANS Summary Table", code)
+        self.assertNotIn("Reference engine: python_proc_means_vertical_v1", code)
         self.assertIn("data adlb;", code)
         self.assertIn("set analysis.adlb;", code)
         self.assertIn("proc means data=adlb", code)
