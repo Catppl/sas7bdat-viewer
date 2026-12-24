@@ -143,7 +143,7 @@ class SasListingGeneratorTests(unittest.TestCase):
     def test_generates_readable_source_filter_sort_and_report(self) -> None:
         generator = SasListingGenerator()
         code = generator.generate(configuration())
-        self.assertIn("/* 1. Prepare source and optional ADSL merge */", code)
+        self.assertIn("/* Prepare source and optional ADSL merge */", code)
         self.assertIn("_listing_row", code)
         self.assertIn("_lst_val3", code)
         self.assertIn("descending _lst_val3", code)
