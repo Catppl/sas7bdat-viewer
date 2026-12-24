@@ -143,7 +143,8 @@ class ChangeFromBaselineSasGeneratorTests(unittest.TestCase):
         self.assertIn("TRT_1_SUBJECT_N = 'Drug A N'", code)
         self.assertIn("TOTAL_N = 'Total n'", code)
         self.assertIn("TOTAL_SUBJECT_N = 'Total N'", code)
-        self.assertIn("Total enabled: yes", code)
+        self.assertIn("Change from Baseline Summary Table", code)
+        self.assertNotIn("Total enabled: yes", code)
         self.assertNotIn("select distinct", code.casefold())
 
     def test_item_labels_are_in_one_source_block_and_decimal_formats_are_rendered(
