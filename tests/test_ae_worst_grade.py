@@ -157,7 +157,11 @@ class AeWorstGradeTests(unittest.TestCase):
                 "rederive_worst_then_distinct_subjects",
             )
             code = SasAeWorstGradeGenerator().generate(configuration)
-            self.assertIn("AE SOC/PT/Worst Grade Table", code)
+            self.assertIn(
+                "AE Summary by System Organ Class, Preferred Term, and Worst Grade",
+                code,
+            )
+            self.assertNotIn("Reference engine: python_ae_soc_pt_worst_grade_v1", code)
             self.assertIn("if AEOUT = 'FATAL' then _grade_rank = 5;", code)
             self.assertIn("create table overall_worst", code)
             self.assertIn("from overall_worst as w, grade_rules as r", code)
