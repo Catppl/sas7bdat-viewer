@@ -227,7 +227,7 @@ class CategoricalSasGeneratorTests(unittest.TestCase):
             "categorical_table.sas.j2", self.generator.environment.list_templates()
         )
         code = self.generator.generate(configuration())
-        self.assertIn("/* Prepare source data */", code)
+        self.assertIn("/* Prepare analysis source */", code)
         self.assertIn("/* Item 1: RACE */", code)
         self.assertIn("data cat_src;", code)
         self.assertIn("create table den_race as", code)
@@ -304,7 +304,7 @@ class CategoricalSasGeneratorTests(unittest.TestCase):
         self.assertIn("if missing(TRT01A) then do;", code)
         self.assertIn("from pop_src", code)
         self.assertIn("when TRT01A = 'Placebo'", code)
-        denominator_section = code.split("Calculate this Item denominator", 1)[1].split(
+        denominator_section = code.split("Calculate item denominator", 1)[1].split(
             "quit;", 1
         )[0]
         self.assertNotIn("RACE", denominator_section)
@@ -312,7 +312,7 @@ class CategoricalSasGeneratorTests(unittest.TestCase):
 
     def test_nonmissing_and_n1_semantics_are_visible(self) -> None:
         nonmissing = self.generator.generate(configuration())
-        denominator_section = nonmissing.split("Calculate this Item denominator", 1)[
+        denominator_section = nonmissing.split("Calculate item denominator", 1)[
             1
         ].split("quit;", 1)[0]
         self.assertIn("and not missing(AVAL)", denominator_section)
@@ -347,7 +347,7 @@ class CategoricalSasGeneratorTests(unittest.TestCase):
         value = configuration(digits=4)
         value["items"][0]["missing_level"]["include"] = True
         code = self.generator.generate(value)
-        numerator_section = code.split("Count every runtime level", 1)[1].split(
+        numerator_section = code.split("Calculate item frequencies", 1)[1].split(
             "quit;", 1
         )[0]
         self.assertNotIn("not missing(RACE)", numerator_section)
