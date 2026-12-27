@@ -8,6 +8,8 @@
 
 [2026-12-28 GPT-6 high] 用户批准按调整后的 16 章目录编写全文。`docs/viewer-user-guide.md` 已覆盖全部章节与附录；WHERE/函数/Regex 的合成示例按当前 parser、validator 与 renderer 核验。Windows 包外观和真实 SAS 执行仍待独立核验。
 
+[2026-12-28 gpt-6-sol unspecified] 后续完善：正文仍位于 `docs/viewer-user-guide.md`，新增可点击目录；Core 的 Help 菜单在应用内打开该指南，并将 Markdown 资源纳入 Core 打包。此前正文路径和 16 章范围不变。
+
 ## 一、指南定位与交付方式
 
 - 读者：使用 Windows 应用浏览、筛选和核对 SDTM/ADaM 数据的 SAS Programmer、QC Programmer 及数据审阅人员。

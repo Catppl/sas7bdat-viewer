@@ -1,20 +1,34 @@
 # SASDataViewer 用户指南
 
-本指南介绍数据浏览、WHERE 与列筛选、Regex、行比较、Dataset Compare、Merge 和导出。示例均为合成数据；请把示例变量名替换为当前数据集中的实际变量名。界面中的英文名称按应用当前标签书写。
+本指南介绍数据浏览、筛选、比较、合并和导出。示例均为合成数据，请把变量名换成当前数据集中的名称。
 
-**数据范围先记住三件事：**WHERE 编辑器中的文字在 Apply 成功前只是草稿；表格和导出使用已应用的视图；Dataset Compare 与 Merge 读取输入数据集的完整缓存，不沿用输入 Tab 的 WHERE。原始 SAS7BDAT/XPT 文件只读，浏览与筛选发生在会话缓存中。
+先记住：WHERE 输入在 Apply 成功前只是草稿；表格和导出使用已应用的筛选；Dataset Compare 与 Merge 读取完整输入数据。原始 SAS7BDAT/XPT 文件不会被修改。
 
-| 章节 | 内容 |
-| --- | --- |
-| 1–3 | 主界面、Workspace、表格和变量 |
-| 4–9 | WHERE 语法、字符函数、Regex、列筛选、状态与 Copy |
-| 10–13 | 行比较、Dataset Compare、Merge、导出 |
-| 14–16 | 设置与临时文件、排错、完整练习 |
-| 附录 A–F | 快捷键、语法速查、Regex 对照、范围矩阵、术语、核验说明 |
+## 目录
 
+1. [主界面与数据集管理](#chapter-1)
+2. [Workspace 与文件浏览](#chapter-2)
+3. [表格浏览、变量与值显示](#chapter-3)
+4. [WHERE 基础：当前实现了哪些语句](#chapter-4)
+5. [WHERE 字符函数](#chapter-5)
+6. [WHERE 中的 Regex](#chapter-6)
+7. [列筛选与交互式条件](#chapter-7)
+8. [组合筛选、历史与结果状态](#chapter-8)
+9. [Copy：将 WHERE 带回 SAS](#chapter-9)
+10. [比较选中的行](#chapter-10)
+11. [Dataset Compare](#chapter-11)
+12. [Merge Datasets](#chapter-12)
+13. [复制、导出与 Metadata](#chapter-13)
+14. [设置、临时文件与只读使用](#chapter-14)
+15. [常见问题与排错](#chapter-15)
+16. [完整操作练习](#chapter-16)
+
+附录：[快捷键](#appendix-a) · [WHERE 速查](#appendix-b) · [Regex 对照](#appendix-c) · [数据范围](#appendix-d) · [术语](#appendix-e) · [核验范围](#appendix-f)
+
+<a id="chapter-1"></a>
 ## 1. 主界面与数据集管理
 
-窗口包含菜单和工具栏、可切换的 Dataset Tabs、Folder Panel、Variables Panel、数据表、底部 WHERE 编辑区及状态栏。`File` 管理文件与导出；`Edit` 管理条件、历史和复制；`View` 控制侧边面板与日期时间显示；`Tools` 提供 Dataset Compare 和 Merge；`Help` 可查看应用信息。当前 Tab 决定表格、WHERE、导出等操作的目标。
+窗口包含菜单和工具栏、可切换的 Dataset Tabs、Folder Panel、Variables Panel、数据表、底部 WHERE 编辑区及状态栏。`File` 管理文件与导出；`Edit` 管理条件、历史和复制；`View` 控制侧边面板与日期时间显示；`Tools` 提供 Dataset Compare 和 Merge；`Help > User Guide…` 打开本指南，左侧目录可直接跳到章节。当前 Tab 决定表格、WHERE、导出等操作的目标。
 
 ### 打开与关闭
 
@@ -30,6 +44,7 @@ Windows 文件路径启动和文件关联取决于安装/解压方式与系统�
 
 Compare/Merge 生成的结果也是独立的临时 Dataset Tab。可在结果中再次浏览、筛选或导出；关闭其 Tab 会释放对应会话资源。结果 Tab 不等于原始文件，Reload 入口的适用范围也不同。
 
+<a id="chapter-2"></a>
 ## 2. Workspace 与文件浏览
 
 Workspace 用于浏览一个文件夹中的数据文件。选 `File > Open Folder as Workspace…` 或按 `Ctrl+Shift+O`，Folder Panel 会显示该目录的 SAS7BDAT/XPT 文件。扫描当前目录，**不递归扫描子目录**；目录树中的其他文件不会自动成为候选数据集。
@@ -40,6 +55,7 @@ Workspace 用于浏览一个文件夹中的数据文件。选 `File > Open Folde
 
 如果从其他程序用 `--workspace` 参数打开，Viewer 会尝试显示对应目录；这只是一个可选入口，使用指南中的所有文件浏览操作也可从 `Open Folder as Workspace…` 完成。
 
+<a id="chapter-3"></a>
 ## 3. 表格浏览、变量与值显示
 
 ### 分页、变量和排序
@@ -56,6 +72,7 @@ Workspace 用于浏览一个文件夹中的数据文件。选 `File > Open Folde
 
 字符列可从表头菜单选择 `Display Encoding`（Automatic、UTF-8、Shift-JIS、Latin-1）。它用于核对读取/显示的字符，部分 Viewer 操作会使用显示编码后的有效值；不能推断所有来源和输出都自动按同一种字符形式处理。出现乱码时先记录原始读取结果、所选编码和实际筛选/导出结果，再判断是否需要切换。显示格式、编码选择与原文件字节是不同层次，切换不会改写原始文件。
 
+<a id="chapter-4"></a>
 ## 4. WHERE 基础：当前实现了哪些语句
 
 WHERE 编辑器接受**一条条件表达式**，也接受一层 `WHERE ...` 或 `WHERE ...;` 包装。不接受多条 SAS 语句。输入后点 `Apply` 或按 `Ctrl+Enter`；成功后表格才变为新结果。`Clear`/`Edit > Clear Filter` 清除已应用条件。无效输入会显示错误，保留编辑器文字供修改；不要仅凭编辑器内容判断当前表格已按新条件过滤。
@@ -111,6 +128,7 @@ ATM = '12:30:00't
 
 如果变量不是匹配的 date/datetime/time 数值列，条件会被拒绝。这里不支持把任意 DATA step、PROC SQL、算术表达式或字符串连接直接粘到 WHERE 框。结果为零行是合法筛选结果；语法或类型错误则应修正条件后重新 Apply。
 
+<a id="chapter-5"></a>
 ## 5. WHERE 字符函数
 
 Viewer 只开放下表中的函数子集。函数名不区分大小写，参数类型和数量由编辑器验证；除 `INDEX`、`FIND`、`PRXMATCH` 的特定直接搜索用法外，函数结果应放进比较、IN、BETWEEN、LIKE 或 CONTAINS 条件。`PRXMATCH` 与 RE 在第 6 章单独介绍。
@@ -139,6 +157,7 @@ Viewer 只开放下表中的函数子集。函数名不区分大小写，参数�
 
 `COMPRESS(AETERM, ' ')` 删除普通空格；`COMPRESS(AETERM,,'kd')` 中第二个参数**有意留空**，`k` 表示保留选中的字符，`d` 选择数字，因此可用 `COMPRESS(VALUE,,'kd') = '123'` 检查某字符值提取出的数字。当前 modifier 子集为 `k` 保留、`d` 数字、`a` ASCII 字母、`s` 空白字符、`i` 忽略字符大小写。不要把第二参数省略和传入 `''` 当成无条件相同；组合效果应按目标值核验。未知/重复 modifier 不会自动忽略。
 
+<a id="chapter-6"></a>
 ## 6. WHERE 中的 Regex
 
 Viewer 的 `RE` / `NOT RE` 是正则匹配的简写；同一 Regex V1 合同也用于 literal `PRXMATCH`。在 WHERE 中写 RE，使用底部 `Copy` 可将它转成 SAS PRXMATCH 表达式复制。`RE` 与 `NOT RE` 都要求左侧为字符变量，pattern 为带引号的 literal；它们不是全部 Python Regex 或全部 SAS PRX 的开放入口。
@@ -183,6 +202,7 @@ WHERE 输入框旁的 `RE` 按钮打开可移动、可调整大小的非模态�
 
 帮助中的 `""` 表示真正空字符串，`" "` 表示一个空格；`\t`、`\n`、`\r` 分别表示制表符、换行和回车，`\\` 表示字面反斜杠。显示为 `—` 表示该行没有示例，不代表空字符串。
 
+<a id="chapter-7"></a>
 ## 7. 列筛选与交互式条件
 
 当数据集缓存完成后，点列名右侧筛选箭头，或从表头右键菜单选择该列的 Filter。弹窗的 `Values` 页适合选择当前出现的值；`Condition` 页适合输入比较、`Between` 或字符 `Contains`。列筛选通过同一 WHERE/查询状态生效，表头标记与底部 filter chip 会提示哪些列已有交互式条件。
@@ -202,6 +222,7 @@ WHERE 输入框旁的 `RE` 按钮打开可移动、可调整大小的非模态�
 
 在弹窗中点 `Clear Column Filter` 只移除该列条件；底部相应 `变量 ×` chip 也可清除该列。`Clear`/`Clear Filter` 则清除当前 Tab 的整体筛选。取消弹窗不会改动已应用结果。手写 WHERE 与列筛选最终会作为组合条件显示在编辑器中；手动改写这段组合文字再 Apply，可能把原来的列筛选状态转换成单纯手写条件，表头标记也会相应变化。需要保留列筛选控件状态时，优先在弹窗中调整。
 
+<a id="chapter-8"></a>
 ## 8. 组合筛选、历史与结果状态
 
 **先分清对象再操作：**
@@ -228,6 +249,7 @@ SAFFL = 'Y' AND PARAMCD IN ('ALT', 'AST') AND AETERM RE '(?i)pain'
 
 遇到零行结果，先检查条件是否确实已 Apply、行数是否变为 0，再逐项删减条件定位原因。遇到语法错误或 Regex 超时，编辑器草稿可修正；不要把尚在表格中的旧结果当成失败条件的结果。缓存未完成时等待状态栏不再显示 `Rows cached`，再做需要完整缓存的操作。
 
+<a id="chapter-9"></a>
 ## 9. Copy：将 WHERE 带回 SAS
 
 底部 `Apply` 后的 `Copy` 读取**当前编辑器文字**，验证后复制 SAS WHERE **表达式**。它不会 Apply，也不会启动查询。因此可在不改变表格的情况下检查和复制一个合法草稿；粘贴前仍应确认草稿是否与你想复现的已应用范围一致。
@@ -243,12 +265,14 @@ SAFFL = 'Y' AND PARAMCD IN ('ALT', 'AST') AND AETERM RE '(?i)pain'
 
 无效草稿会提示错误，空筛选没有可复制的 SAS 条件；只读的 materialized WHERE 描述不能当作可再次执行的条件复制。复制仅写系统剪贴板，不会替你在 SAS 中运行。复制后的代码也必须用于具有相同变量、类型、数据版本与合适 session encoding 的 SAS 数据集。
 
+<a id="chapter-10"></a>
 ## 10. 比较选中的行
 
 行比较适合在**同一个当前结果**中检查少量观察值。按住 `Ctrl` 选择两行或多行的行号，再从表格右键菜单执行 `Compare Selected Rows`。比较面板列出有差异的变量，可点击变量定位到表中对应列；不同单元格会高亮，可复制需要的内容。它不会修改原记录。
 
 如果 WHERE 改变、Reload 或排序，先前按屏幕行位置保存的高亮可能被清除，以免错误地标在另一行。比较面板内容与来源 Tab 相关；必要时重新选择记录再比较。`Clear Row Comparison` 清除当前行比较显示。要核对两个独立数据集、重复键和无法配对的记录，用第 11 章的 Dataset Compare。
 
+<a id="chapter-11"></a>
 ## 11. Dataset Compare
 
 选 `Tools > Compare Datasets`，在面板选 `Main Dataset` 和 `QC Dataset`；也可点各侧 `Browse…` 打开文件。两侧都要完成缓存。**输入 Tab 已有的 WHERE、排序和隐藏列不会限制 Compare 的输入范围**；需要仅比较某一人群时，应先准备实际只有该人群的数据源，而不是依赖输入 Tab 的显示筛选。
@@ -269,6 +293,7 @@ SAFFL = 'Y' AND PARAMCD IN ('ALT', 'AST') AND AETERM RE '(?i)pain'
 
 对 Compare Result 自己使用 WHERE、列筛选、排序和导出，只过滤**现有比较结果**，不会重新计算配对。关闭或 Reload 来源 Tab、关闭结果 Tab 时要留意任务与临时结果生命周期。这里的 Compare 有自己的配对算法，不是对 SAS `PROC COMPARE` 全功能等价的承诺。
 
+<a id="chapter-12"></a>
 ## 12. Merge Datasets
 
 从 `Tools > Merge Datasets` 选 `Left Dataset`、`Right Dataset`，勾选至少一个双方共有且类型兼容的 `BY Variables`，选择 `Join Type` 后点 `Run Merge`。两侧要完成缓存。Merge 同样读取完整输入缓存；输入 Tab 的 WHERE/排序/可见列不会改变合并范围。缺失的 BY key 不互相匹配，字符空值与数值缺失应在合并前核查。
@@ -284,6 +309,7 @@ SAFFL = 'Y' AND PARAMCD IN ('ALT', 'AST') AND AETERM RE '(?i)pain'
 
 `Sort by` 可选结果变量、ASC/DESC，添加后可移动顺序或移除；它控制输出顺序，不决定匹配资格。左右同名非 BY 变量会有重名处理（例如右侧后缀）；结果的 `_MERGE_STATUS` 与来源行标识帮助核对 `MATCHED`、`LEFT_ONLY`、`RIGHT_ONLY`。Merge Result 可继续做 WHERE、列筛选、排序、复制、导出，亦可作为后续 Merge 输入。关闭来源或结果 Tab 时注意临时目录与正在运行的任务。此 Join 是按当前实现的关系型匹配行为，不要把重复键结果直接等同于 SAS DATA step 的 `MERGE ... BY`。
 
+<a id="chapter-13"></a>
 ## 13. 复制、导出与 Metadata
 
 表格中的 Copy 复制所选单元格/行的**数据值**，与第 9 章的 WHERE Copy 不同。导出读取当前 Tab **已应用**的筛选、可见列和排序；编辑器里尚未 Apply 的文字不会改变导出范围。导出前先核对状态栏行数、表头可见列和排序方向。
@@ -296,6 +322,7 @@ SAFFL = 'Y' AND PARAMCD IN ('ALT', 'AST') AND AETERM RE '(?i)pain'
 
 `File > Export Metadata` 只输出当前数据集的 metadata 工作表，不输出当前数据记录。Folder Panel 的 `Export Workspace Metadata…` 面向当前 Workspace 快照中的文件，逐个读取 metadata 并写入工作簿；它与当前 Dataset Tab 的筛选/排序无关。Workspace 中单个文件读取失败时，导出结果会报告对应文件的失败信息；导出后应检查完成提示和工作簿内容。
 
+<a id="chapter-14"></a>
 ## 14. 设置、临时文件与只读使用
 
 Viewer 的通用显示设置和部分界面状态保存在当前用户目录。Windows 上应用数据目录是 `%LOCALAPPDATA%\ClinicalDataViewer`：`settings.json` 保存设置，`filter_history.sqlite` 保存筛选历史，`workspace_favorites.sqlite` 保存 Workspace 收藏；会话临时目录在其中的 `temp` 下。Filter History 保存源路径、文件名、条件文本和时间，收藏保存目录引用。不要把收藏或 History 当成完整的会话备份，也不要假定未导出的 Compare/Merge 结果会跨重启保留。
@@ -304,6 +331,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 
 `Apply SAS Date/Time Formats` 是显示选项；Regex Help 的语言、Tab、位置和展开状态是本次应用会话内状态，不是重启后自动恢复的设置。
 
+<a id="chapter-15"></a>
 ## 15. 常见问题与排错
 
 | 现象 | 先检查什么 |
@@ -322,6 +350,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 
 提交问题时请提供应用版本（`Help > About`）、操作步骤、完整错误文本、数据文件类型、脱敏的最小合成示例及相关截图。不要上传含真实受试者标识的原文件或未脱敏导出。
 
+<a id="chapter-16"></a>
 ## 16. 完整操作练习
 
 以下是**彼此独立的合成练习**；示例行只用于解释预期结果，不是应用自带文件。每次练习前确认打开的是对应数据集，结束后用 Clear 或关闭练习 Tab 恢复状态。
@@ -346,6 +375,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 
 使用第 12 章的 S01/S02 与 S02/S03 两侧数据，BY 选择 `USUBJID`，分别运行 Inner 和 Full Join。Inner 预期只有 S02；Full 预期为 S01、S02、S03。再在 Full 结果上筛选 `_MERGE_STATUS`，这只过滤结果 Tab，不会重新合并输入。完成后关闭临时结果 Tab。
 
+<a id="appendix-a"></a>
 ## 附录 A：菜单与快捷键速查
 
 | 操作 | 入口 |
@@ -359,8 +389,10 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 | 查找/下一条/上一条 | `Ctrl+F`、`F3`、`Shift+F3` |
 | 定位当前结果行 | `Ctrl+G` |
 | Regex Help | WHERE 旁 `RE` |
+| 用户指南 | `Help > User Guide…` |
 | Dataset Compare / Merge | `Tools > Compare Datasets` / `Tools > Merge Datasets` |
 
+<a id="appendix-b"></a>
 ## 附录 B：WHERE 速查
 
 | 类别 | 已实现写法 |
@@ -376,6 +408,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 
 函数返回类型：`INDEX`、`FIND`、`COUNTW`、`PRXMATCH` 为 numeric；其余列出的函数为 character。`MISSING(variable)` 是独立谓词，不是可任意嵌套调用的字符函数。比较时字符 literal 用引号，numeric literal 不加引号。遇到未知函数或动态 PRX pattern，应以当前验证器错误为准。
 
+<a id="appendix-c"></a>
 ## 附录 C：Regex Viewer/SAS 对照
 
 | 用途 | Viewer RE | SAS PRXMATCH |
@@ -387,6 +420,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 
 复制时使用代码中的裸 `|`，不要把 Markdown 表格排版所需的转义反斜杠当作 Regex 内容。对复杂 pattern，优先在 Help 面板查看独立的选中/未选中示例，再在自己的数据集中小范围验证。
 
+<a id="appendix-d"></a>
 ## 附录 D：各操作的数据范围
 
 | 操作 | 使用哪一层数据 |
@@ -399,6 +433,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 | Compare/Merge 结果中的 WHERE | 仅筛选已生成结果，不重新执行配对或合并。 |
 | Workspace 搜索/Metadata | Workspace 文件列表或文件 metadata，不受 Dataset Tab WHERE 影响。 |
 
+<a id="appendix-e"></a>
 ## 附录 E：术语
 
 | 术语 | 读法 |
@@ -411,6 +446,7 @@ Viewer 的通用显示设置和部分界面状态保存在当前用户目录。W
 | Missing / 缺失 | 按变量类型、读取后的值及当前谓词实现判断；不要只看显示空白。 |
 | Effective display encoding / 显示编码 | 对字符列进行当前会话中的显示解释，不改写源文件。 |
 
+<a id="appendix-f"></a>
 ## 附录 F：版本与核验范围
 
 本指南依据当前仓库的菜单、Parser、FilterEngine、函数 Registry、Regex Help、列筛选、比较、合并、导出实现与相关自动化测试整理。正文示例使用合成数据，实际命中行仍取决于用户的数据、变量类型、SAS Format 和编码。文中的 SAS PRXMATCH 是复制输出的语义对照；Viewer 不负责执行 SAS 程序。

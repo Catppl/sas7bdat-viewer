@@ -63,6 +63,7 @@ a = Analysis(
     binaries=pyreadstat_binaries + pandas_binaries + xlsxwriter_binaries + regex_binaries,
     datas=pyreadstat_datas + pandas_datas + xlsxwriter_datas + regex_datas + [
         ("assets/SASDataViewer.ico", "assets"),
+        ("docs/viewer-user-guide.md", "docs"),
     ],
     hiddenimports=(
         pyreadstat_hiddenimports

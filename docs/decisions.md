@@ -1216,3 +1216,5 @@ change. Native Windows appearance and fresh real-SAS execution remain untested.
 
 [2026-12-28 GPT-6 high] User approved writing the full SASDataViewer guide from the 16-chapter outline. The new `docs/viewer-user-guide.md` follows the current Viewer menus and source behavior, with WHERE, functions, Regex, column filtering, draft/applied state and SAS Copy as the main teaching sections. Compare and Merge input scope is documented separately from result filtering. The guide uses synthetic examples and explicitly leaves Windows package appearance and new real-SAS execution unclaimed. This decision affects documentation only; no application behavior or test contract changed.
 
+[2026-12-28 gpt-6-sol unspecified] The user clarified that “help” means the application's Help menu. Keep the guide at `docs/viewer-user-guide.md`, add an in-app Core Help menu reader with chapter navigation, and bundle that Markdown in the Core package. The guide remains scoped to available Viewer functions. The Base menu and Viewer execution contracts are unchanged.
+

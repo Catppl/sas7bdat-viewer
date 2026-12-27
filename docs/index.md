@@ -349,6 +349,7 @@
 - [clinical_data_viewer/workspace_metadata_exporter.py](../clinical_data_viewer/workspace_metadata_exporter.py) — Workspace metadata 汇总导出。
 ### clinical_data_viewer/xpt_reader.py
 - [clinical_data_viewer/xpt_reader.py](../clinical_data_viewer/xpt_reader.py) — SAS XPT reader 适配。
+- [clinical_data_viewer/ui/user_guide_dialog.py](../clinical_data_viewer/ui/user_guide_dialog.py) — Core Help 菜单中的用户指南阅读窗口与章节跳转。
 
 ## 项目文档与验证资源：docs
 - [docs/viewer-user-guide.md](../docs/viewer-user-guide.md) — SASDataViewer 用户指南全文；详细说明浏览、WHERE/函数/Regex、列筛选、比较、合并与导出。

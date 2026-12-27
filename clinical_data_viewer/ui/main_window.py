@@ -61,6 +61,7 @@ from .dataset_tab import DatasetTab
 from .history_dialog import HistoryDialog
 from .regex_help_panel import RegexHelpPanel
 from .row_comparison_panel import RowComparisonPanel
+from .user_guide_dialog import UserGuideDialog
 from .variables_panel import VariablesPanel
 from .workspace_panel import WorkspacePanel
 
@@ -561,6 +562,9 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.merge_datasets_action)
 
         help_menu = self.menuBar().addMenu("&Help")
+        self.user_guide_action = QAction("User Guide…", self)
+        self.user_guide_action.triggered.connect(self.show_user_guide)
+        help_menu.addAction(self.user_guide_action)
         about = QAction("About SASDataViewer Core", self)
         about.triggered.connect(
             lambda: QMessageBox.about(
@@ -570,6 +574,15 @@ class MainWindow(QMainWindow):
             )
         )
         help_menu.addAction(about)
+
+    def show_user_guide(self) -> None:
+        dialog = getattr(self, "_user_guide_dialog", None)
+        if dialog is None:
+            dialog = UserGuideDialog(self)
+            self._user_guide_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _create_toolbar(self) -> None:
         toolbar = QToolBar("Main")

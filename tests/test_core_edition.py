@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, QUrl
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication
 
@@ -92,6 +92,23 @@ class CoreEditionTests(unittest.TestCase):
                     self.assertNotIn(removed, actions)
                 self.assertIn("Compare Datasets", actions)
                 self.assertIn("Merge Datasets", actions)
+                self.assertIn("User Guide…", actions)
+                window.user_guide_action.trigger()
+                guide = window._user_guide_dialog
+                self.assertTrue(guide.isVisible())
+                self.assertEqual(guide.contents.count(), 22)
+                guide.contents.setCurrentRow(5)
+                self.assertEqual(
+                    guide.contents.currentItem().text(), "6. WHERE 中的 Regex"
+                )
+                self.assertGreater(guide.reader.textCursor().position(), 0)
+                guide.reader.anchorClicked.emit(QUrl("#appendix-c"))
+                self.assertEqual(
+                    guide.contents.currentItem().text(), "附录 C：Regex Viewer/SAS 对照"
+                )
+                guide.close()
+                window.user_guide_action.trigger()
+                self.assertIs(window._user_guide_dialog, guide)
             finally:
                 window.close()
                 self.application.processEvents()

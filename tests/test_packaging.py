@@ -118,6 +118,8 @@ class PackagingConfigurationTests(unittest.TestCase):
         )
         self.assertIn('["run_core.py"]', spec)
         self.assertIn('name="SASDataViewer-Core"', spec)
+        self.assertIn('("docs/viewer-user-guide.md", "docs")', spec)
+        self.assertTrue((self.root / "docs/viewer-user-guide.md").is_file())
         self.assertIn("clinical_data_viewer.codegen.sas.generator", spec)
         self.assertIn('"jinja2"', spec)
         self.assertIn('"statsmodels"', spec)
