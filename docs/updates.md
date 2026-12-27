@@ -1871,3 +1871,19 @@ manual acceptance remains pending until the next run.
 * Confirmed all **62 ordered expression/copy payloads unchanged**. No Regex
   runtime implementation changed. Windows appearance and fresh SAS execution
   were not validated by this update.
+
+## [2026-12-27 gpt-6.1-sol high] Plan Core user guide structure
+
+* Planning only: created `docs/plans/core-viewer-user-guide-outline.md` with 18 chapters, appendices, source/test coverage and later writing acceptance criteria; registered it in `docs/index.md`.
+* Based the outline on Core capabilities, menus, packaging exclusions, shared Viewer code and tests. WHERE/filtering receive dedicated chapters; Regex is a separate chapter as requested.
+* The guide body and screenshots remain unwritten pending user approval. No production code or tests changed. Documentation links and whitespace are checked for this task; Windows manual behavior is not newly validated.
+
+[2026-12-27 gpt-6.1-sol high] Refined the outline with the implemented WHERE syntax/alias inventory and function signatures, types, omitted arguments and modifier boundaries, checked against where_parser.py, filter_engine.py and sas_where_functions.py. This is documentation planning only; no production or test changes, and no guide-body implementation.
+
+[2026-12-27 gpt-6.1-sol high] Corrected the outline to Core-only user operations: removed the other-edition comparison and non-Core feature list, and tightened the acceptance criterion accordingly. No application or test changes; the guide body remains unwritten.
+
+[2026-12-27 gpt-6.1-sol high] Renamed the outline to `docs/plans/viewer-user-guide-outline.md` and updated its index entry. The title, chapter wording and planned body path now use SASDataViewer without edition branding; the agreed feature scope is unchanged. Earlier path references above are historical. Guide prose remains pending approval.
+
+[2026-12-28 GPT-6 high] Planning only: removed the first two proposed guide chapters and renumbered the remaining outline to 16 chapters, including chapter references and writing order. WHERE, column filtering, Regex and function coverage remain planned. No production code, tests or guide body changed; approval remains pending.
+
+[2026-12-28 GPT-6 high] Wrote the full 16-chapter SASDataViewer user guide and appendices at `docs/viewer-user-guide.md`; registered it in `docs/index.md` and updated the outline's completion status. WHERE syntax/functions, Regex V1, column filters, Copy sources, Compare/Merge scope, export and troubleshooting are documented from current source. Verified 61 distinct inline WHERE examples with parser/compiler, 9 Regex teaching pairs with the V1 matcher, and 4 Viewer/SAS expression pairs with the SAS renderer. Existing focused Viewer tests: 127 passed; package/feature-boundary tests: 19 passed. No production code or tests changed. Windows package/manual appearance and fresh real-SAS execution were not run.

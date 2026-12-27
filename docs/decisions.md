@@ -1202,3 +1202,17 @@ behavior instead of promising strict end-of-string matching. All 62 ordered
 expression payloads are unchanged. Runtime Regex/SAS logic is outside this
 change. Native Windows appearance and fresh real-SAS execution remain untested.
 
+## Core user guide outline — 2026-12-27
+
+[2026-12-27 gpt-6.1-sol high] Plan only; not implemented. The Core user guide will use a task-based Chinese structure with actual English UI labels. WHERE and filtering are the primary teaching areas; Regex in WHERE receives its own chapter, separate from basic WHERE, character functions and column filters. The outline is recorded in `docs/plans/core-viewer-user-guide-outline.md` for user approval before prose or screenshots are authored. Feature claims must follow current Core capabilities and source behavior; Compare/Merge input scope, applied filters versus editor drafts, and the retained SAS WHERE Copy renderer require explicit coverage. No application, parser, runtime, test or packaging behavior changes in this documentation task.
+
+[2026-12-27 gpt-6.1-sol high] Outline refinement only: WHERE documentation must inventory the actual parser/compiler syntax and all ten registered functions, plus the special MISSING predicate, then teach usage and restrictions for each. Added a source-derived coverage baseline rather than relying on a generic SAS tutorial. Regex remains a separate chapter. Guide prose remains subject to outline approval.
+
+[2026-12-27 gpt-6.1-sol high] Scope correction: the user guide outline now covers only usable Core features. Removed the other-edition comparison and non-Core feature list from the outline. Earlier references to documenting edition boundaries do not authorize those sections in this guide. Prose remains pending outline approval.
+
+[2026-12-27 gpt-6.1-sol high] Naming refinement: use “SASDataViewer User Guide” throughout user-facing documentation without edition branding. The agreed feature scope is unchanged. The current outline is now `docs/plans/viewer-user-guide-outline.md`, superseding the outline path named in the earlier entries; the planned body is `docs/viewer-user-guide.md`.
+
+[2026-12-28 GPT-6 high] Outline refinement only: remove the introductory “认识 SASDataViewer” and “十分钟快速上手” chapters at the user's request. The remaining 16 chapters are renumbered, with WHERE, filtering and standalone Regex coverage unchanged. Guide prose and screenshots remain pending outline approval; no application or test behavior changes.
+
+[2026-12-28 GPT-6 high] User approved writing the full SASDataViewer guide from the 16-chapter outline. The new `docs/viewer-user-guide.md` follows the current Viewer menus and source behavior, with WHERE, functions, Regex, column filtering, draft/applied state and SAS Copy as the main teaching sections. Compare and Merge input scope is documented separately from result filtering. The guide uses synthetic examples and explicitly leaves Windows package appearance and new real-SAS execution unclaimed. This decision affects documentation only; no application behavior or test contract changed.
+

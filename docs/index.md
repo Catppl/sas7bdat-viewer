@@ -351,6 +351,8 @@
 - [clinical_data_viewer/xpt_reader.py](../clinical_data_viewer/xpt_reader.py) — SAS XPT reader 适配。
 
 ## 项目文档与验证资源：docs
+- [docs/viewer-user-guide.md](../docs/viewer-user-guide.md) — SASDataViewer 用户指南全文；详细说明浏览、WHERE/函数/Regex、列筛选、比较、合并与导出。
+- [docs/plans/viewer-user-guide-outline.md](../docs/plans/viewer-user-guide-outline.md) — SASDataViewer 用户指南已批准的 16 章目录与核验基线；WHERE、筛选和 Regex 独立章节为重点。
 - [docs/decisions.md](../docs/decisions.md) — 跨任务架构决策、合同冻结和重要取舍记录。
 - [docs/index.md](../docs/index.md) — 本文件：项目全量目录索引和文件职责导航。
 - [docs/standards/clinical-sas-coding-style.md](../docs/standards/clinical-sas-coding-style.md) — 所有 Table Builder 生成 SAS 代码统一遵循的 Clinical SAS Coding Style Guide V1.0。
