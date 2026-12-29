@@ -22,12 +22,12 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn('collect_all("pandas")', spec)
         self.assertIn('collect_all("regex")', spec)
 
-    def test_windows_build_script_is_base_p21_only(self) -> None:
+    def test_windows_build_script_is_standard_p21_only(self) -> None:
         script = (self.root / "scripts" / "build_windows.ps1").read_text(
             encoding="utf-8"
         )
         self.assertIn("dist\\SASDataViewer\\SASDataViewer.exe", script)
-        self.assertIn("SASDataViewer-Windows-x64.zip", script)
+        self.assertIn("SASDataViewer-Standard-Windows-x64.zip", script)
         self.assertIn("SASDataViewer-P21-Windows-x64.zip", script)
         self.assertNotIn("IncludeCdisc", script)
         self.assertNotIn("build_windows_cdisc.ps1", script)
@@ -36,14 +36,14 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertIn("Compress-Archive", script)
         self.assertIn("ZIP SHA256", script)
 
-    def test_all_editions_wrapper_builds_base_p21_and_optional_etfl(self) -> None:
+    def test_all_editions_wrapper_builds_standard_p21_and_optional_etfl(self) -> None:
         script = (self.root / "scripts" / "build_windows_all.ps1").read_text(
             encoding="utf-8"
         )
         self.assertIn('"build_windows.ps1"', script)
         self.assertIn("IncludeP21 = $true", script)
         for archive_name in (
-            "SASDataViewer-Windows-x64.zip",
+            "SASDataViewer-Standard-Windows-x64.zip",
             "SASDataViewer-P21-Windows-x64.zip",
             "SASDataViewer-ETFL-ValidationData.zip",
         ):
@@ -77,9 +77,9 @@ class PackagingConfigurationTests(unittest.TestCase):
         workflow = (self.root / ".github/workflows/windows-build.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("Build Base and P21 Windows packages", workflow)
+        self.assertIn("Build Standard and P21 Windows packages", workflow)
         self.assertIn("scripts\\verify_windows_bundle.py", workflow)
-        self.assertIn("dist\\SASDataViewer-Windows-x64.zip", workflow)
+        self.assertIn("dist\\SASDataViewer-Standard-Windows-x64.zip", workflow)
         self.assertIn("dist\\SASDataViewer-P21-Windows-x64.zip", workflow)
         self.assertIn("Upload ETFL validation artifact", workflow)
         self.assertNotIn("SASDataViewer-CDISC-Windows-x64.zip", workflow)
@@ -117,7 +117,7 @@ class PackagingConfigurationTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn('["run_core.py"]', spec)
-        self.assertIn('name="SASDataViewer-Core"', spec)
+        self.assertIn('name="SASDataViewer-Base"', spec)
         self.assertIn('("docs/viewer-user-guide.md", "docs")', spec)
         self.assertTrue((self.root / "docs/viewer-user-guide.md").is_file())
         self.assertIn("clinical_data_viewer.codegen.sas.generator", spec)
@@ -126,18 +126,25 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertNotIn("Jinja2", requirements)
         self.assertNotIn("statsmodels", requirements)
         self.assertIn(".venv-core", build_script)
-        self.assertIn("SASDataViewer-Core-Windows-x64.zip", build_script)
+        self.assertIn("SASDataViewer-Base-Windows-x64.zip", build_script)
         self.assertIn("--edition core", build_script)
 
-    def test_core_workflow_matches_base_push_trigger_and_keeps_manual_dispatch(
+    def test_core_workflow_is_manual_and_main_release_builds_base(
         self,
     ) -> None:
         workflow = (self.root / ".github/workflows/core-build.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("  push:\n    branches:\n      - main", workflow)
+        self.assertNotIn("  push:\n    branches:\n      - main", workflow)
         self.assertIn("  workflow_dispatch:", workflow)
-        self.assertIn("name: Windows Core Package", workflow)
+        self.assertIn("name: Windows Base Package", workflow)
+        release_workflow = (
+            self.root / ".github/workflows/windows-build.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("build-core:", release_workflow)
+        self.assertIn("needs: [build-windows, build-core]", release_workflow)
+        self.assertIn("base-release-assets-${{ github.run_id }}", release_workflow)
+        self.assertIn("SASDataViewer-Base-Windows-x64.zip", release_workflow)
 
     def test_core_verifier_rejects_denied_directory_and_zip_resources(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -152,7 +159,7 @@ class PackagingConfigurationTests(unittest.TestCase):
             archive = root / "bundle.zip"
             with zipfile.ZipFile(archive, "w") as output:
                 output.writestr(
-                    "SASDataViewer-Core/_internal/clinical_data_viewer/assets/shells/x",
+                    "SASDataViewer-Base/_internal/clinical_data_viewer/assets/shells/x",
                     "x",
                 )
             with self.assertRaisesRegex(ValueError, "Core-denied"):

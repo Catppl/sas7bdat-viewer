@@ -107,5 +107,5 @@ bundle = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name="SASDataViewer-Core",
+    name="SASDataViewer-Base",
 )

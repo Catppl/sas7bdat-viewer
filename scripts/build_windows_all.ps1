@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepositoryRoot
 
-# Build the two supported Viewer editions from the shared Base/P21 pipeline.
+# Build the two supported Viewer editions from the shared Standard/P21 pipeline.
 $BuildArguments = @{ IncludeP21 = $true }
 if ($RecreateVenv) {
     $BuildArguments["RecreateVenv"] = $true
@@ -19,7 +19,7 @@ $VenvPython = (Resolve-Path ".venv\Scripts\python.exe").Path
 $ResidueVerifier = (Resolve-Path "scripts\verify_windows_bundle.py").Path
 
 $Archives = @(
-    "SASDataViewer-Windows-x64.zip",
+    "SASDataViewer-Standard-Windows-x64.zip",
     "SASDataViewer-P21-Windows-x64.zip"
 )
 foreach ($ArchiveName in $Archives) {
@@ -60,4 +60,4 @@ if ($IncludeValidationData) {
     Write-Host "ETFL ZIP SHA256:     $ValidationHash"
 }
 
-Write-Host "Viewer Windows packages are ready: Base and P21-only."
+Write-Host "Viewer Windows packages are ready: Standard and P21-only."

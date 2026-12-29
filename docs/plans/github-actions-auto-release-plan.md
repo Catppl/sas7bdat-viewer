@@ -207,3 +207,14 @@ SHA256SUMS.txt
 自动触发方式：每次 `main` 成功 push 后按同一版本规则创建新的 Pre-release。用户不需要打开 Actions 页面或填写版本号。正式版本提升仍保留人工操作。
 
 上述决策已确认并进入实施；正式版本提升仍保留人工操作，自动候选版本不提供单独的手动发布入口。
+
+## Release artifact naming and scope refinement — 2026-12-29
+
+[2026-12-29 gpt-6-sol unspecified] The current release workflow no longer uses
+the historical four-package terminology recorded above. The user-facing
+artifacts are Standard (`SASDataViewer-Standard-Windows-x64.zip`), P21
+(`SASDataViewer-P21-Windows-x64.zip`), and standalone Base
+(`SASDataViewer-Base-Windows-x64.zip`). The main workflow builds and publishes
+all three; the independent Base workflow is manual-only. Earlier artifact names
+and four-package acceptance wording remain historical records and are not the
+current release contract.

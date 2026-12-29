@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Base and P21 Windows packages
+    name: Build Standard and P21 Windows packages
     runs-on: windows-latest
     timeout-minutes: 90
     outputs:
@@ -57,7 +57,7 @@ jobs:
           python-version: "3.12"
           architecture: x64
 
-      - name: Build Base and P21 packages
+      - name: Build Standard and P21 packages
         shell: pwsh
         run: .\scripts\build_windows_all.ps1 -IncludeValidationData
 
@@ -65,7 +65,7 @@ jobs:
         shell: pwsh
         run: |
           $packageNames = @(
-            "SASDataViewer-Windows-x64.zip",
+            "SASDataViewer-Standard-Windows-x64.zip",
             "SASDataViewer-P21-Windows-x64.zip"
           )
           $lines = $packageNames | ForEach-Object {
@@ -78,11 +78,11 @@ jobs:
           }
           $lines | Set-Content .\dist\SHA256SUMS.txt
 
-      - name: Verify Base and P21 archives contain no retired integration artifacts
+      - name: Verify Standard and P21 archives contain no retired integration artifacts
         shell: pwsh
         run: |
           .\.venv\Scripts\python.exe scripts\verify_windows_bundle.py `
-            dist\SASDataViewer-Windows-x64.zip
+            dist\SASDataViewer-Standard-Windows-x64.zip
           .\.venv\Scripts\python.exe scripts\verify_windows_bundle.py `
             dist\SASDataViewer-P21-Windows-x64.zip
 
@@ -91,7 +91,7 @@ jobs:
         with:
           name: release-assets-${{ github.run_id }}
           path: |
-            dist/SASDataViewer-Windows-x64.zip
+            dist/SASDataViewer-Standard-Windows-x64.zip
             dist/SASDataViewer-P21-Windows-x64.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -107,10 +107,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build-core:
+    name: Build standalone Base Viewer
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Build and verify Base package
+        shell: pwsh
+        run: .\scripts\build_windows_core.ps1
+
+      - name: Write Base package checksum
+        shell: pwsh
+        run: |
+          $archive = "dist\SASDataViewer-Base-Windows-x64.zip"
+          if (-not (Test-Path $archive -PathType Leaf)) {
+            throw "Base archive was not created: $archive"
+          }
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SASDataViewer-Base-Windows-x64.zip" | Set-Content dist\SASDataViewer-Base-Windows-x64.zip.sha256 -Encoding ascii
+
+      - name: Upload Base release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: base-release-assets-${{ github.run_id }}
+          path: |
+            dist/SASDataViewer-Base-Windows-x64.zip
+            dist/SASDataViewer-Base-Windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   publish-prerelease:
     name: Publish automatic pre-release
-    needs: build-windows
-    if: ${{ needs.build-windows.result == 'success' }}
+    needs: [build-windows, build-core]
+    if: ${{ needs.build-windows.result == 'success' && needs.build-core.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -122,11 +161,18 @@ jobs:
           name: release-assets-${{ github.run_id }}
           path: dist
 
+      - name: Download Base release files
+        uses: actions/download-artifact@v4
+        with:
+          name: base-release-assets-${{ github.run_id }}
+          path: dist
+
       - name: Verify package checksums
         shell: bash
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
+          sha256sum -c SASDataViewer-Base-Windows-x64.zip.sha256
 
       - name: Create GitHub pre-release
         shell: bash
@@ -140,8 +186,10 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$TARGET_SHA" \
             --title "$AUTO_TAG" \
-            --notes "Automated Windows pre-release built from $TARGET_SHA. Base formal tag: $BASE_TAG. Complete Windows 11 acceptance before creating the formal release." \
+            --notes "Automated Windows pre-release built from $TARGET_SHA. Standard formal tag: $BASE_TAG. Complete Windows 11 acceptance before creating the formal release." \
             --prerelease \
-            dist/SASDataViewer-Windows-x64.zip \
+            dist/SASDataViewer-Standard-Windows-x64.zip \
             dist/SASDataViewer-P21-Windows-x64.zip \
+            dist/SASDataViewer-Base-Windows-x64.zip \
+            dist/SASDataViewer-Base-Windows-x64.zip.sha256 \
             dist/SHA256SUMS.txt

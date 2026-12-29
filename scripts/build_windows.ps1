@@ -51,7 +51,7 @@ $ResidueVerifier = (Resolve-Path "scripts\verify_windows_bundle.py").Path
 & $VenvPython $ResidueVerifier $BundleDirectory
 $ExecutableInfo = Get-Item $Executable
 $ExecutableHash = Get-FileHash $Executable -Algorithm SHA256
-$ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-Windows-x64.zip"
+$ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-Standard-Windows-x64.zip"
 if (Test-Path $ArchivePath) {
     Remove-Item -Force $ArchivePath
 }
@@ -59,7 +59,7 @@ Compress-Archive -Path $BundleDirectory -DestinationPath $ArchivePath -Compressi
 $ArchiveInfo = Get-Item $ArchivePath
 $ArchiveHash = Get-FileHash $ArchivePath -Algorithm SHA256
 
-Write-Host "Base build complete"
+Write-Host "Standard build complete"
 Write-Host "Bundle:     $BundleDirectory"
 Write-Host "EXE:        $($ExecutableInfo.FullName)"
 Write-Host "EXE size:   $([math]::Round($ExecutableInfo.Length / 1MB, 2)) MB"

@@ -86,7 +86,7 @@
 - 在行号区域用 `Ctrl+click` 可非连续选择 2–20 行，然后右键 Compare Selected Rows；程序比较所有变量，只在参与比较的行中用浅黄色标出有差异的单元格，并在右侧 Analysis > Row Comparison 列出各行值。
 - `Tools > Compare Datasets` 打开右侧比较面板；Main/QC 可从已打开 Tab 选择，也可 Browse 新的 `.sas7bdat` / `.xpt`。按 Group Variables 分组，以带权 Match Variables、数值 tolerance、Hungarian 全局一对一匹配、threshold 和 ambiguity margin 确定 observation 对应关系；Key Variables 只控制正式差异输出。结果写入会话临时 SQLite，以 Main/QC 相邻行的新 Tab 展示并高亮差异单元格，不生成 SAS 文件。
 - `Tools > Merge Datasets` 打开两数据集 Merge 面板；从已完成缓存的 Tab 选择 Left/Right，按一个或多个共同 BY Variables 执行 Left/Right/Inner/Full Join。运行前严格检查 BY 类型并检测 many-to-many，结果写入独立会话临时 SQLite，保留 `_MERGE_STATUS`、`_LEFT_SOURCE_ROW`、`_RIGHT_SOURCE_ROW` 来源追踪列，不应用输入 Tab 的 WHERE。
-- P21 扩展包提供独立的 `P21 Issue Explorer` side-car：导入 P21 Excel 报告后，可按 Domain/Rule ID 对当前已打开数据集进行 Record/Value matching，打开候选记录结果、比较新旧报告并导出带 P21 信息的 Excel；基础包不包含该入口。
+- P21 扩展包提供独立的 `P21 Issue Explorer` side-car：导入 P21 Excel 报告后，可按 Domain/Rule ID 对当前已打开数据集进行 Record/Value matching，打开候选记录结果、比较新旧报告并导出带 P21 信息的 Excel；Standard 包不包含该入口。
 - Merge Result 保持 `kind="merge"`，但可继续作为 PROC MEANS、Categorical Table、Rule-based Table 和后续 Merge 的 analysis source；其他临时结果不会自动进入这些 source selector。
 - `Ctrl+F` 在当前筛选、排序结果的当前显示列中查找文本；`F3`/`Shift+F3` 查找下一个/上一个；`Ctrl+G` 按当前结果行号跳转。
 - Reload 从原始路径生成新副本，并尽量保留显示列、WHERE 输入和已应用筛选；大文件重新缓存完成后再应用 WHERE。
@@ -529,7 +529,7 @@ Compare Result 复用普通 Dataset Tab 的以下能力：
 
 ## P21 Issue Explorer 可选扩展
 
-P21 Issue Explorer 是与 Viewer 分离运行的可选 side-car。只有使用 `scripts/build_windows.ps1 -IncludeP21` 生成的扩展包，并且 manifest 与 executable 完整性检查通过时，`Tools > P21 Issue Explorer` 才会显示；基础包不会加载或显示该入口。
+P21 Issue Explorer 是与 Viewer 分离运行的可选 side-car。只有使用 `scripts/build_windows.ps1 -IncludeP21` 生成的扩展包，并且 manifest 与 executable 完整性检查通过时，`Tools > P21 Issue Explorer` 才会显示；Standard 包不会加载或显示该入口。
 
 Explorer 可导入 P21 Excel report，自动定位 `Issue Details` worksheet 及表头，并按 Domain 与 Rule ID 展示 issue、规则摘要和候选记录。它通过本机认证 IPC 向 Viewer 请求已打开数据集的只读 snapshot，支持 character、numeric、DTC 与 missing value 的 Value Match，以及依赖报告记录号的 Record Match。Record Match 只有在 P21 report 与当前数据集使用相同数据版本和行顺序时才可作为可靠参照。
 
@@ -599,7 +599,7 @@ Viewer 正常情况下完全沿用 `.sas7bdat` metadata 中的编码信息。只
 | 行比较 | 按住 `Ctrl` 选择多个行号 → 右键 Compare | 只高亮选中行中有差异的列。 |
 | 数据集比较 | `Tools > Compare Datasets` | 选择 Main/QC，生成临时 Compare Result Tab；支持筛选、排序、源行跳转和 CSV。 |
 | 数据集合并 | `Tools > Merge Datasets` | 选择 Left/Right、共同 BY 和四种 Join，检测类型/重复 key，生成带状态与来源行的临时 Merge Result Tab。 |
-| P21 issue 检查 | P21 扩展包中的 `Tools > P21 Issue Explorer` | 导入 P21 report，按 Domain/Rule 匹配当前已打开的数据集；基础包不显示该入口。 |
+| P21 issue 检查 | P21 扩展包中的 `Tools > P21 Issue Explorer` | 导入 P21 report，按 Domain/Rule 匹配当前已打开的数据集；Standard 包不显示该入口。 |
 | 导出 CSV | `Export CSV` | 导出当前筛选结果、当前显示列和当前排序；使用 UTF-8 BOM。 |
 | 导出 Excel | `Export Excel` | 导出 `Export Info`（来源、已应用筛选、排序与保留列）、`Metadata`（全部变量并标明是否导出）、`Data`（全部筛选行与保留列）。保留高亮，SAS 日期/时间写为 Excel 日期/时间；预计数据超过 100 MB 时先确认。 |
 | 重新加载 | `Reload` | 从原始路径重新生成临时副本，并尽量保留 WHERE 和显示列。 |
@@ -774,7 +774,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1 -PythonExe "C:\Path\To\Python311\python.exe" -RecreateVenv
 ```
 
-默认命令只生成基础版。需要同时生成基础版和 P21 扩展版时：
+默认命令只生成 Standard 版。需要同时生成 Standard 版和 P21 扩展版时：
 
 ```powershell
 .\scripts\build_windows.ps1 -IncludeP21
@@ -784,12 +784,13 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 | 命令 | 生成的 ZIP |
 | --- | --- |
-| `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
-| `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip` |
-| `.\scripts\build_windows_all.ps1` | Base 和 P21 两个 ZIP |
-| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Base/P21 两个 ZIP，加独立 `SASDataViewer-ETFL-ValidationData.zip` 和 `.sha256` |
+| `.\scripts\build_windows.ps1` | `SASDataViewer-Standard-Windows-x64.zip` |
+| `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Standard-Windows-x64.zip`、`SASDataViewer-P21-Windows-x64.zip` |
+| `.\scripts\build_windows_all.ps1` | Standard 和 P21 两个 ZIP |
+| `.\scripts\build_windows_core.ps1` | `SASDataViewer-Base-Windows-x64.zip` |
+| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Standard/P21 两个 ZIP，加独立 `SASDataViewer-ETFL-ValidationData.zip` 和 `.sha256` |
 
-`build_windows_all.ps1` 只是 Base/P21 的便利包装器，不再生成或依赖其他产品的包。所有命令都会执行项目规定的 Ruff、format、compileall、unittest、PyInstaller 和 bundle residue 检查。
+`build_windows_all.ps1` 只是 Standard/P21 的便利包装器，不再生成或依赖其他产品的包。所有命令都会执行项目规定的 Ruff、format、compileall、unittest、PyInstaller 和 bundle residue 检查。
 
 #### ETFL 验证数据
 
@@ -799,7 +800,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows_all.ps1 -IncludeValidationData
 ```
 
-该开关只对 `build_windows_all.ps1` 有效，并生成独立的 `SASDataViewer-ETFL-ValidationData.zip` 及对应 SHA-256 文件；普通 Base/P21 发布包不携带这批数据。ETFL ZIP 包含 `adam`、`metadata`、`reference`、`SOURCE.md` 和 `LICENSE.siera`，数据仅用于软件验证，不代表项目临床数据。
+该开关只对 `build_windows_all.ps1` 有效，并生成独立的 `SASDataViewer-ETFL-ValidationData.zip` 及对应 SHA-256 文件；普通 Standard/P21 发布包不携带这批数据。ETFL ZIP 包含 `adam`、`metadata`、`reference`、`SOURCE.md` 和 `LICENSE.siera`，数据仅用于软件验证，不代表项目临床数据。
 
 #### GitHub Actions 自动构建
 
@@ -807,11 +808,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 1. 在 GitHub Windows runner 上准备 64 位 Python 3.12。
 2. 执行现有的 `scripts\build_windows_all.ps1`，不绕过 Ruff、单元测试、PyInstaller 或 bundle residue 校验。
-3. 生成 Base 和 P21 两个 ZIP；如传入 `-IncludeValidationData`，另外生成独立 ETFL validation ZIP 及 SHA-256。
+3. 生成 Standard、P21 和独立 Base ZIP；如传入 `-IncludeValidationData`，另外生成独立 ETFL validation ZIP 及 SHA-256。
 4. 从 GitHub 读取最新正式 SemVer tag（例如 `v0.90.02`），自动生成类似 `v0.90.3-auto.20261203.42` 的 Pre-release tag。
-5. 将 Base/P21 ZIP 分别作为 GitHub Release assets 上传；ETFL validation artifact 单独上传，不进入普通包的 `SHA256SUMS.txt`。
+5. 将 Standard、P21 和 Base ZIP 分别作为 GitHub Release assets 上传；ETFL validation artifact 单独上传，不进入普通包的 `SHA256SUMS.txt`。
 
-构建完成后，在 GitHub **Releases** 页面可以分别下载 Base/P21 ZIP 和 `SHA256SUMS.txt`；ETFL validation artifact 单独提供。Actions Artifact 仅用于构建过程传递文件，不作为最终用户下载入口。自动创建的版本带有 `-auto` 并标记为 Pre-release；若仓库没有正式的 `vMAJOR.MINOR.PATCH` tag，workflow 会停止并提示先创建初始版本，不会猜测版本号。
+构建完成后，在 GitHub **Releases** 页面可以分别下载 Standard、P21、Base ZIP 和 `SHA256SUMS.txt`；ETFL validation artifact 单独提供。Actions Artifact 仅用于构建过程传递文件，不作为最终用户下载入口。自动创建的版本带有 `-auto` 并标记为 Pre-release；若仓库没有正式的 `vMAJOR.MINOR.PATCH` tag，workflow 会停止并提示先创建初始版本，不会猜测版本号。
 
 包装脚本会优先使用当前可用的 64 位 Python 自动创建 `.venv`，并在构建期间临时为 pip 配置 `pypi.org` 和 `files.pythonhosted.org` trusted hosts；脚本结束后会恢复原环境变量。需要重建环境时可执行：
 
@@ -824,8 +825,8 @@ Set-ExecutionPolicy -Scope Process Bypass
 1. 创建 `.venv`（不存在时）。
 2. 安装 PySide6、pyreadstat、SciPy、Ruff 和 PyInstaller；`-IncludeP21` 时再安装 P21 side-car 自身声明的依赖。
 3. 运行 Ruff、格式、Python 编译和全部单元测试。
-4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证基础包没有 P21 manifest 或已退役的历史 residue。
-5. 将基础版压缩为 `SASDataViewer-Windows-x64.zip`。
+4. 仅在检查全部通过后构建 `onedir` GUI 程序目录，并验证 Standard 包没有 P21 manifest 或已退役的历史 residue。
+5. 将 Standard 版压缩为 `SASDataViewer-Standard-Windows-x64.zip`。
 6. 使用 `-IncludeP21` 时独立构建和 smoke-test side-car，将完整 onedir 放到 Viewer `_internal`，生成 executable SHA256 manifest，再生成 P21 ZIP。
 7. 输出 Viewer、P21 side-car（如适用）和 ZIP 的完整路径、大小与 SHA256。
 
@@ -838,10 +839,10 @@ dist\SASDataViewer\
   SASDataViewer.exe
   _internal\
   ...
-dist\SASDataViewer-Windows-x64.zip
+dist\SASDataViewer-Standard-Windows-x64.zip
 ```
 
-发布时发送 `SASDataViewer-Windows-x64.zip`。用户必须先完整解压，然后从解压后的 `SASDataViewer\SASDataViewer.exe` 启动；不能只复制 EXE，也不要直接在 ZIP 预览窗口内运行。
+发布时发送 `SASDataViewer-Standard-Windows-x64.zip`。用户必须先完整解压，然后从解压后的 `SASDataViewer\SASDataViewer.exe` 启动；不能只复制 EXE，也不要直接在 ZIP 预览窗口内运行。
 
 `-IncludeP21` 还会生成：
 
@@ -853,7 +854,7 @@ dist\SASDataViewer\_internal\p21-sidecar\
 dist\SASDataViewer-P21-Windows-x64.zip
 ```
 
-基础 ZIP 在注入 side-car 之前生成，因此不会包含 P21 manifest，`Tools` 菜单会隐藏入口。P21 ZIP 中只有 manifest 的协议版本、相对 executable 路径、启动参数和 SHA256，不包含患者数据或环境秘密。
+Standard ZIP 在注入 side-car 之前生成，因此不会包含 P21 manifest，`Tools` 菜单会隐藏入口。P21 ZIP 中只有 manifest 的协议版本、相对 executable 路径、启动参数和 SHA256，不包含患者数据或环境秘密。
 
 #### 方法二：手动打包
 
@@ -868,20 +869,20 @@ ruff format --check clinical_data_viewer tests run.py
 python -m compileall -q clinical_data_viewer tests run.py
 python -m unittest discover -s tests -v
 pyinstaller --noconfirm --clean SASDataViewer.spec
-if (Test-Path .\dist\SASDataViewer-Windows-x64.zip) {
-    Remove-Item .\dist\SASDataViewer-Windows-x64.zip
+if (Test-Path .\dist\SASDataViewer-Standard-Windows-x64.zip) {
+    Remove-Item .\dist\SASDataViewer-Standard-Windows-x64.zip
 }
 Compress-Archive -Path .\dist\SASDataViewer `
-    -DestinationPath .\dist\SASDataViewer-Windows-x64.zip `
+    -DestinationPath .\dist\SASDataViewer-Standard-Windows-x64.zip `
     -CompressionLevel Optimal
 ```
 
 #### 打包后验证
 
 ```powershell
-Get-Item .\dist\SASDataViewer-Windows-x64.zip | Select-Object FullName, Length, LastWriteTime
-Get-FileHash .\dist\SASDataViewer-Windows-x64.zip -Algorithm SHA256
-Expand-Archive .\dist\SASDataViewer-Windows-x64.zip .\dist\zip-test -Force
+Get-Item .\dist\SASDataViewer-Standard-Windows-x64.zip | Select-Object FullName, Length, LastWriteTime
+Get-FileHash .\dist\SASDataViewer-Standard-Windows-x64.zip -Algorithm SHA256
+Expand-Archive .\dist\SASDataViewer-Standard-Windows-x64.zip .\dist\zip-test -Force
 Start-Process .\dist\zip-test\SASDataViewer\SASDataViewer.exe
 ```
 

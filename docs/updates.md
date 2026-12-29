@@ -1891,3 +1891,16 @@ manual acceptance remains pending until the next run.
 [2026-12-28 gpt-6-sol unspecified] Added a linked 16-chapter table of contents to the user guide and shortened its opening. Core Help now opens the bundled Markdown in a reusable reader with a clickable chapter list. `SASDataViewerCore.spec` includes the guide as a resource; `tests/test_core_edition.py` covers the action and navigation. Windows frozen-package/manual validation remains pending.
 
 [2026-12-28 gpt-6-sol unspecified] Verification: all 22 guide links resolve to distinct anchors; focused Core/packaging/Regex/WHERE tests ran 52 and passed. Full Viewer unittest discovery ran 699, passed 697, skipped 2. Changed Python files passed Ruff check and format check; compileall and `git diff --check` passed. No Windows frozen bundle was built in this environment.
+
+## [2026-12-29 gpt-6-sol unspecified] Rename release editions and publish Base
+
+* Renamed the full Table Builder package to Standard:
+  `SASDataViewer-Standard-Windows-x64.zip`; P21 keeps its existing package name.
+* Renamed the standalone reduced package to Base:
+  `SASDataViewer-Base-Windows-x64.zip`, while retaining internal `core`
+  capability identifiers and source paths.
+* Updated the main Windows prerelease workflow to build Standard/P21 and Base,
+  verify both checksums, and publish all three packages. The standalone Base
+  workflow is manual-only to avoid duplicate automatic builds.
+* Updated packaging tests, build scripts, README files and Windows acceptance
+  references. Windows-native build and manual acceptance remain pending.

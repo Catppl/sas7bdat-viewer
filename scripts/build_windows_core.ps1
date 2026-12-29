@@ -43,11 +43,11 @@ finally {
 }
 
 & "$VenvDirectory\Scripts\pyinstaller.exe" --noconfirm --clean SASDataViewerCore.spec
-$BundleDirectory = (Resolve-Path "dist\SASDataViewer-Core").Path
-$Executable = Resolve-Path "dist\SASDataViewer-Core\SASDataViewer.exe"
+$BundleDirectory = (Resolve-Path "dist\SASDataViewer-Base").Path
+$Executable = Resolve-Path "dist\SASDataViewer-Base\SASDataViewer.exe"
 $Verifier = (Resolve-Path "scripts\verify_windows_bundle.py").Path
 & $VenvPython $Verifier $BundleDirectory --edition core
-$ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-Core-Windows-x64.zip"
+$ArchivePath = Join-Path (Resolve-Path "dist").Path "SASDataViewer-Base-Windows-x64.zip"
 if (Test-Path $ArchivePath) {
     Remove-Item -Force $ArchivePath
 }
@@ -58,7 +58,7 @@ $ArchiveHash = Get-FileHash $ArchivePath -Algorithm SHA256
 $ExecutableInfo = Get-Item $Executable
 $ExecutableHash = Get-FileHash $Executable -Algorithm SHA256
 
-Write-Host "Core build complete"
+Write-Host "Base build complete"
 Write-Host "Bundle:     $BundleDirectory"
 Write-Host "EXE:        $($ExecutableInfo.FullName)"
 Write-Host "EXE size:   $([math]::Round($ExecutableInfo.Length / 1MB, 2)) MB"

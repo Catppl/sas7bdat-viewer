@@ -411,13 +411,13 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\build_windows.ps1
 ```
 
-The default command builds the base package. To build both the base and optional P21 editions:
+The default command builds the Standard package. To build both the Standard and optional P21 editions:
 
 ```powershell
 .\scripts\build_windows.ps1 -IncludeP21
 ```
 
-The base ZIP is created before the side-car is injected and contains no P21 manifest, so its Tools menu does not expose P21 Issue Explorer. The P21 build places the independently packaged side-car under `_internal\p21-sidecar`, writes a protocol/executable/SHA256 manifest, and produces `dist\SASDataViewer-P21-Windows-x64.zip`. The manifest contains no patient data or environment secrets.
+The Standard ZIP is created before the side-car is injected and contains no P21 manifest, so its Tools menu does not expose P21 Issue Explorer. The P21 build places the independently packaged side-car under `_internal\p21-sidecar`, writes a protocol/executable/SHA256 manifest, and produces `dist\SASDataViewer-P21-Windows-x64.zip`. The manifest contains no patient data or environment secrets.
 
 To create both Viewer editions in one command, use:
 
@@ -425,10 +425,10 @@ To create both Viewer editions in one command, use:
 .\scripts\build_windows_all.ps1
 ```
 
-This runs the same validated Base/P21 build path used by CI and produces:
+This runs the same validated Standard/P21 build path used by CI and produces:
 
 ```text
-dist\SASDataViewer-Windows-x64.zip
+dist\SASDataViewer-Standard-Windows-x64.zip
 dist\SASDataViewer-P21-Windows-x64.zip
 ```
 
@@ -442,12 +442,13 @@ Command-to-package mapping:
 
 | Command | ZIP packages |
 | --- | --- |
-| `.\scripts\build_windows.ps1` | `SASDataViewer-Windows-x64.zip` |
-| `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Windows-x64.zip`, `SASDataViewer-P21-Windows-x64.zip` |
-| `.\scripts\build_windows_all.ps1` | Base and P21 ZIP files |
-| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Base/P21 ZIP files plus `SASDataViewer-ETFL-ValidationData.zip` and `.sha256` |
+| `.\scripts\build_windows.ps1` | `SASDataViewer-Standard-Windows-x64.zip` |
+| `.\scripts\build_windows.ps1 -IncludeP21` | `SASDataViewer-Standard-Windows-x64.zip`, `SASDataViewer-P21-Windows-x64.zip` |
+| `.\scripts\build_windows_all.ps1` | Standard and P21 ZIP files |
+| `.\scripts\build_windows_core.ps1` | `SASDataViewer-Base-Windows-x64.zip` |
+| `.\scripts\build_windows_all.ps1 -IncludeValidationData` | Standard/P21 ZIP files plus `SASDataViewer-ETFL-ValidationData.zip` and `.sha256` |
 
-The wrapper builds only SASDataViewer editions; it does not generate or depend on another product's package.
+The wrapper builds only the Standard and P21 SASDataViewer editions; it does not generate or depend on another product's package.
 
 #### ETFL validation data
 
@@ -457,7 +458,7 @@ The repository keeps the siera ETFL validation corpus under `validation_data\etf
 .\scripts\build_windows_all.ps1 -IncludeValidationData
 ```
 
-The switch is available only on `build_windows_all.ps1` and creates a separate `SASDataViewer-ETFL-ValidationData.zip` with a matching SHA-256 file. Standard Base/P21 packages do not contain the corpus. The ETFL ZIP contains `adam`, `metadata`, `reference`, `SOURCE.md`, and `LICENSE.siera`; it is for software validation only and is not project clinical data.
+The switch is available only on `build_windows_all.ps1` and creates a separate `SASDataViewer-ETFL-ValidationData.zip` with a matching SHA-256 file. Standard/P21 packages do not contain the corpus. The ETFL ZIP contains `adam`, `metadata`, `reference`, `SOURCE.md`, and `LICENSE.siera`; it is for software validation only and is not project clinical data.
 
 #### GitHub Actions automatic build
 
@@ -465,12 +466,12 @@ The repository workflow at `.github/workflows/windows-build.yml` starts the Wind
 
 1. Prepares 64-bit Python 3.12 on a GitHub Windows runner.
 2. Runs the existing `scripts\build_windows_all.ps1` without skipping Ruff, unit tests, PyInstaller, or bundle residue verification.
-3. Produces the Base and P21 ZIP files; with `-IncludeValidationData`, it also produces the separate ETFL validation ZIP and SHA-256.
+3. Produces the Standard, P21, and standalone Base ZIP files; with `-IncludeValidationData`, it also produces the separate ETFL validation ZIP and SHA-256.
 4. Reads the latest formal SemVer tag from GitHub (for example, `v0.90.02`) and generates a pre-release tag such as `v0.90.3-auto.20261203.42`.
-5. Uploads Base/P21 as separate Release assets and uploads the ETFL validation artifact separately; ETFL is not added to the ordinary package checksum file.
-6. Calculates `SHA256SUMS.txt` for the Base/P21 release assets.
+5. Uploads Standard, P21, and Base as separate Release assets and uploads the ETFL validation artifact separately; ETFL is not added to the ordinary package checksum file.
+6. Calculates `SHA256SUMS.txt` for the Standard/P21 release assets.
 
-After the run completes, download the Base/P21 ZIP files and `SHA256SUMS.txt` separately from the GitHub **Releases** page; the ETFL validation artifact is separate. The Actions Artifact is only used to transfer files inside the build and is not the end-user download entry. Automatically created versions carry the `-auto` suffix and are marked as pre-releases. If the repository has no formal `vMAJOR.MINOR.PATCH` tag, the workflow stops and asks for an initial version instead of guessing.
+After the run completes, download the Standard, P21, and Base ZIP files and `SHA256SUMS.txt` separately from the GitHub **Releases** page; the ETFL validation artifact is separate. The Actions Artifact is only used to transfer files inside the build and is not the end-user download entry. Automatically created versions carry the `-auto` suffix and are marked as pre-releases. If the repository has no formal `vMAJOR.MINOR.PATCH` tag, the workflow stops and asks for an initial version instead of guessing.
 
 The script accepts any Python 3.11+ interpreter without hard-coding a patch version:
 
@@ -479,7 +480,7 @@ The script accepts any Python 3.11+ interpreter without hard-coding a patch vers
 .\scripts\build_windows.ps1 -PythonExe "C:\Path\To\Python311\python.exe" -RecreateVenv
 ```
 
-It creates/updates `.venv`, installs dependencies, runs checks and tests, builds the GUI `onedir`, creates `dist\SASDataViewer-Windows-x64.zip`, and prints artifact sizes and SHA256 values.
+It creates/updates `.venv`, installs dependencies, runs checks and tests, builds the GUI `onedir`, creates `dist\SASDataViewer-Standard-Windows-x64.zip`, and prints artifact sizes and SHA256 values.
 
 Manual equivalent:
 
@@ -493,7 +494,7 @@ python -m compileall -q clinical_data_viewer tests run.py
 python -m unittest discover -s tests -v
 pyinstaller --noconfirm --clean SASDataViewer.spec
 Compress-Archive -Path .\dist\SASDataViewer `
-    -DestinationPath .\dist\SASDataViewer-Windows-x64.zip `
+    -DestinationPath .\dist\SASDataViewer-Standard-Windows-x64.zip `
     -CompressionLevel Optimal
 ```
 
@@ -502,14 +503,14 @@ Expected release layout:
 ```text
 dist\SASDataViewer\SASDataViewer.exe
 dist\SASDataViewer\_internal\...
-dist\SASDataViewer-Windows-x64.zip
+dist\SASDataViewer-Standard-Windows-x64.zip
 ```
 
 Verify the archive on a clean Windows computer:
 
 ```powershell
-Get-FileHash .\dist\SASDataViewer-Windows-x64.zip -Algorithm SHA256
-Expand-Archive .\dist\SASDataViewer-Windows-x64.zip .\dist\zip-test -Force
+Get-FileHash .\dist\SASDataViewer-Standard-Windows-x64.zip -Algorithm SHA256
+Expand-Archive .\dist\SASDataViewer-Standard-Windows-x64.zip .\dist\zip-test -Force
 Start-Process .\dist\zip-test\SASDataViewer\SASDataViewer.exe
 & .\dist\zip-test\SASDataViewer\SASDataViewer.exe "C:\clinical test\中文\adae.sas7bdat"
 ```

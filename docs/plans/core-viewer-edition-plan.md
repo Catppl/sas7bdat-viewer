@@ -461,3 +461,13 @@ Base/P21 workflow: pushes to `main` start both workflows, and
 an independent Actions artifact and does not participate in Base/P21 automatic
 release/tag creation. Earlier progress notes describing the workflow as
 manual-only are superseded by this trigger decision.
+
+## User-facing package naming refinement — 2026-12-29
+
+[2026-12-29 gpt-6-sol unspecified] The standalone reduced edition is named
+**Base** for users and now produces `SASDataViewer-Base-Windows-x64.zip`.
+Internal capability identifiers remain `core`; this naming change does not
+alter the Core feature boundary or runtime implementation. The full package is
+named **Standard**, while P21 keeps its existing name. This note supersedes the
+older artifact-name examples above without rewriting the historical plan
+record.

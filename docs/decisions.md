@@ -1218,3 +1218,15 @@ change. Native Windows appearance and fresh real-SAS execution remain untested.
 
 [2026-12-28 gpt-6-sol unspecified] The user clarified that “help” means the application's Help menu. Keep the guide at `docs/viewer-user-guide.md`, add an in-app Core Help menu reader with chapter navigation, and bundle that Markdown in the Core package. The guide remains scoped to available Viewer functions. The Base menu and Viewer execution contracts are unchanged.
 
+## Release package naming refinement — 2026-12-29
+
+[2026-12-29 gpt-6-sol unspecified] The user-facing full Viewer package that
+contains Table Builder is now named **Standard** and is published as
+`SASDataViewer-Standard-Windows-x64.zip`. The existing P21 package name remains
+`SASDataViewer-P21-Windows-x64.zip`. The standalone reduced Viewer package is
+now user-facing **Base** and is published as
+`SASDataViewer-Base-Windows-x64.zip`; internal capability and source identifiers
+remain `core` to avoid changing runtime contracts. The automatic prerelease
+workflow builds and publishes all three packages, while the standalone Base
+workflow remains available through manual dispatch.
+
