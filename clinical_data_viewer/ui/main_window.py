@@ -412,9 +412,13 @@ class MainWindow(QMainWindow):
         )
         self.export_action.setShortcut("Ctrl+Shift+S")
         self.export_action.triggered.connect(self.export_current)
-        self.export_excel_action = QAction("Export Excel", self)
+        self.export_excel_action = QAction(
+            style.standardIcon(QStyle.SP_DialogSaveButton), "Export Excel", self
+        )
         self.export_excel_action.triggered.connect(self.export_excel_current)
-        self.export_metadata_action = QAction("Export Metadata", self)
+        self.export_metadata_action = QAction(
+            style.standardIcon(QStyle.SP_DialogSaveButton), "Export Metadata", self
+        )
         self.export_metadata_action.triggered.connect(self.export_metadata_current)
         self.clear_action = QAction(
             style.standardIcon(QStyle.SP_DialogResetButton), "Clear Filter", self

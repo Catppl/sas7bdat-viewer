@@ -93,6 +93,12 @@ class CoreEditionTests(unittest.TestCase):
                 self.assertIn("Compare Datasets", actions)
                 self.assertIn("Merge Datasets", actions)
                 self.assertIn("User Guide…", actions)
+                for export_action in (
+                    window.export_action,
+                    window.export_excel_action,
+                    window.export_metadata_action,
+                ):
+                    self.assertFalse(export_action.icon().isNull())
                 window.user_guide_action.trigger()
                 guide = window._user_guide_dialog
                 self.assertTrue(guide.isVisible())
