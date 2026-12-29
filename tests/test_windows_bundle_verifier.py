@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "scripts" / "verify_windows_bundle.py"
@@ -15,6 +18,45 @@ SPEC.loader.exec_module(verifier)
 
 
 class WindowsBundleVerifierTests(unittest.TestCase):
+    def test_embedded_pyz_is_closed_before_windows_reader_opens_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = Path(temporary) / "SASDataViewer"
+            bundle.mkdir()
+            (bundle / "SASDataViewer.exe").write_bytes(b"viewer")
+
+            class FakeCArchiveReader:
+                def __init__(self, path: str) -> None:
+                    self.path = path
+
+                def extract(self, name: str) -> bytes:
+                    self.assert_name = name
+                    return b"embedded-pyz"
+
+            class FakeZlibArchiveReader:
+                def __init__(self, path: str) -> None:
+                    self.path = Path(path)
+                    self.payload = self.path.read_bytes()
+                    self.toc = {"clinical_data_viewer.safe_module"}
+
+            pyinstaller = types.ModuleType("PyInstaller")
+            archive = types.ModuleType("PyInstaller.archive")
+            readers = types.ModuleType("PyInstaller.archive.readers")
+            readers.CArchiveReader = FakeCArchiveReader
+            readers.ZlibArchiveReader = FakeZlibArchiveReader
+
+            with patch.dict(
+                sys.modules,
+                {
+                    "PyInstaller": pyinstaller,
+                    "PyInstaller.archive": archive,
+                    "PyInstaller.archive.readers": readers,
+                },
+            ):
+                self.assertEqual(
+                    verifier._pyz_module_names(bundle),
+                    {"clinical_data_viewer.safe_module"},
+                )
+
     def test_clean_directory_passes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "SASDataViewer"

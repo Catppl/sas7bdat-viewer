@@ -180,10 +180,13 @@ def _pyz_module_names(bundle_directory: Path) -> set[str]:
             payload = archive.extract("PYZ.pyz")
         except Exception:  # noqa: BLE001,S112 - non-PyInstaller files are normal here
             continue
-        with tempfile.NamedTemporaryFile(suffix=".pyz") as extracted:
-            extracted.write(payload)
-            extracted.flush()
-            reader = ZlibArchiveReader(str(extracted.name))
+        # Windows does not allow a second reader to open a still-open
+        # NamedTemporaryFile.  Write the extracted archive into a temporary
+        # directory so the file is closed before PyInstaller reads it.
+        with tempfile.TemporaryDirectory(prefix="sasdataviewer-pyz-") as tmp:
+            extracted = Path(tmp) / "embedded.pyz"
+            extracted.write_bytes(payload)
+            reader = ZlibArchiveReader(str(extracted))
             names.update(str(name) for name in reader.toc)
     for archive in archives:
         reader = ZlibArchiveReader(str(archive))
