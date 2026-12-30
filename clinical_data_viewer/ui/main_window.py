@@ -70,6 +70,9 @@ if TYPE_CHECKING:
     from ..integrations.p21.result_view import P21ResultSpec
 
 
+_ABOUT_CREDIT = "Author: April Cai<br><i>Built with my dearest Sol 5.6.</i>"
+
+
 class LoadingPage(QWidget):
     def __init__(self, source_path: Path, parent=None) -> None:
         super().__init__(parent)
@@ -528,7 +531,9 @@ class MainWindow(QMainWindow):
             lambda: QMessageBox.about(
                 self,
                 "About SASDataViewer",
-                "SASDataViewer 0.1.0\nRead-only clinical SAS dataset browser.",
+                "SASDataViewer 0.1.0<br>"
+                "Read-only clinical SAS dataset browser.<br>"
+                f"{_ABOUT_CREDIT}",
             )
         )
         help_menu.addAction(about)
@@ -574,7 +579,9 @@ class MainWindow(QMainWindow):
             lambda: QMessageBox.about(
                 self,
                 "About SASDataViewer Core",
-                "SASDataViewer Core 0.1.0\nRead-only clinical SAS dataset browser.",
+                "SASDataViewer Core 0.1.0<br>"
+                "Read-only clinical SAS dataset browser.<br>"
+                f"{_ABOUT_CREDIT}",
             )
         )
         help_menu.addAction(about)

@@ -119,6 +119,45 @@ class CoreEditionTests(unittest.TestCase):
                 window.close()
                 self.application.processEvents()
 
+    def test_about_credit_is_present_in_core_and_full_viewer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for capabilities, expected_title in (
+                (CORE_CAPABILITIES, "About SASDataViewer Core"),
+                (BASE_CAPABILITIES, "About SASDataViewer"),
+            ):
+                window = MainWindow(
+                    TestSettings(),
+                    TempManager(root / f"temp-{capabilities.edition}"),
+                    FilterHistory(root / f"history-{capabilities.edition}.sqlite"),
+                    WorkspaceFavoritesStore(
+                        root / f"favorites-{capabilities.edition}.sqlite"
+                    ),
+                    capabilities=capabilities,
+                )
+                try:
+                    help_menu = next(
+                        action.menu()
+                        for action in window.menuBar().actions()
+                        if action.text() == "&Help"
+                    )
+                    assert help_menu is not None
+                    about_action = next(
+                        action
+                        for action in help_menu.actions()
+                        if action.text() == expected_title
+                    )
+                    with patch(
+                        "clinical_data_viewer.ui.main_window.QMessageBox.about"
+                    ) as about:
+                        about_action.trigger()
+                    message = about.call_args.args[2]
+                    self.assertIn("Author: April Cai", message)
+                    self.assertIn("<i>Built with my dearest Sol 5.6.</i>", message)
+                finally:
+                    window.close()
+                    self.application.processEvents()
+
     def test_core_window_subprocess_keeps_removed_modules_unloaded(self) -> None:
         script = r"""
 import sys
